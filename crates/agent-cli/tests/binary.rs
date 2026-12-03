@@ -732,5 +732,14 @@ fn upgrade_refuses_a_tool_new_did_not_make_and_doctor_a_dir_that_is_none() {
         answer["error"].as_str().unwrap().contains("none"),
         "{answer}"
     );
+    let (answer, code) = run_json(&["doctor", dir.join("agent-cli.toml").to_str().unwrap()]);
+    assert_eq!(code, 1, "{answer}");
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .ends_with("is not a directory"),
+        "{answer}"
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
