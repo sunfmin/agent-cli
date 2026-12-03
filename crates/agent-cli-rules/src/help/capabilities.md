@@ -14,4 +14,4 @@ Every tool has the core; a database, a server, jobs and streams are capabilities
 
 ## Not built yet
 
-`agent-cli new` writes the core skeleton and each capability `--with` names, wired to the runtime around a pattern to replace, but not the fits, the README or the release: each is a finding of its answer. `agent-cli add`, `doctor`, `next` and `upgrade` are rules this manual states before agent-cli has them: `agent-cli --help` lists what it answers today. Until each exists, follow its rule by hand, as these topics say.
+`agent-cli new` writes the core skeleton and each capability `--with` names, wired to the runtime around a pattern to replace, but not the fits, the README, the skill or the release: each is a finding of its answer, the drift `agent-cli doctor` finds in it.

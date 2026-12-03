@@ -1,0 +1,5 @@
+# agent-cli is a tool made by hand, before `agent-cli new`: no skeleton, no
+# capability (`agent-cli help alignment`).
+name = "agent-cli"
+with = []
+release = true
