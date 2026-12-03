@@ -574,9 +574,12 @@ fn a_stream_prints_the_same_bytes_here_and_served() {
 }
 
 /// How much of a stream's stdin [`a_large_stdin_streams_through_in_bounded_memory`]
-/// sends, in MiB: `NOTES_STREAM_MIB`, else 512.
+/// sends, in MiB: `NOTES_STREAM_MIB`, else 128, which a process that held
+/// it whole would show four times over the bound. 81920, more than the
+/// 64 GiB of the host it was measured on, held 4224 KiB here and 7296 KiB
+/// served.
 fn stream_mib() -> u64 {
-    std::env::var("NOTES_STREAM_MIB").map_or(512, |mib| mib.parse().unwrap())
+    std::env::var("NOTES_STREAM_MIB").map_or(128, |mib| mib.parse().unwrap())
 }
 
 /// The most memory a process of a stream may hold, in KiB: what one held

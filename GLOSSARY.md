@@ -84,6 +84,14 @@ _Avoid_: task, background process
 The process that runs a job, `<name> job run <id>`, spawned detached; as it ends it takes the next queued job.
 _Avoid_: worker, daemon
 
+**Stream**:
+A command whose stdout is one event per line, then its answer as the last line; its `handle` also takes a reader and an event sink.
+_Avoid_: pipe, feed
+
+**Event**:
+One line of a stream before its answer, `{"event": …}`; a job's events are rows of its database.
+_Avoid_: message, progress
+
 **Lost**:
 A job whose runner stopped beating its lease before it ended; `job resume` goes on from its last checkpoint.
 _Avoid_: stale, orphaned, dead
