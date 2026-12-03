@@ -103,6 +103,7 @@ extern crate flux_core;
 
 mod fault;
 mod manual;
+mod markdown;
 #[cfg(flux)]
 mod rejected;
 mod topic;
