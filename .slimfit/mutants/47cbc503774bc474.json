@@ -1,0 +1,45 @@
+{
+  "tree": "7d694b25dcf5208a00a35c112a68fb6eb319b19a+d1fba762150c532c",
+  "picker": "codex:01a23cd9-2ce2-7790-9ae4-bc4b700d3462:default",
+  "author": "claude-code:6874fc06-0d73-54fa-9241-025d0f4b21b5:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:356:13: delete match arm \"done\" in Status::named",
+        "why": "The removed follow test asserted the terminal `done` state, while the replacement checks the final answer and may miss the fallback to `Failed` because both states end the stream.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:365:9: replace Status::ended -> bool with true",
+        "why": "A follower could stop polling after its first event read and wait for the final answer, while the short import makes it possible for both events to be present at that first read.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:372:51: replace < with <= in Status::at",
+        "why": "This flips the running-to-lost decision at exact lease expiry, which the streaming tests do not pin to a specific clock tick.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:240:23: replace match guard !path.as_os_str().is_empty() with true in given",
+        "why": "This accepts an explicitly empty database path during job lookup, while the replacement follow test supplies concrete paths.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:424:26: replace / with * in default_cap",
+        "why": "The replacement follow test runs one import per store, so it can pass even if the default cap allows far too many jobs to run concurrently.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/agent-cli-runtime/tests/tool.rs:512: job_follow_prints_each_state_then_the_answer"
+    ]
+  },
+  "added_lines": 27
+}
