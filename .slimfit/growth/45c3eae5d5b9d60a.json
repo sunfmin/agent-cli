@@ -1,0 +1,10 @@
+{
+  "tree": "a7c6f680cb19f3f2b80a9b8b8986f46d33d54115+d1fba762150c532c",
+  "lines": 230,
+  "serves": "agent-cli#5",
+  "considered": "the five program modules folded into lib.rs; a release.sh template beside agent-cli's own (instead: the one script, reading the name); writing rolesmith.toml ourselves (instead: rolesmith use); the stand-ins' contract wrappers shared as one script per read shape",
+  "reviewer": "codex:01a23d0c-a695-7761-8c15-31b9afdc67b4:default",
+  "author": "claude-code:0fbe50da-5e50-5aaa-b3e3-0411bd45a7ab:opus",
+  "cut": "In crates/agent-cli/src/lib.rs, call the existing program::succeed directly for the docfit and slimfit init steps and delete src/docfit.rs and src/slimfit.rs, keeping their distinct recovery instructions. In crates/agent-cli-skeleton/src/lib.rs and src/align.rs, pass capability membership to the section renderer as a predicate that also recognizes release, eliminating the temporary name vectors used by touches and the release push in files. In crates/agent-cli/src/truefit.rs, reuse one failure constructor for the command and response errors and borrow candidate fields directly for formatting.",
+  "answer": "Made the second and third: sections, marker take a predicate (release included), any_chosen and the name vectors gone; truefit.rs builds every failure with one closure and borrows the candidate's fields. Not the first: the issue asks for each program run through one module of its own (agent-cli#5: 'their programs through one module each'), so docfit.rs and slimfit.rs stay, each the one place its call and its fix live."
+}
