@@ -5,8 +5,14 @@ use std::{fs, path::Path, process::Command};
 
 /// Runs `agent-cli` with `args`: its stdout and its exit code.
 fn run(args: &[&str]) -> (String, i32) {
+    run_in(Path::new("."), args)
+}
+
+/// Runs `agent-cli` with `args` in `cwd`: its stdout and its exit code.
+fn run_in(cwd: &Path, args: &[&str]) -> (String, i32) {
     let output = Command::new(env!("CARGO_BIN_EXE_agent-cli"))
         .args(args)
+        .current_dir(cwd)
         .output()
         .expect("agent-cli runs");
     (
@@ -97,7 +103,11 @@ fn scratch(name: &str) -> std::path::PathBuf {
 
 /// Runs `agent-cli` with `args`: its stdout as JSON, and its exit code.
 fn run_json(args: &[&str]) -> (serde_json::Value, i32) {
-    let (stdout, code) = run(args);
+    json(run(args))
+}
+
+/// `stdout` as JSON, beside `code`.
+fn json((stdout, code): (String, i32)) -> (serde_json::Value, i32) {
     let answer = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}: {stdout}"));
     (answer, code)
 }
@@ -321,24 +331,11 @@ fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
     }
 }
 
-/// Runs `agent-cli` with `args` in `cwd`: its stdout as JSON, and its exit
-/// code.
-fn run_in(cwd: &Path, args: &[&str]) -> (serde_json::Value, i32) {
-    let output = Command::new(env!("CARGO_BIN_EXE_agent-cli"))
-        .args(args)
-        .current_dir(cwd)
-        .output()
-        .expect("agent-cli runs");
-    let stdout = String::from_utf8(output.stdout).expect("stdout is UTF-8");
-    let answer = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}: {stdout}"));
-    (answer, output.status.code().expect("agent-cli exits"))
-}
-
 #[test]
 fn new_writes_into_dot_name_without_dir_and_into_the_current_directory_with_dir_dot() {
     let cwd = scratch("cwd");
     fs::create_dir_all(&cwd).unwrap();
-    let (answer, code) = run_in(&cwd, &["new", "demo"]);
+    let (answer, code) = json(run_in(&cwd, &["new", "demo"]));
     assert_eq!(
         (code, &answer["written"][0]),
         (0, &serde_json::json!("demo/.gitignore"))
@@ -347,7 +344,7 @@ fn new_writes_into_dot_name_without_dir_and_into_the_current_directory_with_dir_
     let here = cwd.join("demo/crates/demo");
     fs::remove_dir_all(&here).unwrap();
     fs::create_dir_all(&here).unwrap();
-    let (answer, code) = run_in(&here, &["new", "inner", "--dir", "."]);
+    let (answer, code) = json(run_in(&here, &["new", "inner", "--dir", "."]));
     assert_eq!(code, 0, "{answer}");
     assert!(here.join("crates/inner/src/main.rs").is_file());
     fs::remove_dir_all(&cwd).unwrap();

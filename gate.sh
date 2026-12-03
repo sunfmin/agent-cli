@@ -22,51 +22,9 @@ sh tests/verify.sh
 # it shares the cores with every one of them, and how long it took says more of
 # them than of it. verify.sh stops a solver query of one function past twenty
 # seconds as an error naming it, checks on past an error so one run names every
-# slow function, and times each function.
-#
-# Every function of every Flux crate is checked: none is taken on trust. Flux
-# says so itself, in the summary that ends its run on a crate, so an exemption
-# counts however it is written. Flux summarises each dependency too: verify.sh
-# checks one crate per cargo run, so a crate's summary is the last one before
-# that run's `build-finished`, the crate being the last one compiled.
-#
-# The gate holds back each crate's report of its slowest functions and says it
-# once Flux has ended, green or red.
-flux_log=$(mktemp)
-sample=$(mktemp -d)
-trap 'rm -rf "$flux_log" "$flux_log".* "$sample"' EXIT
-./verify.sh --message-format=json-render-diagnostics >"$flux_log" 2>&1 && flux_status=0 || flux_status=$?
-awk -v summaries="$flux_log.summaries" -v timings="$flux_log.timings" '
-    /^verify: checking / { crate = substr($0, 18); summary = ""; report = ""; next }
-    /^\{/ {
-        if (/"reason":"build-finished"/) {
-            print crate "\t" summary > summaries
-            printf "%s:\n%s", crate, (report == "" ? "Flux reported no timings.\n" : report) > timings
-        }
-        next
-    }
-    /Timing Report/ { report = ""; in_report = 1 }
-    in_report && !/^(───|Total running time:|Functions checked:|Min:|Max:|Mean:|Std\. Dev\.:|Top 5 Functions|• )/ { in_report = 0 }
-    in_report { report = report $0 "\n"; next }
-    { print > "/dev/stderr" }
-    /^summary\./ { summary = $0 }
-' "$flux_log"
-slowest() {
-    echo "gate: what Flux took longest to check, by crate:" >&2
-    cat "$flux_log.timings" >&2 2>/dev/null || echo "Flux reported no timings." >&2
-}
-[ "$flux_status" -eq 0 ] || {
-    slowest
-    exit "$flux_status"
-}
-exempt=$(awk -F'\t' '$2 !~ /; 0 trusted; 0 ignored\./ { print "  " $1 ": " ($2 == "" ? "no summary" : $2) }' "$flux_log.summaries")
-[ -z "$exempt" ] || {
-    echo "gate: a Flux crate must not exempt anything from Flux (no trusted, no ignored), and Flux reports:" >&2
-    echo "$exempt" >&2
-    slowest
-    exit 1
-}
-slowest
+# slow function, and times each function; with --gate it fails unless every
+# function of every Flux crate is checked, none trusted or ignored.
+./verify.sh --gate
 
 cargo clippy --workspace --all-targets --quiet -- -D warnings
 
@@ -87,6 +45,8 @@ slimfit check
 # gate as written, so a broken template cannot land. Its agent-help is this
 # tree's: the commit the skeleton pins it to is not on GitHub until it lands,
 # and cargo fetches a pinned commit even when it is patched.
+sample=$(mktemp -d)
+trap 'rm -rf "$sample"' EXIT
 cargo build --quiet -p agent-cli
 target/debug/agent-cli new demo --dir "$sample/demo" >/dev/null
 pinned='^agent-help = { git = "https://github.com/sunfmin/agent-cli", rev = "[0-9a-f]*" }$'

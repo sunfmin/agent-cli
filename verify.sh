@@ -9,8 +9,17 @@
 #   ./verify.sh                 check every Flux crate whole
 #   ./verify.sh first           check the functions whose path contains a name
 #   ./verify.sh <cargo flux arguments>
+#   ./verify.sh --gate          check every Flux crate whole, as gate.sh does
 #
 # Before each crate it prints `verify: checking <its directory>` on stdout.
+#
+# With --gate, every function of every Flux crate must be checked: none is
+# taken on trust. Flux says so itself, in the summary that ends its run on a
+# crate, so an exemption counts however it is written. Flux summarises each
+# dependency too: a crate's summary is the last one before its run's
+# `build-finished`, the crate being the last one compiled. It holds back each
+# crate's report of its slowest functions and says it once Flux has ended,
+# green or red.
 set -e
 cd "$(dirname "$0")"
 formula=sunfmin/tap/flux-toolchain
@@ -48,6 +57,8 @@ export PATH RUSTUP_TOOLCHAIN
 # tree: a run is never held up by one query.
 FLUXFLAGS="-Ftimings -Ffixpoint-timeout=20 -Fcatch-bugs -Flog-dir=$PWD/target/flux-log${FLUXFLAGS:+ $FLUXFLAGS}"
 export FLUXFLAGS
+gate=
+[ "${1:-}" != --gate ] || { gate=1 && shift; }
 case "${1:-}" in
 "" | -* | check) ;;
 *) set -- check --only-check="def:$1" ;;
@@ -57,7 +68,47 @@ if [ -z "$crates" ]; then
     echo "verify: no crate enables Flux: a pure crate's Cargo.toml has [package.metadata.flux] with enabled = true" >&2
     exit 1
 fi
-for manifest in $crates; do
-    echo "verify: checking ${manifest%/Cargo.toml}"
-    cargo flux "$@" --manifest-path "$manifest"
-done
+check() {
+    for manifest in $crates; do
+        echo "verify: checking ${manifest%/Cargo.toml}"
+        cargo flux "$@" --manifest-path "$manifest" || return
+    done
+}
+[ -n "$gate" ] || {
+    check "$@"
+    exit
+}
+log=$(mktemp)
+trap 'rm -f "$log" "$log".*' EXIT
+check --message-format=json-render-diagnostics "$@" >"$log" 2>&1 && status=0 || status=$?
+awk -v summaries="$log.summaries" -v timings="$log.timings" '
+    /^verify: checking / { crate = substr($0, 18); summary = ""; report = ""; next }
+    /^\{/ {
+        if (/"reason":"build-finished"/) {
+            print crate "\t" summary > summaries
+            printf "%s:\n%s", crate, (report == "" ? "Flux reported no timings.\n" : report) > timings
+        }
+        next
+    }
+    /Timing Report/ { report = ""; in_report = 1 }
+    in_report && !/^(───|Total running time:|Functions checked:|Min:|Max:|Mean:|Std\. Dev\.:|Top 5 Functions|• )/ { in_report = 0 }
+    in_report { report = report $0 "\n"; next }
+    { print > "/dev/stderr" }
+    /^summary\./ { summary = $0 }
+' "$log"
+slowest() {
+    echo "verify: what Flux took longest to check, by crate:" >&2
+    cat "$log.timings" >&2 2>/dev/null || echo "Flux reported no timings." >&2
+}
+[ "$status" -eq 0 ] || {
+    slowest
+    exit "$status"
+}
+exempt=$(awk -F'\t' '$2 !~ /; 0 trusted; 0 ignored\./ { print "  " $1 ": " ($2 == "" ? "no summary" : $2) }' "$log.summaries")
+[ -z "$exempt" ] || {
+    echo "verify: a Flux crate must not exempt anything from Flux (no trusted, no ignored), and Flux reports:" >&2
+    echo "$exempt" >&2
+    slowest
+    exit 1
+}
+slowest

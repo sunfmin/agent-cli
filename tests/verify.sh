@@ -57,7 +57,13 @@ printf '#!/bin/sh\necho stand-in-toolchain\n' >"$tmp/bin/rustup"
 # Cargo runs `cargo flux` as the first cargo-flux on the PATH, as rustup's does.
 printf '#!/bin/sh\n[ "$1" = flux ] && exec cargo-flux "$@"\n' >"$tmp/home/.cargo/bin/cargo"
 printf '#!/bin/sh\necho "the cargo-flux of an older install ran" >&2\nexit 1\n' >"$tmp/home/.cargo/bin/cargo-flux"
-printf '#!/bin/sh\necho "tap cargo-flux $*" >>"$LOG"\n' >"$tmp/prefix/bin/cargo-flux"
+# The tap's cargo-flux ends each run with Flux's summary of the crate, $SUMMARY.
+cat >"$tmp/prefix/bin/cargo-flux" <<'MOCK'
+#!/bin/sh
+echo "tap cargo-flux $*" >>"$LOG"
+echo "${SUMMARY:-}"
+echo '{"reason":"build-finished","success":true}'
+MOCK
 chmod +x "$tmp/brew/bin/brew" "$tmp/bin/"* "$tmp/home/.cargo/bin/"* "$tmp/prefix/bin/"*
 echo 2026.11.12 >"$tmp/brew/tap"
 : >"$tmp/brew/newest"
@@ -84,6 +90,15 @@ grep -qxF "verify: checking crates/one" "$tmp/out" || fail "did not say which cr
 
 verify first || fail "a run of one name failed"
 asked "tap cargo-flux flux check --only-check=def:first --manifest-path crates/one/Cargo.toml"
+
+# --gate: every function of every Flux crate checked, none trusted or ignored.
+export SUMMARY="summary. 3 functions processed: 3 checked; 0 trusted; 0 ignored."
+verify --gate || fail "a gate run with nothing exempt failed"
+asked "tap cargo-flux flux --message-format=json-render-diagnostics --manifest-path crates/two/Cargo.toml"
+export SUMMARY="summary. 3 functions processed: 2 checked; 1 trusted; 0 ignored."
+verify --gate && fail "a gate run passed a crate that trusts a function"
+said "crates/one: summary. 3 functions processed: 2 checked; 1 trusted"
+export SUMMARY=
 
 # The tap moves on: the run reads it fresh and refuses the older one.
 echo 2026.11.13 >"$tmp/brew/tap"

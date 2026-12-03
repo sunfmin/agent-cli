@@ -215,23 +215,18 @@ pub fn plan(
 /// a fault for each name that is none.
 fn capabilities(with: &[String], faults: &mut Vec<Fault>) -> Vec<Capability> {
     let mut named = [false; 4];
-    for name in with {
-        let mut known = false;
+    'names: for name in with {
         for (index, (capability, _)) in CAPABILITIES.iter().enumerate() {
-            if *capability == name.as_str() {
-                known = true;
-                if let Some(slot) = named.get_mut(index) {
-                    *slot = true;
-                }
+            if let (true, Some(slot)) = (*capability == name.as_str(), named.get_mut(index)) {
+                *slot = true;
+                continue 'names;
             }
         }
-        if !known {
-            faults.push(Fault {
-                code: Refusal::UnknownCapability,
-                message: format!("--with names `{name}`, which is no capability"),
-                fix: String::from("choose from db, serve, jobs and stream, comma-separated"),
-            });
-        }
+        faults.push(Fault {
+            code: Refusal::UnknownCapability,
+            message: format!("--with names `{name}`, which is no capability"),
+            fix: String::from("choose from db, serve, jobs and stream, comma-separated"),
+        });
     }
     let mut chosen = Vec::new();
     for (index, capability) in CAPABILITIES.iter().enumerate() {
