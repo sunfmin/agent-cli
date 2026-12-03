@@ -44,7 +44,8 @@ fi
 # the all-in-one build: each answers as it does in-process.
 served=$(mktemp -d)
 server=
-trap 'test -z "$server" || { kill "$server" && wait "$server"; } 2>/dev/null; rm -rf "$served"' EXIT
+# The server is killed and reaped quietly: its exit status, 143, is no failure.
+trap 'test -z "$server" || { kill "$server" && wait "$server"; } 2>/dev/null || true; rm -rf "$served"' EXIT
 cargo build --quiet -p {{name}} --no-default-features --features serve
 cp "${CARGO_TARGET_DIR:-target}/debug/{{name}}" "$served/{{name}}"
 "$served/{{name}}" serve --listen 127.0.0.1:0 --db "$served/store.db" >"$served/serving" &
