@@ -1,0 +1,21 @@
+[package]
+name = "agent-cli-runtime-pure"
+version = "0.1.0"
+description = "What agent-cli-runtime decides, with no I/O: the store's next migration step and path, the listen address, the routes, and the refusals"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+agent-help = { path = "../agent-help" }
+flux-alloc.workspace = true
+flux-core.workspace = true
+
+# `cargo flux` (through ../../verify.sh) checks every function of this crate,
+# and ../../gate.sh fails unless none is trusted or ignored.
+[package.metadata.flux]
+enabled = true
+check-overflow = "strict"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(flux)'] }
