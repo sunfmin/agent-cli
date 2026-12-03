@@ -485,7 +485,19 @@ fn patterns(chosen: &[Capability]) -> Vec<Finding> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CAPABILITIES, TEMPLATES};
+    use super::{CAPABILITIES, TEMPLATES, sections};
+
+    /// A section is kept when one of its names is chosen, and its inverse
+    /// when none is: no other capability chosen keeps it.
+    #[test]
+    fn a_section_is_kept_by_its_own_capability_alone() {
+        let template = "a\n{{#serve|jobs}}\nserve\n{{/serve|jobs}}\n{{^db}}\nno db\n{{/db}}\n{{^stream}}\nno stream\n{{/stream}}\nz\n";
+        assert_eq!(sections(template, &[CAPABILITIES[0]]), "a\nno stream\nz\n");
+        assert_eq!(
+            sections(template, &[CAPABILITIES[2]]),
+            "a\nserve\nno db\nno stream\nz\n"
+        );
+    }
 
     /// A section opened by a line ending in `{{#names}}` or `{{^names}}` is
     /// closed by one ending in `{{/names}}`, the same names, each a

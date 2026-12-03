@@ -1,0 +1,40 @@
+{
+  "tree": "a6fab2228c55de6c4e9c05130375ed8da7fe9a0a+3955f489c955b67f",
+  "picker": "codex:01a23d00-9dbb-7573-bb68-fd05c5f2cf4d:default",
+  "author": "claude-code:eb061dbc-2625-5928-b0ab-27bde4d0a10a:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:455:28: replace == with != in any_chosen",
+        "why": "Bare and full samples can render correctly even with the comparison reversed, while the partial-capability matrix checks formatting without checking which commands were generated.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/generated.rs:74:22: replace ^ with | in hash",
+        "why": "Header creation and verification share the hash function, so round-trip and edit-detection tests can pass even when the hashes differ from FNV-1a.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:121:60: replace < with <= in survey",
+        "why": "The legacy fixture uses version 2 and the ownership fixture changes the file body, leaving a version-3 file with only its header removed exposed to an unintended rewrite.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:139:14: replace || with && in doctor",
+        "why": "The fixtures exercise both Flux prerequisites present or both absent, so they can miss a repository that has Flux metadata but lacks verify.sh.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli/src/lib.rs:266:25: replace match guard metadata.is_dir() with true in repository",
+        "why": "The doctor error test passes a missing path, leaving the case where an existing regular file is accepted as a repository unchecked.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 1397
+}

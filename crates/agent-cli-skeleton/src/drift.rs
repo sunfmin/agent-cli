@@ -449,6 +449,12 @@ mod tests {
         );
         let drifts = doctor(&Written(&tree(&HAND_MADE)));
         assert_eq!(drifts[5].files, ["skills/tool/SKILL.md"]);
+        let mut flux_only = HAND_MADE.to_vec();
+        flux_only.push(("crates/tool-core/Cargo.toml", "[package.metadata.flux]\n"));
+        assert!(
+            rules(&tree(&flux_only)).contains(&"flux"),
+            "Flux without verify.sh"
+        );
         let mut files = HAND_MADE.to_vec();
         files.push(("skills/tool/SKILL.md", "x"));
         files.push(("packaging/release.sh", "x"));
