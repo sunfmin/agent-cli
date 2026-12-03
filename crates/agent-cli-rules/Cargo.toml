@@ -1,0 +1,23 @@
+[package]
+name = "agent-cli-rules"
+version = "0.1.0"
+description = "How every command-line tool is built here: the rules, as the topics of agent-cli's manual"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+agent-help = { path = "../agent-help" }
+clap = { version = "4.5", default-features = false, features = ["std"] }
+flux-alloc.workspace = true
+flux-core.workspace = true
+
+# `cargo flux` (through ../../verify.sh) checks every function of this crate,
+# and ../../gate.sh fails unless none is trusted or ignored.
+[package.metadata.flux]
+enabled = true
+check-overflow = "strict"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(flux)'] }

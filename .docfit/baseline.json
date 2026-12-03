@@ -19,15 +19,5 @@
       "packaging/release.sh",
       "tests/help.rs"
     ]
-  },
-  "skills/agent-cli/SKILL.md": {
-    "bytes": 9652,
-    "paragraph": 652,
-    "pointers": [
-      "build.rs",
-      "main.rs",
-      "packaging/release.sh",
-      "release.sh"
-    ]
   }
 }
