@@ -1,0 +1,10 @@
+{
+  "tree": "d206b3163830629831f2ae7a7640566ff71d3c90+d1fba762150c532c",
+  "lines": 88,
+  "serves": "agent-cli#6",
+  "considered": "Reusing optokens' src/version.rs and build.rs (copied, then cut); a shared crate for the version stamp (not here: would need its own issue across the sibling tools); dropping the development form (the every-tool topic requires it)",
+  "reviewer": "codex:01a23c83-2083-7382-85ab-343b0de74064:default",
+  "author": "claude-code:317bc0d6-bc80-50e8-acb6-d401e6b29382:opus",
+  "cut": "In crates/agent-cli/build.rs and crates/agent-cli/src/version.rs, use one `git describe --tags --long --dirty --always --match 'v[0-9]*'` for both tagged and untagged builds, drop the `Git` struct, and request the commit count only for the untagged form. In packaging/release.sh, combine the two workflow polling loops so they share one deadline check while keeping their poll intervals and failure diagnostics, and reuse one universal-architecture check in `universal` and `signed`. Workspace access was unavailable, so I could only review the supplied diff.",
+  "answer": "Made the Rust cut: one git describe --always, no Git struct (version.rs 123 -> 82 lines). The commit count is still asked always: asking it only when untagged would move the tagged/untagged decision into build.rs, splitting the fact out of the tested pure function. release.sh is shell, outside slimfit's rust suite, so its cuts do not change the counted growth; it keeps optokens' cut as it runs today (two loops with distinct timeouts and diagnostics; signed checks a downloaded binary, universal one just built) so a fix to one applies to the other as written."
+}

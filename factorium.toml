@@ -7,6 +7,14 @@ fast_limit = 30
 # run it again.
 regenerated = [".slimfit/baseline.json", ".docfit/baseline.json"]
 
+# A release: Linux and Windows built here and put on the tap's release, the
+# universal macOS build, then the tap's run, which signs and notarizes it
+# (packaging/release.sh, which waits at most 2400s).
+[cut]
+steps = ["packaging/release.sh cut $FACTORIUM_VERSION"]
+formula = "sunfmin/tap/agent-cli"
+limit = 2700
+
 # What finds debt, not regressions: each fit files its tasks as issues here.
 [idle]
 tasks = "slimfit --version && truefit --version && docfit --version && slimfit next --all --sample 5 && truefit next --all && docfit next --all"

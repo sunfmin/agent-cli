@@ -9,6 +9,10 @@ use std::{
     process::ExitCode,
 };
 
+// build.rs runs it to stamp the version; compiled here too, for its tests.
+#[cfg_attr(not(test), allow(dead_code))]
+mod version;
+
 use agent_cli_skeleton::{Fault, File, Finding, Plan, Target};
 use agent_help::Help;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, error::ErrorKind};
@@ -22,6 +26,7 @@ use serde_json::{Value, json};
 #[derive(Parser)]
 #[command(
     name = "agent-cli",
+    version = env!("AGENT_CLI_VERSION"),
     verbatim_doc_comment,
     disable_help_subcommand = true
 )]
@@ -118,7 +123,10 @@ fn answer(help: &Help, args: impl IntoIterator<Item = OsString>) -> Result<Answe
     let matches = match command.try_get_matches_from(args) {
         Ok(matches) => matches,
         // `--help` and `-h`, at any depth: clap answers from the manual.
-        Err(e) if e.kind() == ErrorKind::DisplayHelp => return Ok(Answer::Markdown(e.to_string())),
+        // `--version` and `-V`: `agent-cli <version>`, as build.rs stamped it.
+        Err(e) if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) => {
+            return Ok(Answer::Markdown(e.to_string()));
+        }
         Err(e) => return Err(error(e.to_string().trim_end().to_owned())),
     };
     let cli = Cli::from_arg_matches(&matches).map_err(|e| error(e.to_string()))?;

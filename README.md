@@ -6,6 +6,18 @@ A Claude Code skill: how to design and build command-line tools in Rust whose fi
 npx skills add sunfmin/agent-cli -g
 ```
 
+The binary, for macOS and Linux, and for Windows:
+
+```
+brew install sunfmin/tap/agent-cli
+scoop bucket add sunfmin https://github.com/sunfmin/scoop-bucket
+scoop install agent-cli
+```
+
+factorium cuts each release (`factorium.toml`'s `[cut]`) with
+`packaging/release.sh`, as `agent-cli help release` says; `packaging/release.sh
+doctor` names what a Mac lacks to build all five platforms.
+
 The rules are the help of the binary `agent-cli` (`crates/agent-cli`): `agent-cli --help` lists them, `agent-cli help all` prints them whole, each topic's Markdown in `crates/agent-cli-rules/src/help/`. The skill, [`skills/agent-cli/SKILL.md`](skills/agent-cli/SKILL.md), is generated from it; after changing the help, rewrite it:
 
 ```
@@ -32,6 +44,16 @@ beside clap with its derive:
 agent-help = { git = "https://github.com/sunfmin/agent-cli", rev = "<commit>" }
 clap = { version = "4.5", features = ["derive"] }
 ```
+
+## agent-cli-runtime
+
+`crates/agent-cli-runtime` is what a tool with `db` or `serve` would
+otherwise write again: its SQLite store, and its HTTP server and client
+(`agent-cli help capabilities`). A tool depends on it as on agent-help, with
+only the features it chose; what it decides is in
+`crates/agent-cli-runtime-pure`, which Flux checks. `cargo doc -p
+agent-cli-runtime --open` says how; `crates/agent-cli-runtime/tests/tool.rs`
+is a tool wired to it.
 
 ## Working on this repo
 

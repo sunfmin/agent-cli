@@ -1,0 +1,167 @@
+//! A tool's own SQLite store (`agent-cli help database`): one file, WAL,
+//! migrated on open by the tool's ordered steps, exported as JSON.
+
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use rusqlite::{Connection, TransactionBehavior, types::ValueRef};
+use serde_json::{Map, Value};
+
+use crate::{Places, Refusal, env_name, next_step, store_path};
+
+/// How long a write waits for another process's write to end.
+const BUSY: Duration = Duration::from_secs(5);
+
+/// A tool's store, open and at the version of its last migration step.
+/// Open it once per request; hold it no longer.
+pub struct Store {
+    connection: Connection,
+}
+
+impl Store {
+    /// Opens tool `name`'s store at [`Store::path`], creating it and its
+    /// directory when missing, and migrates it: `steps[i]`, SQL, takes it
+    /// from version `i` to `i + 1` (SQLite's `user_version`), each step and
+    /// its version in one transaction, so a kill leaves it at one version or
+    /// the next and the next open goes on. A store already at the last
+    /// step's version is not written; one past it is refused,
+    /// `store_newer`. Steps are only ever appended.
+    pub fn open(name: &str, db: Option<&Path>, steps: &[&str]) -> Result<Store, Refusal> {
+        let path = Store::path(name, db)?;
+        if let Some(directory) = path.parent() {
+            fs::create_dir_all(directory).map_err(failed)?;
+        }
+        let mut connection = Connection::open(&path).map_err(failed)?;
+        connection.busy_timeout(BUSY).map_err(failed)?;
+        connection
+            .query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))
+            .map_err(failed)?;
+        migrate(&mut connection, steps)?;
+        Ok(Store { connection })
+    }
+
+    /// Where tool `name`'s store is: `db` (its `--db`), else the environment
+    /// variable `<NAME>_DB`, else `$XDG_DATA_HOME/<name>/<name>.db`, with
+    /// `~/.local/share` for an unset `XDG_DATA_HOME`.
+    pub fn path(name: &str, db: Option<&Path>) -> Result<PathBuf, Refusal> {
+        let env_db = env::var_os(env_name(name, "DB")).map(PathBuf::from);
+        let xdg_data_home = env::var_os("XDG_DATA_HOME").map(PathBuf::from);
+        let home = env::home_dir();
+        store_path(
+            name,
+            Places {
+                db,
+                env_db: env_db.as_deref(),
+                xdg_data_home: xdg_data_home.as_deref(),
+                home: home.as_deref(),
+            },
+        )
+    }
+
+    /// The connection, for the tool's own reads and writes: a write is one
+    /// transaction.
+    pub fn connection(&mut self) -> &mut Connection {
+        &mut self.connection
+    }
+
+    /// The whole store as JSON: `{"version": <user_version>, "tables":
+    /// {"<table>": [{"<column>": <value>}, …]}}`, tables by name, rows in
+    /// the order SQLite scans them. A blob is its bytes in lowercase hex.
+    pub fn export(&self) -> Result<Value, Refusal> {
+        let version = version(&self.connection)?;
+        let mut tables = Map::new();
+        for name in self.tables()? {
+            tables.insert(name.clone(), Value::Array(self.rows(&name)?));
+        }
+        Ok(serde_json::json!({ "version": version, "tables": tables }))
+    }
+
+    /// The name of every table the tool made, by name.
+    fn tables(&self) -> Result<Vec<String>, Refusal> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT name FROM sqlite_schema \
+                 WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+            )
+            .map_err(failed)?;
+        let names = statement
+            .query_map([], |row| row.get(0))
+            .map_err(failed)?
+            .collect::<Result<_, _>>()
+            .map_err(failed)?;
+        Ok(names)
+    }
+
+    /// Every row of table `name`, each an object of its columns.
+    fn rows(&self, name: &str) -> Result<Vec<Value>, Refusal> {
+        let sql = format!("SELECT * FROM \"{}\"", name.replace('"', "\"\""));
+        let mut statement = self.connection.prepare(&sql).map_err(failed)?;
+        let columns: Vec<String> = statement.column_names().map(str::to_owned).collect();
+        let rows = statement
+            .query_map([], |row| {
+                let mut object = Map::new();
+                for (i, column) in columns.iter().enumerate() {
+                    object.insert(column.clone(), json(row.get_ref(i)?));
+                }
+                Ok(Value::Object(object))
+            })
+            .map_err(failed)?
+            .collect::<Result<_, _>>()
+            .map_err(failed)?;
+        Ok(rows)
+    }
+}
+
+/// Runs the steps the store has not, one transaction each, reading its
+/// version again inside each, so two processes opening it at once run each
+/// step once.
+fn migrate(connection: &mut Connection, steps: &[&str]) -> Result<(), Refusal> {
+    loop {
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(failed)?;
+        let version = version(&transaction)?;
+        let Some(step) = next_step(version, steps.len())? else {
+            return Ok(());
+        };
+        transaction.execute_batch(steps[step]).map_err(failed)?;
+        transaction
+            .pragma_update(None, "user_version", version + 1)
+            .map_err(failed)?;
+        transaction.commit().map_err(failed)?;
+    }
+}
+
+/// The store's version, SQLite's `user_version`.
+fn version(connection: &Connection) -> Result<i64, Refusal> {
+    connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(failed)
+}
+
+/// A value of SQLite's as JSON.
+fn json(value: ValueRef<'_>) -> Value {
+    match value {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(integer) => Value::from(integer),
+        ValueRef::Real(real) => Value::from(real),
+        ValueRef::Text(text) => Value::from(String::from_utf8_lossy(text)),
+        ValueRef::Blob(bytes) => Value::from(
+            bytes
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
+        ),
+    }
+}
+
+/// SQLite's or the file system's failure, as the runtime's refusal.
+fn failed(error: impl std::fmt::Display) -> Refusal {
+    Refusal::Store {
+        message: error.to_string(),
+    }
+}

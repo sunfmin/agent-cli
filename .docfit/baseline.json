@@ -16,7 +16,6 @@
   },
   "skills/agent-cli/.skill-spec.md": {
     "pointers": [
-      "packaging/release.sh",
       "tests/help.rs"
     ]
   }
