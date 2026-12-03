@@ -394,7 +394,12 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         // {{/stream}}
         // {{#serve}}
         #[cfg(feature = "serve")]
-        Command::Serve { listen } => return serve(&cli.global, &listen),
+        // {{^db}}
+        Command::Serve { listen } => return serve(&listen),
+        // {{/db}}
+        // {{#db}}
+        Command::Serve { listen } => return serve(process.clone(), &listen),
+        // {{/db}}
         // {{/serve}}
     };
     Printed::Answer(transport(request))
@@ -404,20 +409,17 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
 /// `{{name}} serve`: listens on `listen`, prints where, and answers each
 /// request with the `handle` of this process until it is killed.
 #[cfg(feature = "serve")]
-fn serve(global: &Global, listen: &str) -> Printed {
+// {{^db}}
+fn serve(listen: &str) -> Printed {
+// {{/db}}
+// {{#db}}
+fn serve(process: service::Process, listen: &str) -> Printed {
+// {{/db}}
     let server = match agent_cli_runtime::serve::Server::bind(listen) {
         Ok(server) => server,
         Err(refusal) => return Printed::Answer(refusal.into()),
     };
     let serving = format!("http://{}", server.address());
-    // {{#db}}
-    let process = service::Process {
-        db: global.db.clone(),
-        // {{#jobs}}
-        jobs: global.jobs.clone(),
-        // {{/jobs}}
-    };
-    // {{/db}}
     // {{^jobs}}
     let first = Answer::Serving { serving };
     // {{/jobs}}
@@ -431,11 +433,9 @@ fn serve(global: &Global, listen: &str) -> Printed {
     let _ = write!(io::stdout().lock(), "{}", json(&first));
     // {{^db}}
     // {{^stream}}
-    let _ = global;
     server.run(&api(), service::handle);
     // {{/stream}}
     // {{#stream}}
-    let _ = global;
     server.run_streams(&api(), service::handle);
     // {{/stream}}
     // {{/db}}

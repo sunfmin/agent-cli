@@ -144,12 +144,8 @@ impl Refusal {
     /// The HTTP status a server answers a command refused for this reason
     /// with.
     pub fn http_status(self) -> u16 {
-        match self {
-            Refusal::Usage => 400,
-            // {{#serve}}
-            Refusal::NoServer => 400,
-            // {{/serve}}
-        }
+        // Each is the caller's to fix.
+        400
     }
     // {{/db|serve|stream}}
 }

@@ -411,3 +411,40 @@ fn findings(chosen: &[Capability], release: bool) -> Vec<Finding> {
     }
     findings
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{CAPABILITIES, TEMPLATES};
+
+    /// A section opened by a line ending in `{{#names}}` or `{{^names}}` is
+    /// closed by one ending in `{{/names}}`, the same names, each a
+    /// capability: a section left open or misnamed would drop code no test
+    /// of one sample shows.
+    #[test]
+    fn every_section_names_capabilities_and_closes() {
+        for (path, template, _) in TEMPLATES {
+            let mut open = Vec::new();
+            for (number, line) in template.lines().enumerate() {
+                let at = format!("{path}:{}", number + 1);
+                let Some((_, marker)) = line.trim_end().rsplit_once("{{") else {
+                    continue;
+                };
+                let Some(marker) = marker.strip_suffix("}}") else {
+                    continue;
+                };
+                if let Some(names) = marker.strip_prefix('#').or(marker.strip_prefix('^')) {
+                    for name in names.split('|') {
+                        let known = CAPABILITIES
+                            .iter()
+                            .any(|(capability, _)| *capability == name);
+                        assert!(known, "{at}: `{name}` is no capability");
+                    }
+                    open.push(names);
+                } else if let Some(names) = marker.strip_prefix('/') {
+                    assert_eq!(open.pop(), Some(names), "{at}: closes what is not open");
+                }
+            }
+            assert!(open.is_empty(), "{path}: {open:?} never closed");
+        }
+    }
+}

@@ -28,13 +28,12 @@ cargo clippy --workspace --all-targets --quiet -- -D warnings
 cargo nextest run --workspace --no-tests=warn
 # {{#serve}}
 
-# The three builds of the one binary: all-in-one, the server, and the client,
-# which links no store.
-cargo build --quiet -p {{name}} --features local,serve,remote
-cargo build --quiet -p {{name}} --no-default-features --features serve
-cargo build --quiet -p {{name}} --no-default-features --features remote
+# The three builds of the one binary: all-in-one and the client, which links
+# no store, here, and the server below, which serves the tests.
 cargo clippy -p {{name}} --all-targets --quiet --all-features -- -D warnings
 cargo clippy -p {{name}} --all-targets --quiet --no-default-features --features remote -- -D warnings
+cargo build --quiet -p {{name}} --features local,serve,remote
+cargo build --quiet -p {{name}} --no-default-features --features remote
 if cargo tree -p {{name}} --no-default-features --features remote -e normal | grep -q rusqlite; then
     echo "gate: the client build links rusqlite: only {{name}}-service may take the runtime's db" >&2
     exit 1
