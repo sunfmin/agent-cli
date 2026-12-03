@@ -44,6 +44,10 @@ _Avoid_: category, section
 `{table:<name>}` or `{const:<NAME>}` written inside a help, standing for a table or a value the tool registered, so a fact is written once.
 _Avoid_: variable, macro, template
 
+**Fault**:
+One thing wrong with a manual, or with what it was asked, as a sentence that says how to fix it. An answer that finds any names every one at once.
+_Avoid_: error, problem, issue
+
 **Rule**:
 How every CLI is built here, one part of it per topic of `agent-cli`'s manual, its one hand-written home.
 _Avoid_: guideline, convention
