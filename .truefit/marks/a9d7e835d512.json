@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "`packaging/release.sh` is this repo's own script, as `verify.sh` is, and the same for every tool: it reads the tool's name from `agent-cli.toml`, so a released tool gets it headed, as the skeleton's, and a tool made with `--no-release` gets neither it nor `[cut]`.",
+  "source": "docs/adr/0015-new-sets-a-tool-up-whole-and-its-seeds-are-the-tool-s-own.md:7"
+}

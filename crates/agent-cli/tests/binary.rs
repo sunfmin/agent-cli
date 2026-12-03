@@ -10,9 +10,25 @@ fn run(args: &[&str]) -> (String, i32) {
 
 /// Runs `agent-cli` with `args` in `cwd`: its stdout and its exit code.
 fn run_in(cwd: &Path, args: &[&str]) -> (String, i32) {
+    run_with(cwd, args, &[])
+}
+
+/// Runs `agent-cli` with `args` in `cwd`, `env` set: its stdout and its exit
+/// code. The programs `new` runs are the stand-ins of tests/standins/,
+/// first on its PATH (truefit.toml's `[contract]` holds them to the real
+/// ones); git is the real one.
+fn run_with(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> (String, i32) {
+    let standins = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/standins");
+    let path = format!(
+        "{}:{}",
+        standins.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
     let output = Command::new(env!("CARGO_BIN_EXE_agent-cli"))
         .args(args)
         .current_dir(cwd)
+        .env("PATH", path)
+        .envs(env.iter().copied())
         .output()
         .expect("agent-cli runs");
     (
@@ -141,6 +157,11 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
         "gate.sh",
         "verify.sh",
         "agent-cli.toml",
+        "factorium.toml",
+        "slimfit.toml",
+        "truefit.toml",
+        ".github/workflows/gate.yml",
+        "packaging/release.sh",
         "crates/demo-core/src/lib.rs",
         "crates/demo-service/src/lib.rs",
         "crates/demo/src/main.rs",
@@ -153,7 +174,7 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
         );
         assert!(path.is_file(), "{file} is not written");
     }
-    assert_eq!(written.len(), 13, "{answer}");
+    assert_eq!(written.len(), 18, "{answer}");
     for path in &written {
         assert!(Path::new(path).is_file(), "{path} is not written");
     }
@@ -165,7 +186,7 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
             .collect::<Vec<_>>(),
         [
             "name = \"demo\"",
-            "skeleton = 3",
+            "skeleton = 4",
             "with = []",
             "release = true"
         ]
@@ -173,22 +194,72 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
     let main = fs::read_to_string(dir.join("crates/demo/src/main.rs")).unwrap();
     assert_eq!(main.lines().count(), 4, "the header, then three: {main}");
     assert!(main.contains("demo::main(std::env::args_os())"), "{main}");
-    let release = &answer["findings"][5];
+    // The release is this repo's own script, headed; the cut and the
+    // formula are the tool's.
+    let release = fs::read_to_string(dir.join("packaging/release.sh")).unwrap();
+    let own = include_str!("../../../packaging/release.sh");
+    assert_eq!(unheaded(&release), own);
+    let factorium = fs::read_to_string(dir.join("factorium.toml")).unwrap();
+    for line in [
+        "fast = \"./gate.sh\"",
+        "steps = [\"packaging/release.sh cut $FACTORIUM_VERSION\"]",
+        "formula = \"sunfmin/tap/demo\"",
+        "regenerated = [\".slimfit/baseline.json\", \".docfit/baseline.json\"]",
+    ] {
+        assert!(factorium.contains(line), "{line}: {factorium}");
+    }
     assert!(
-        release["finding"].as_str().unwrap().contains("release"),
-        "{answer}"
+        factorium.contains("&& agent-cli next --all\""),
+        "{factorium}"
     );
+    let workflow = fs::read_to_string(dir.join(".github/workflows/gate.yml")).unwrap();
     assert!(
-        release["fix"]
+        workflow.contains(&format!("TAP_REV: \"{}\"", "1".repeat(40))),
+        "the tap's commit, as brew answers it: {workflow}"
+    );
+    // What the programs it ran wrote, every file staged and none committed.
+    let staged = Command::new("git")
+        .args(["ls-files"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let staged = String::from_utf8(staged.stdout).unwrap();
+    for file in [
+        "rolesmith.toml",
+        "CLAUDE.md",
+        "docfit.toml",
+        ".docfit/baseline.json",
+        ".slimfit/baseline.json",
+        "gate.sh",
+    ] {
+        assert!(staged.lines().any(|line| line == file), "{file}: {staged}");
+    }
+    // The role's revision is what rolesmith (its stand-in here) recorded.
+    let roles = fs::read_to_string(dir.join("rolesmith.toml")).unwrap();
+    assert!(roles.contains(&"2".repeat(40)), "{roles}");
+    let findings: Vec<&str> = answer["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| finding["finding"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        findings.len(),
+        3,
+        "the README, the skill, a promise: {answer}"
+    );
+    assert!(findings[2].starts_with("truefit finds a promise to mark at CLAUDE.md:3"));
+    assert!(
+        answer["findings"][2]["fix"]
             .as_str()
             .unwrap()
-            .contains("agent-cli help release"),
+            .contains("truefit promise --mark 33333333333 promise"),
         "{answer}"
     );
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        for script in ["gate.sh", "verify.sh"] {
+        for script in ["gate.sh", "verify.sh", "packaging/release.sh"] {
             let mode = fs::metadata(dir.join(script)).unwrap().permissions().mode();
             assert_eq!(mode & 0o111, 0o111, "{script} is not executable");
         }
@@ -196,6 +267,56 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A program `new` runs that fails, or is not there, is a finding with the
+/// fix that does by hand what it did not; the files are written whatever
+/// it answers.
+#[test]
+fn a_program_new_runs_that_fails_is_a_finding_with_its_fix() {
+    let dir = scratch("refused");
+    let at = dir.to_str().unwrap();
+    let faults = [
+        ("FAKE_BREW_FAULT", "untapped"),
+        ("FAKE_ROLESMITH_FAULT", "refused"),
+        ("FAKE_DOCFIT_FAULT", "refused"),
+        ("FAKE_SLIMFIT_FAULT", "refused"),
+        ("FAKE_TRUEFIT_FAULT", "refused"),
+    ];
+    let (answer, code) = json(run_with(
+        Path::new("."),
+        &["new", "demo", "--dir", at],
+        &faults,
+    ));
+    assert_eq!(code, 0, "{answer}");
+    assert!(dir.join("gate.sh").is_file());
+    let findings = answer["findings"].as_array().unwrap();
+    let said = |finding: &serde_json::Value, key: &str| finding[key].as_str().unwrap().to_owned();
+    assert!(
+        said(&findings[2], "finding").contains("TAP_REV"),
+        "{answer}"
+    );
+    assert!(
+        said(&findings[2], "fix").contains("brew tap-info --json sunfmin/tap"),
+        "{answer}"
+    );
+    for (finding, (program, fix)) in findings[3..].iter().zip([
+        ("rolesmith use", "rolesmith source add felix"),
+        ("docfit init", "brew install sunfmin/tap/docfit"),
+        ("slimfit init", "slimfit doctor"),
+        ("truefit promise", "brew install sunfmin/tap/truefit"),
+    ]) {
+        assert!(
+            said(finding, "finding").starts_with(&format!("`{program}")),
+            "{program}: {answer}"
+        );
+        assert!(said(finding, "finding").contains(at), "{answer}");
+        assert!(said(finding, "fix").contains(fix), "{fix}: {answer}");
+    }
+    assert_eq!(findings.len(), 7, "{answer}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `--dry-run` writes and runs nothing: it answers what `new` writes, and
+/// what the skeleton lacks, but not what the programs it runs would find.
 #[test]
 fn new_dry_run_writes_nothing_and_answers_the_same() {
     let dir = scratch("dry-run");
@@ -203,7 +324,9 @@ fn new_dry_run_writes_nothing_and_answers_the_same() {
     assert_eq!(code, 0, "{dry}");
     assert!(!dir.exists(), "--dry-run wrote {}", dir.display());
     let (wet, _) = run_json(&["new", "demo", "--dir", dir.to_str().unwrap()]);
-    assert_eq!(dry, wet);
+    assert_eq!(dry["written"], wet["written"]);
+    let found = |answer: &serde_json::Value| answer["findings"].as_array().unwrap().clone();
+    assert_eq!(found(&dry)[..], found(&wet)[..2], "{dry}\n{wet}");
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -229,10 +352,10 @@ fn new_records_with_and_no_release_and_names_what_it_does_not_write() {
         .collect();
     assert_eq!(
         fixes.len(),
-        9,
-        "the three fits, the README, the skill, then db, serve, jobs and stream: {answer}"
+        6,
+        "the README, the skill, then db, serve, jobs and stream: {answer}"
     );
-    for (fix, topic) in fixes[5..]
+    for (fix, topic) in fixes[2..]
         .iter()
         .zip(["database", "serve", "jobs", "streams"])
     {
@@ -252,6 +375,11 @@ fn new_records_with_and_no_release_and_names_what_it_does_not_write() {
         toml.contains("with = [\"db\", \"jobs\", \"stream\"]\nrelease = false\n"),
         "{toml}"
     );
+    // Not released: no packaging/, and no [cut].
+    assert!(!dir.join("packaging").exists());
+    let factorium = fs::read_to_string(dir.join("factorium.toml")).unwrap();
+    assert!(!factorium.contains("[cut]"), "{factorium}");
+    assert!(factorium.contains("[idle]"), "{factorium}");
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -422,7 +550,10 @@ fn tree(dir: &Path) -> std::collections::BTreeMap<String, String> {
         for entry in fs::read_dir(&folder).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
-                folders.push(path);
+                // git's own files are none of the tool's.
+                if path.file_name() != Some(".git".as_ref()) {
+                    folders.push(path);
+                }
             } else {
                 let at = path.strip_prefix(dir).unwrap().display().to_string();
                 files.insert(at, fs::read_to_string(&path).unwrap());
@@ -470,7 +601,7 @@ fn upgrade_brings_a_skeleton_made_before_headers_to_this_one() {
         let old = match path.as_str() {
             "agent-cli.toml" => text
                 .replace("name = \"demo\"\n", "")
-                .replace("skeleton = 3", "skeleton = 2"),
+                .replace("skeleton = 4", "skeleton = 2"),
             _ => unheaded(&text)
                 .replace(&format!("rev = \"{}\"", commit(&text)), "rev = \"0000000\""),
         };
@@ -554,6 +685,17 @@ fn an_edit_under_the_header_is_drift_and_next_answers_it_as_a_task() {
     let (answer, code) = run_json(&["upgrade", "--dir", at]);
     assert_eq!(code, 0, "{answer}");
     assert_eq!(fs::read_to_string(&gate).unwrap(), edited);
+    // A seed is the tool's own: edited, it is no drift, and never written.
+    let seed = dir.join("factorium.toml");
+    let limited = fs::read_to_string(&seed)
+        .unwrap()
+        .replace("fast_limit = 600", "fast_limit = 90");
+    fs::write(&seed, &limited).unwrap();
+    let (answer, _) = run_json(&["upgrade", "--dir", at]);
+    assert_eq!(answer["written"], serde_json::json!([]), "{answer}");
+    assert_eq!(fs::read_to_string(&seed).unwrap(), limited);
+    let (doctor, _) = run_json(&["doctor", at]);
+    assert!(!doctor.to_string().contains("factorium.toml"), "{doctor}");
     let (next, code) = run_json(&["next", "--all", at]);
     assert_eq!(code, 0, "{next}");
     assert!(
@@ -567,7 +709,10 @@ fn an_edit_under_the_header_is_drift_and_next_answers_it_as_a_task() {
             assert!(!task[key].is_null(), "{key}: {task}");
         }
     }
-    assert_eq!(next["counts"]["drift-fit"], 2, "{next}");
+    assert!(
+        next["counts"]["drift-fit"].is_null(),
+        "the gate runs every fit: {next}"
+    );
     let (first, _) = run_json(&["next", at]);
     assert_eq!(first["task"], tasks[0], "{first}");
     fs::remove_dir_all(&dir).unwrap();

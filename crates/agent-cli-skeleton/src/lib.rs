@@ -8,7 +8,8 @@
 //! dropped whole: a line ending in `{{#db}}` opens one kept when the tool
 //! chose `db`, `{{^db}}` one kept when it did not, and `{{/db}}` closes it.
 //! A section may name several, `{{#stream|jobs}}`, kept when it chose any;
-//! sections nest, and the marker lines are never written.
+//! sections nest, and the marker lines are never written. A section named
+//! `release` is kept when the tool is released.
 
 // Flux's refinements of the standard library: without them a slice has no
 // length Flux knows of. Both are empty outside Flux.
@@ -22,7 +23,7 @@ pub mod record;
 
 /// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
 /// raised whenever a template changes what a new tool gets.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// The longest name a tool may have.
 pub const MAX_NAME: usize = 40;
@@ -31,51 +32,85 @@ pub const MAX_NAME: usize = 40;
 /// is pinned to it.
 pub const AGENT_CLI_COMMIT: &str = env!("AGENT_CLI_COMMIT");
 
+/// How a file of the skeleton is written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    /// The skeleton's while its header holds: `upgrade` rewrites it.
+    Skeleton,
+    /// The same, executable.
+    Executable,
+    /// Executable, and written only for a tool that is released.
+    Released,
+    /// A seed: `new` writes it unheaded, the tool's own from the start,
+    /// which the tool, a fit or rolesmith goes on editing; `upgrade` never
+    /// writes it.
+    Seed,
+}
+
 /// Each file of the skeleton: where it goes (a template itself), its
-/// template's file under `templates/`, and whether it is executable. A
-/// template that is a manifest is `Cargo.toml.tmpl`: cargo, fetching this
-/// repo as a git dependency, parses every file named `Cargo.toml` in it
+/// template's file under `templates/`, and how it is written. A template
+/// that is a manifest is `Cargo.toml.tmpl`: cargo, fetching this repo as a
+/// git dependency, parses every file named `Cargo.toml` in it
 /// (../../tests/manifests.sh holds that none is a template).
 macro_rules! templates {
-    ($(($path:literal, $template:literal, $executable:literal)),* $(,)?) => {
-        [$(($path, include_str!(concat!("../templates/", $template)), $executable)),*]
+    ($(($path:literal, $template:literal, $mode:ident)),* $(,)?) => {
+        [$(($path, include_str!(concat!("../templates/", $template)), Mode::$mode)),*]
     };
 }
 
-const TEMPLATES: [(&str, &str, bool); 13] = templates![
-    (".gitignore", "gitignore", false),
-    ("Cargo.toml", "Cargo.toml.tmpl", false),
-    ("agent-cli.toml", "agent-cli.toml", false),
-    ("gate.sh", "gate.sh", true),
+const TEMPLATES: [(&str, &str, Mode); 18] = templates![
+    (".gitignore", "gitignore", Seed),
+    ("Cargo.toml", "Cargo.toml.tmpl", Skeleton),
+    ("agent-cli.toml", "agent-cli.toml", Seed),
+    ("gate.sh", "gate.sh", Executable),
     // This repo's own, not a template.
-    ("verify.sh", "../../../verify.sh", true),
+    ("verify.sh", "../../../verify.sh", Executable),
+    ("factorium.toml", "factorium.toml", Seed),
+    ("slimfit.toml", "slimfit.toml", Seed),
+    ("truefit.toml", "truefit.toml", Seed),
+    (".github/workflows/gate.yml", "gate.yml", Seed),
+    // This repo's own, not a template: it reads the tool's name from
+    // agent-cli.toml. Kept only by a tool that is released.
+    (
+        "packaging/release.sh",
+        "../../../packaging/release.sh",
+        Released
+    ),
     (
         "crates/{{name}}-core/Cargo.toml",
         "core/Cargo.toml.tmpl",
-        false
+        Skeleton
     ),
-    ("crates/{{name}}-core/src/lib.rs", "core/src/lib.rs", false),
+    (
+        "crates/{{name}}-core/src/lib.rs",
+        "core/src/lib.rs",
+        Skeleton
+    ),
     (
         "crates/{{name}}-service/Cargo.toml",
         "service/Cargo.toml.tmpl",
-        false
+        Skeleton
     ),
     (
         "crates/{{name}}-service/src/lib.rs",
         "service/src/lib.rs",
-        false
+        Skeleton
     ),
     (
         "crates/{{name}}/Cargo.toml",
         "binary/Cargo.toml.tmpl",
-        false
+        Skeleton
     ),
-    ("crates/{{name}}/src/lib.rs", "binary/src/lib.rs", false),
-    ("crates/{{name}}/src/main.rs", "binary/src/main.rs", false),
+    ("crates/{{name}}/src/lib.rs", "binary/src/lib.rs", Skeleton),
+    (
+        "crates/{{name}}/src/main.rs",
+        "binary/src/main.rs",
+        Skeleton
+    ),
     (
         "crates/{{name}}/tests/binary.rs",
         "binary/tests/binary.rs",
-        false
+        Skeleton
     ),
 ];
 
@@ -121,13 +156,15 @@ pub struct Finding {
     pub fix: String,
 }
 
-/// A file to write: its path inside the tool's directory, its contents, and
-/// whether it is executable.
+/// A file to write: its path inside the tool's directory, its contents,
+/// whether it is executable, and whether it is a seed, the tool's own from
+/// the start, which `upgrade` never writes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct File {
     pub path: String,
     pub contents: String,
     pub executable: bool,
+    pub seed: bool,
 }
 
 /// What `new` writes, and what the tool lacks after it.
@@ -156,19 +193,30 @@ pub struct Pins {
     pub flux: String,
     /// The nightly its `gate.sh` runs.
     pub toolchain: String,
+    /// The commit of Homebrew's `sunfmin/tap` its CI installs the fits
+    /// from, as this host has the tap: read when `new` runs, none when it
+    /// was not read.
+    pub tap: Option<String>,
 }
 
 impl Pins {
     /// What this binary pins a tool to: the commit it was built from, this
-    /// workspace's Flux and nightly.
+    /// workspace's Flux and nightly; no tap.
     pub fn current() -> Pins {
         Pins {
             agent_cli: String::from(AGENT_CLI_COMMIT),
             flux: String::from(env!("AGENT_CLI_FLUX_REV")),
             toolchain: String::from(env!("AGENT_CLI_TOOLCHAIN")),
+            tap: None,
         }
     }
 }
+
+/// The CI workflow's path, where its `TAP_REV` is set.
+pub const WORKFLOW: &str = ".github/workflows/gate.yml";
+
+/// What the CI workflow's `TAP_REV` says when the tap was not read.
+const NO_TAP: &str = "<the sunfmin/tap commit>";
 
 /// What the effect crate found where the tool is to go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -229,13 +277,15 @@ impl<'a> Name<'a> {
 }
 
 /// What `agent-cli new <name> --with <with>` writes into `dir`, found as
-/// `target`: the files and the findings, or every fault at once.
+/// `target`, pinned to `pins`: the files and the findings, or every fault
+/// at once.
 pub fn plan(
     name: &str,
     with: &[String],
     release: bool,
     dir: &str,
     target: Target,
+    pins: &Pins,
 ) -> Result<Plan, Vec<Fault>> {
     let mut faults = Vec::new();
     let tool = Name::parse(name);
@@ -266,8 +316,16 @@ pub fn plan(
     }
     match tool {
         Some(tool) if faults.is_empty() => {
-            let files = headed(files(&tool, &chosen, release, &Pins::current()));
+            let files = headed(files(&tool, &chosen, release, pins));
             let mut findings = drift::of_new(&Written(&files));
+            if pins.tap.is_none() {
+                findings.push(Finding {
+                    finding: format!("{WORKFLOW} pins the fits to no tap commit: `TAP_REV` is `{NO_TAP}`"),
+                    fix: format!(
+                        "set `TAP_REV` in {WORKFLOW} to the `HEAD` that `brew tap-info --json sunfmin/tap` answers, after `brew tap sunfmin/tap`"
+                    ),
+                });
+            }
             findings.extend(patterns(&chosen));
             Ok(Plan { files, findings })
         }
@@ -306,7 +364,7 @@ fn capabilities(with: &[String], faults: &mut Vec<Fault>) -> Vec<Capability> {
 /// Every file of the skeleton, filled for `tool` pinned to `pins`, each as
 /// its template writes it, unheaded.
 fn files(tool: &Name, chosen: &[Capability], release: bool, pins: &Pins) -> Vec<File> {
-    let names: Vec<&str> = chosen.iter().map(|(capability, _)| *capability).collect();
+    let mut names: Vec<&str> = chosen.iter().map(|(capability, _)| *capability).collect();
     let with = record::written(&names);
     let with = with.trim_start_matches('[').trim_end_matches(']');
     let snake = tool.snake();
@@ -322,24 +380,36 @@ fn files(tool: &Name, chosen: &[Capability], release: bool, pins: &Pins) -> Vec<
         ("{{agent_cli}}", pins.agent_cli.as_str()),
         ("{{flux}}", pins.flux.as_str()),
         ("{{toolchain}}", pins.toolchain.as_str()),
+        ("{{tap}}", pins.tap.as_deref().unwrap_or(NO_TAP)),
     ];
+    // A section may also be kept by the tool's release: `{{#release}}`.
+    if release {
+        names.push(RELEASE);
+    }
     let mut files = Vec::new();
-    for (path, template, executable) in TEMPLATES {
+    for (path, template, mode) in TEMPLATES {
+        if mode == Mode::Released && !release {
+            continue;
+        }
         files.push(File {
             path: fill(path, &values),
-            contents: fill(&sections(template, chosen), &values),
-            executable,
+            contents: fill(&sections(template, &names), &values),
+            executable: matches!(mode, Mode::Executable | Mode::Released),
+            seed: mode == Mode::Seed,
         });
     }
     files
 }
 
-/// `files` as written: each headed as the skeleton's, but the record.
+/// The name of the section a released tool keeps.
+const RELEASE: &str = "release";
+
+/// `files` as written: each headed as the skeleton's, but the seeds.
 fn headed(files: Vec<File>) -> Vec<File> {
     files
         .into_iter()
         .map(|file| File {
-            contents: if file.path == record::PATH {
+            contents: if file.seed {
                 file.contents
             } else {
                 generated::headed(&file.path, &file.contents)
@@ -382,7 +452,7 @@ impl Tree for Written<'_> {
 
 /// `template` with each section the tool's choice drops left out, and
 /// every marker line.
-fn sections(template: &str, chosen: &[Capability]) -> String {
+fn sections(template: &str, chosen: &[&str]) -> String {
     let mut kept = String::new();
     // How many sections are open, and how many were when the outermost
     // dropped one opened: none, while every open section is kept.
@@ -426,7 +496,7 @@ enum Line {
 
 /// What `line` is to its template's sections, for a tool that chose
 /// `chosen`.
-fn marker(line: &str, chosen: &[Capability]) -> Line {
+fn marker(line: &str, chosen: &[&str]) -> Line {
     let Some((_, inner)) = line.trim_end().rsplit_once("{{") else {
         return Line::Text;
     };
@@ -449,9 +519,9 @@ fn marker(line: &str, chosen: &[Capability]) -> Line {
 }
 
 /// Whether any capability of `names`, `|`-separated, is chosen.
-fn any_chosen(names: &str, chosen: &[Capability]) -> bool {
+fn any_chosen(names: &str, chosen: &[&str]) -> bool {
     for name in names.split('|') {
-        for (capability, _) in chosen {
+        for capability in chosen {
             if *capability == name {
                 return true;
             }
@@ -485,11 +555,11 @@ fn patterns(chosen: &[Capability]) -> Vec<Finding> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CAPABILITIES, TEMPLATES};
+    use super::{CAPABILITIES, RELEASE, TEMPLATES};
 
     /// A section opened by a line ending in `{{#names}}` or `{{^names}}` is
     /// closed by one ending in `{{/names}}`, the same names, each a
-    /// capability: a section left open or misnamed would drop code no test
+    /// capability or `release`: a section left open or misnamed would drop code no test
     /// of one sample shows.
     #[test]
     fn every_section_names_capabilities_and_closes() {
@@ -505,9 +575,10 @@ mod tests {
                 };
                 if let Some(names) = marker.strip_prefix('#').or(marker.strip_prefix('^')) {
                     for name in names.split('|') {
-                        let known = CAPABILITIES
-                            .iter()
-                            .any(|(capability, _)| *capability == name);
+                        let known = name == RELEASE
+                            || CAPABILITIES
+                                .iter()
+                                .any(|(capability, _)| *capability == name);
                         assert!(known, "{at}: `{name}` is no capability");
                     }
                     open.push(names);

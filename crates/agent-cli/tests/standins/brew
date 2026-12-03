@@ -1,0 +1,17 @@
+#!/bin/sh
+# A stand-in of Homebrew's brew, as agent-cli new reads it:
+# `brew tap-info --json <tap>`, the tap at a fixed commit.
+# FAKE_BREW_FAULT=untapped: the tap is not tapped here, and its answer has
+# no HEAD.
+case "$1 $2" in
+"tap-info --json") ;;
+*)
+    echo "brew stand-in: only tap-info --json <tap>" >&2
+    exit 64
+    ;;
+esac
+if [ "${FAKE_BREW_FAULT:-}" = untapped ]; then
+    printf '[{"name":"%s","installed":false,"HEAD":null}]\n' "$3"
+else
+    printf '[{"name":"%s","installed":true,"HEAD":"%s"}]\n' "$3" 1111111111111111111111111111111111111111
+fi

@@ -1,8 +1,10 @@
 #!/bin/sh
-# One version of agent-cli for five platforms, released as `agent-cli help
-# release` says (and as optokens' packaging/release.sh does it): macOS is one
-# universal binary this repo builds and sunfmin/homebrew-tap's release
-# workflow signs with Developer ID, notarizes and publishes; Linux (musl, with
+# One version of a tool for five platforms, released as `agent-cli help
+# release` says: the tool agent-cli.toml names, whose binary is the crate
+# crates/<name>. agent-cli releases itself with this file, and `agent-cli new`
+# writes it into every tool it makes that is released. macOS is one universal
+# binary this repo builds and sunfmin/homebrew-tap's release workflow signs
+# with Developer ID, notarizes and publishes; Linux (musl, with
 # cargo-zigbuild and zig) and Windows (msvc, with cargo-xwin) are built and
 # published from this Mac. factorium.toml's cut step runs `packaging/release.sh
 # cut $FACTORIUM_VERSION` in a worktree at the base's tip, then factorium tags
@@ -13,20 +15,20 @@
 #   release.sh build <vX.Y.Z> <outdir>
 #                             the tap's contract (its .github/workflows/README.md):
 #                             aarch64 and x86_64 macOS built with the version
-#                             stamped (AGENT_CLI_RELEASE, read by build.rs;
-#                             Cargo.toml is not edited), `lipo -create`d into
-#                             <outdir>/agent-cli, and the formula
-#                             <outdir>/agent-cli.rb: macOS's url and sha256 left
+#                             stamped (<NAME>_RELEASE, AGENT_CLI_RELEASE for
+#                             agent-cli; Cargo.toml is not edited), `lipo
+#                             -create`d into <outdir>/<name>, and the formula
+#                             <outdir>/<name>.rb: macOS's url and sha256 left
 #                             as @URL@ and @SHA256@ for the tap to fill in,
 #                             Linux's those of the archives in <outdir>/dist
 #                             when a run on this Mac left them there, else of
 #                             those the cut put on the tap's release
-#                             agent-cli-vX.Y.Z, downloaded. On a Mac with what
+#                             <name>-vX.Y.Z, downloaded. On a Mac with what
 #                             `doctor` asks for, it also builds Linux and
 #                             Windows into <outdir>/dist, each checked, with the
 #                             Scoop manifest. Signs nothing, needs no secret
 #   release.sh cut <vX.Y.Z>   Linux and Windows built, checked and put on the
-#                             tap's release agent-cli-vX.Y.Z; then build; the
+#                             tap's release <name>-vX.Y.Z; then build; the
 #                             tag pushed to origin; the tap's release.yml run on
 #                             it and waited for, bounded (RELEASE_WAIT_LIMIT
 #                             seconds from the cut's start, default 2400;
@@ -55,8 +57,17 @@ cd "$(dirname "$0")/.."
 PATH="$PATH:$HOME/.cargo/bin:$HOME/.local/share/mise/shims"
 export PATH
 
-NAME=agent-cli
-REPO=https://github.com/sunfmin/agent-cli
+# The tool: its name, as agent-cli.toml records it, names its repository,
+# its binary and the variable its build reads the release from.
+NAME=$(sed -n 's/^name = "\(.*\)"$/\1/p' agent-cli.toml)
+[ -n "$NAME" ] || {
+    echo "release: agent-cli.toml names no tool: name = \"<name>\"" >&2
+    exit 1
+}
+RELEASE_VAR=$(echo "$NAME" | tr a-z- A-Z_)_RELEASE
+# The formula's class: my-tool is MyTool.
+CLASS=$(echo "$NAME" | awk -F- '{ for (i = 1; i <= NF; i++) printf "%s%s", toupper(substr($i, 1, 1)), substr($i, 2) }')
+REPO=https://github.com/sunfmin/$NAME
 TAP=sunfmin/homebrew-tap
 BUCKET=sunfmin/scoop-bucket
 # A release builds on stable (`agent-cli help release`): Flux's attributes
@@ -67,8 +78,10 @@ TOOLCHAIN=1.99.1
 MAC_TARGETS="aarch64-apple-darwin x86_64-apple-darwin"
 # The platforms built and published from this Mac.
 PLATFORMS="linux-arm64 linux-x86_64 windows-x86_64"
-# The one sentence each installer shows: Cargo.toml's.
-DESC=$(sed -n 's/^description = "\(.*\)"$/\1/p' crates/agent-cli/Cargo.toml)
+# The one sentence each installer shows: the binary crate's; and the
+# licence, the workspace's, none when it names none.
+DESC=$(sed -n 's/^description = "\(.*\)"$/\1/p' "crates/$NAME/Cargo.toml")
+LICENSE=$(sed -n 's/^license = "\(.*\)"$/\1/p' Cargo.toml | head -n1)
 
 usage() {
     echo "usage: release.sh doctor | build <vX.Y.Z> <outdir> | cut <vX.Y.Z> | signed <file>" >&2
@@ -187,11 +200,11 @@ doctor() {
 }
 
 # universal <release> <outdir>: aarch64 and x86_64 macOS built and lipo'd
-# into <outdir>/agent-cli, which must say <release>.
+# into <outdir>/<name>, which must say <release>.
 universal() {
     # shellcheck disable=SC2086 # the targets are words
     toolchain $MAC_TARGETS
-    export AGENT_CLI_RELEASE="$1"
+    export "$RELEASE_VAR=$1"
     slices=
     for t in $MAC_TARGETS; do
         cargo build --release --locked --quiet -p "$NAME" --target "$t"
@@ -219,7 +232,7 @@ universal() {
 others() {
     # shellcheck disable=SC2046 # the targets are words
     toolchain $(for p in $PLATFORMS; do target "$p"; done)
-    export AGENT_CLI_RELEASE="$version"
+    export "$RELEASE_VAR=$version"
     for p in $PLATFORMS; do
         # shellcheck disable=SC2046 # the builder is words
         cargo $(builder "$p") --release --locked --quiet -p "$NAME" --target "$(target "$p")"
@@ -259,6 +272,13 @@ fetch_linux() {
     done
 }
 
+# licensed <format>: the licence's line in <format>, a line of its own; nothing
+# when the workspace names none.
+licensed() {
+    # shellcheck disable=SC2059 # the format is the caller's
+    [ -z "$LICENSE" ] || printf "$1\n" "$LICENSE"
+}
+
 # url_sha <platform> <dir>: the formula's url and sha256 lines for its
 # archive in <dir>.
 url_sha() {
@@ -266,16 +286,15 @@ url_sha() {
 }
 
 # formula <dir>: the formula, Linux's archives read from <dir>. macOS's url
-# and sha256 are the tap's to fill in. agent-cli runs no other CLI and needs
-# nothing the installer cannot install: no depends_on, no caveats.
+# and sha256 are the tap's to fill in. A CLI the tool runs, or what the
+# installer cannot install, is a depends_on or a caveats added here.
 formula() {
     cat <<FORMULA
-class AgentCli < Formula
+class $CLASS < Formula
   desc "$DESC"
   homepage "$REPO"
   version "$version"
-  license "MIT"
-
+$(licensed '  license "%s"')
   on_macos do
     url "@URL@"
     sha256 "@SHA256@"
@@ -308,7 +327,7 @@ manifest() {
     "version": "$version",
     "description": "$DESC",
     "homepage": "$REPO",
-    "license": "MIT",
+$(licensed '    "license": "%s",')
     "architecture": {
         "64bit": {
             "url": "$base/$(archive windows-x86_64)",
@@ -405,7 +424,7 @@ push_tag() {
 }
 
 # latest_run <tag>: the id of the newest run of the tap's release.yml on
-# agent-cli <tag>, or nothing.
+# <name> <tag>, or nothing.
 latest_run() {
     gh run list -R "$TAP" --workflow release.yml --event workflow_dispatch --limit 50 \
         --json databaseId,displayTitle \
@@ -476,7 +495,7 @@ if gh release view "$rel" -R "$TAP" >/dev/null 2>&1; then
     gh release upload "$rel" -R "$TAP" --clobber $archives
 else
     gh release create "$rel" -R "$TAP" --title "$NAME $version" \
-        --notes "The binaries the formula and the Scoop manifest \`$NAME\` install: macOS universal, Developer ID signed and notarized by this tap's release workflow; Linux and Windows built by agent-cli's cut." \
+        --notes "The binaries the formula and the Scoop manifest \`$NAME\` install: macOS universal, Developer ID signed and notarized by this tap's release workflow; Linux and Windows built by $NAME's cut." \
         $archives
 fi
 

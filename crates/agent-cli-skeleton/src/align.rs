@@ -121,7 +121,7 @@ pub(crate) fn survey(tree: &impl Tree, tool: &Tool, now: &[Capability]) -> Vec<S
     let unheaded = tool.record.skeleton.unwrap_or(VERSION) < HEADED_SINCE;
     let mut surveyed = Vec::new();
     for (file, old) in current.into_iter().zip(then) {
-        if file.path == record::PATH {
+        if file.seed {
             continue;
         }
         let kind = match tree.read(&file.path) {
@@ -230,6 +230,7 @@ pub fn align(tree: &impl Tree, add: Option<&str>) -> Result<Plan, Vec<Fault>> {
             path: String::from(record::PATH),
             contents: rewritten,
             executable: false,
+            seed: true,
         });
     }
     Ok(plan)
@@ -239,8 +240,10 @@ pub fn align(tree: &impl Tree, add: Option<&str>) -> Result<Plan, Vec<Fault>> {
 /// `path`.
 fn touches(path: &str, tool: &Tool, now: &[Capability]) -> bool {
     let values = [("{{name}}", tool.name.as_str())];
+    let names =
+        |chosen: &[Capability]| -> Vec<&str> { chosen.iter().map(|(name, _)| *name).collect() };
     TEMPLATES.iter().any(|(template_path, template, _)| {
         crate::fill(template_path, &values) == path
-            && sections(template, &tool.chosen) != sections(template, now)
+            && sections(template, &names(&tool.chosen)) != sections(template, &names(now))
     })
 }

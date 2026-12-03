@@ -52,13 +52,26 @@ slimfit check
 # agent-cli-runtime are this tree's: the commit the skeleton pins them to is
 # not on GitHub until it lands, and cargo fetches a pinned commit even when
 # it is patched.
+#
+# `new` itself runs slimfit init in the sample, which builds it as written,
+# pinned to this tree's commit: git fetches it from this checkout instead of
+# GitHub. It runs the real rolesmith, slimfit, docfit and truefit, and the
+# sample's gate holds what they wrote.
 samples=$(mktemp -d)
 trap 'rm -rf "$samples"' EXIT
 cargo build --quiet -p agent-cli
 pinned='^\([a-z-]*\) = { git = "https://github.com/sunfmin/agent-cli", rev = "[0-9a-f]*" }$'
 for with in "" db,serve,jobs,stream; do
     sample="$samples/demo${with:+-full}"
-    target/debug/agent-cli new demo --dir "$sample" ${with:+--with "$with"} >/dev/null
+    CARGO_TARGET_DIR="$PWD/target/sample" CARGO_NET_GIT_FETCH_WITH_CLI=true \
+        GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$PWD.insteadOf" \
+        GIT_CONFIG_VALUE_0=https://github.com/sunfmin/agent-cli \
+        target/debug/agent-cli new demo --dir "$sample" ${with:+--with "$with"} >"$samples/new.json"
+    # Each program it runs ran: a run that failed is a finding naming it.
+    if grep -q 'failed in' "$samples/new.json"; then
+        echo "gate: agent-cli new left a program's run undone: $(cat "$samples/new.json")" >&2
+        exit 1
+    fi
     expected=agent-help${with:+,agent-cli-runtime}
     found=$(sed -n "s|$pinned|\1|p" "$sample/Cargo.toml" | paste -sd, -)
     if [ "$found" != "$expected" ]; then

@@ -106,6 +106,16 @@ fn doctor_answers_its_findings_and_exits_0() {
 }
 
 #[test]
+fn version_answers_the_release_it_was_built_as() {
+    let output = Command::new(BINARY).arg("--version").output().unwrap();
+    let version = option_env!("{{env}}RELEASE");
+    let version = version.unwrap_or(env!("CARGO_PKG_VERSION"));
+    let said = String::from_utf8(output.stdout).unwrap();
+    let expected = format!("{{name}} {version}\n");
+    assert_eq!((said, output.status.code()), (expected, Some(0)));
+}
+
+#[test]
 fn an_unknown_argument_is_refused_with_its_fix_and_exits_2() {
     // {{^db}}
     let (answer, code) = run(binary(&["doctor", "--nope"]));

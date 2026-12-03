@@ -1,0 +1,20 @@
+#!/bin/sh
+# A stand-in of rolesmith, as agent-cli new runs it in a project:
+# `rolesmith use <role> --into claude-code --json` writes rolesmith.toml and
+# CLAUDE.md's section.
+# FAKE_ROLESMITH_FAULT=refused: the role is refused, as one no source has.
+case "$1 $3 $4 $5" in
+"use --into claude-code --json") ;;
+*)
+    echo "rolesmith stand-in: only use <role> --into claude-code --json" >&2
+    exit 64
+    ;;
+esac
+if [ "${FAKE_ROLESMITH_FAULT:-}" = refused ]; then
+    echo "rolesmith: source ${2%%/*} has no role ${2#*/} on main" >&2
+    printf '{"error":{"kind":"failed","message":"no role %s"}}\n' "$2"
+    exit 1
+fi
+printf '[[role]]\nname = "%s"\nrev = "2222222222222222222222222222222222222222"\n' "${2#*/}" >rolesmith.toml
+printf '# Roles\n\nNever run `rolesmith update` during a task here.\n' >CLAUDE.md
+printf '{"roles":[{"name":"%s"}],"written":["CLAUDE.md"]}\n' "${2#*/}"

@@ -43,6 +43,13 @@ compile_error!("no transport: build with the feature `local`");
 compile_error!("no transport: build with the feature `local` or `remote`");
 // {{/serve}}
 
+/// What `--version` says: the release `packaging/release.sh` stamps,
+/// `{{env}}RELEASE`, else Cargo.toml's version.
+const VERSION: &str = match option_env!("{{env}}RELEASE") {
+    Some(release) => release,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// {{name}}: says what it is for in one line.
 ///
 /// Every command prints one JSON object on stdout. A refused command prints `{"error": "…", "faults": [{"code", "message", "fix"}]}` and exits non-zero; its codes:
@@ -57,7 +64,7 @@ compile_error!("no transport: build with the feature `local` or `remote`");
 ///
 /// Run `{{name}} <command> --help` before a command's first run; start with `{{name}} doctor`.
 #[derive(Parser)]
-#[command(name = "{{name}}")]
+#[command(name = "{{name}}", version = VERSION)]
 #[command(verbatim_doc_comment, disable_help_subcommand = true)]
 struct Cli {
     // {{#db|serve}}
@@ -256,7 +263,13 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
     let matches = match command.try_get_matches_from(args) {
         Ok(matches) => matches,
         // `--help` and `-h`, at any depth: clap answers from the manual.
-        Err(error) if error.kind() == ErrorKind::DisplayHelp => {
+        // `--version` and `-V`: `{{name}} <version>`.
+        Err(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
+            ) =>
+        {
             return Printed::Help(error.to_string());
         }
         Err(error) => return usage(error),

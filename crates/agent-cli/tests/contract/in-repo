@@ -1,0 +1,18 @@
+#!/bin/sh
+# Runs a program as agent-cli new does, in a repository: the case's
+# directory made one, every file staged, its Cargo.toml.tmpl its Cargo.toml
+# (this repo tracks no Cargo.toml but its members'). It prints nothing of
+# the program's: new reads only its exit.
+# `--standin <name>` runs the stand-in of that name, ../standins/<name>;
+# `--real <name>` the real program.
+case $1 in
+--standin)
+    program="$(dirname "$0")/../standins/$2"
+    shift 2
+    set -- "$program" "$@"
+    ;;
+--real) shift ;;
+esac
+[ ! -f Cargo.toml.tmpl ] || mv Cargo.toml.tmpl Cargo.toml
+git init -q . && git add -A || exit 70
+"$@" >/dev/null 2>&1

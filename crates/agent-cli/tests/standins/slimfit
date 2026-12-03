@@ -1,0 +1,15 @@
+#!/bin/sh
+# A stand-in of slimfit, as agent-cli new runs it in a repository:
+# `slimfit init` writes the baseline of slimfit.toml's suites.
+# FAKE_SLIMFIT_FAULT=refused: refused, as on a repository with no project.
+if [ "$*" != init ]; then
+    echo "slimfit stand-in: only init" >&2
+    exit 64
+fi
+if [ "${FAKE_SLIMFIT_FAULT:-}" = refused ]; then
+    echo '{"error":[{"fault":"no project of a language it knows","fix":"write slimfit.toml by hand"}]}'
+    exit 2
+fi
+mkdir -p .slimfit
+echo '{"suites":{}}' >.slimfit/baseline.json
+echo '{"config":"kept","next":"commit slimfit.toml, .slimfit/baseline.json and .gitignore"}'
