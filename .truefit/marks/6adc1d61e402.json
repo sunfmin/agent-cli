@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "**A test of agent-cli running the sample's gate**: every mutant run at promotion would build a workspace.",
+  "source": "docs/adr/0010-the-skeleton-is-embedded-templates-and-the-gate-runs-its-gate.md:14"
+}

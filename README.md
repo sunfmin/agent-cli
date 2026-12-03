@@ -24,6 +24,8 @@ The rules are the help of the binary `agent-cli` (`crates/agent-cli`): `agent-cl
 AGENT_CLI_SKILL=write cargo test -p agent-cli --test binary
 ```
 
+`agent-cli new <name>` writes a new tool's skeleton (`agent-cli new --help`), from the templates in `crates/agent-cli-skeleton/templates/`.
+
 ## agent-help
 
 `crates/agent-help` is the library the skill writes help with: Markdown doc
@@ -66,3 +68,5 @@ or builds any of them; the Flux crates in `Cargo.toml` are at the revision
 `brew info sunfmin/tap/flux-toolchain` names),
 clippy, slimfit, truefit and docfit, on the nightly `gate.sh` names. factorium
 works the backlog and runs `./gate.sh` as its fast gate (`factorium.toml`).
+
+Last, `./gate.sh` writes the bare sample, `agent-cli new demo`, into a temp dir and runs its own `./gate.sh`: a broken template cannot land.

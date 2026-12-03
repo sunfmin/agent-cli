@@ -5,8 +5,14 @@ use std::{fs, path::Path, process::Command};
 
 /// Runs `agent-cli` with `args`: its stdout and its exit code.
 fn run(args: &[&str]) -> (String, i32) {
+    run_in(Path::new("."), args)
+}
+
+/// Runs `agent-cli` with `args` in `cwd`: its stdout and its exit code.
+fn run_in(cwd: &Path, args: &[&str]) -> (String, i32) {
     let output = Command::new(env!("CARGO_BIN_EXE_agent-cli"))
         .args(args)
+        .current_dir(cwd)
         .output()
         .expect("agent-cli runs");
     (
@@ -98,4 +104,287 @@ fn the_skill_is_what_the_binary_writes() {
         committed == skill,
         "skills/agent-cli/SKILL.md differs from what `agent-cli help all` writes; it is never edited by hand: change the help, then run `{REWRITE}`"
     );
+}
+
+/// A directory of its own under the system's temp dir, empty, for `name`.
+fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("agent-cli-test-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    dir
+}
+
+/// Runs `agent-cli` with `args`: its stdout as JSON, and its exit code.
+fn run_json(args: &[&str]) -> (serde_json::Value, i32) {
+    json(run(args))
+}
+
+/// `stdout` as JSON, beside `code`.
+fn json((stdout, code): (String, i32)) -> (serde_json::Value, i32) {
+    let answer = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}: {stdout}"));
+    (answer, code)
+}
+
+#[test]
+fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
+    let dir = scratch("new");
+    let (answer, code) = run_json(&["new", "demo", "--dir", dir.to_str().unwrap()]);
+    assert_eq!(code, 0, "{answer}");
+    let written: Vec<&str> = answer["written"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|path| path.as_str().unwrap())
+        .collect();
+    for file in [
+        "Cargo.toml",
+        "gate.sh",
+        "verify.sh",
+        "agent-cli.toml",
+        "crates/demo-core/src/lib.rs",
+        "crates/demo-service/src/lib.rs",
+        "crates/demo/src/main.rs",
+        "crates/demo/tests/binary.rs",
+    ] {
+        let path = dir.join(file);
+        assert!(
+            written.contains(&path.to_str().unwrap()),
+            "{file}: {answer}"
+        );
+        assert!(path.is_file(), "{file} is not written");
+    }
+    assert_eq!(written.len(), 13, "{answer}");
+    for path in &written {
+        assert!(Path::new(path).is_file(), "{path} is not written");
+    }
+    assert_eq!(
+        fs::read_to_string(dir.join("agent-cli.toml"))
+            .unwrap()
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .collect::<Vec<_>>(),
+        ["skeleton = 1", "with = []", "release = true"]
+    );
+    let main = fs::read_to_string(dir.join("crates/demo/src/main.rs")).unwrap();
+    assert_eq!(main.lines().count(), 3, "{main}");
+    assert!(main.contains("demo::main(std::env::args_os())"), "{main}");
+    let release = &answer["findings"][1];
+    assert!(
+        release["finding"].as_str().unwrap().contains("release"),
+        "{answer}"
+    );
+    assert!(
+        release["fix"]
+            .as_str()
+            .unwrap()
+            .contains("agent-cli help release"),
+        "{answer}"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for script in ["gate.sh", "verify.sh"] {
+            let mode = fs::metadata(dir.join(script)).unwrap().permissions().mode();
+            assert_eq!(mode & 0o111, 0o111, "{script} is not executable");
+        }
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn new_dry_run_writes_nothing_and_answers_the_same() {
+    let dir = scratch("dry-run");
+    let (dry, code) = run_json(&["new", "demo", "--dir", dir.to_str().unwrap(), "--dry-run"]);
+    assert_eq!(code, 0, "{dry}");
+    assert!(!dir.exists(), "--dry-run wrote {}", dir.display());
+    let (wet, _) = run_json(&["new", "demo", "--dir", dir.to_str().unwrap()]);
+    assert_eq!(dry, wet);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn new_records_with_and_no_release_and_names_what_it_does_not_write() {
+    let dir = scratch("with");
+    let (answer, code) = run_json(&[
+        "new",
+        "demo",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--with",
+        "stream,jobs,serve",
+        "--no-release",
+        "--dry-run",
+    ]);
+    assert_eq!(code, 0, "{answer}");
+    let fixes: Vec<&str> = answer["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| finding["fix"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        fixes.len(),
+        5,
+        "the fits, then db, serve, jobs and stream: {answer}"
+    );
+    for (fix, topic) in fixes[1..]
+        .iter()
+        .zip(["database", "serve", "jobs", "streams"])
+    {
+        assert!(fix.contains(&format!("`agent-cli help {topic}`")), "{fix}");
+    }
+    run_json(&[
+        "new",
+        "demo",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--with",
+        "stream,jobs",
+        "--no-release",
+    ]);
+    let toml = fs::read_to_string(dir.join("agent-cli.toml")).unwrap();
+    assert!(
+        toml.contains("with = [\"db\", \"jobs\", \"stream\"]\nrelease = false\n"),
+        "{toml}"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn new_into_an_empty_directory_writes_there() {
+    let dir = scratch("empty");
+    fs::create_dir_all(&dir).unwrap();
+    let (answer, code) = run_json(&["new", "demo", "--dir", dir.to_str().unwrap()]);
+    assert_eq!(code, 0, "{answer}");
+    assert!(dir.join("gate.sh").is_file());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn new_refuses_every_fault_at_once_each_with_its_fix_and_writes_nothing() {
+    let dir = scratch("refused");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("keep"), "mine").unwrap();
+    let (answer, code) = run_json(&[
+        "new",
+        "Not_a-name-",
+        "--dir",
+        dir.to_str().unwrap(),
+        "--with",
+        "db,nope",
+    ]);
+    assert_eq!(code, 1, "{answer}");
+    let faults = answer["faults"].as_array().unwrap();
+    let codes: Vec<&str> = faults.iter().map(|f| f["code"].as_str().unwrap()).collect();
+    assert_eq!(codes, ["bad_name", "unknown_capability", "not_empty"]);
+    for fault in faults {
+        assert!(!fault["fix"].as_str().unwrap().is_empty(), "{fault}");
+        assert!(!fault["message"].as_str().unwrap().is_empty(), "{fault}");
+    }
+    assert!(answer["error"].is_string());
+    assert_eq!(
+        fs::read_dir(&dir).unwrap().count(),
+        1,
+        "it wrote beside keep"
+    );
+    let file = dir.join("keep");
+    let (answer, _) = run_json(&["new", "demo", "--dir", file.to_str().unwrap()]);
+    assert_eq!(answer["faults"][0]["code"], "not_a_directory", "{answer}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40() {
+    let longest = "a".repeat(40);
+    let too_long = "a".repeat(41);
+    for (name, takes) in [
+        ("a", true),
+        ("dep-graph2", true),
+        (longest.as_str(), true),
+        (too_long.as_str(), false),
+        ("", false),
+        ("2fa", false),
+        ("-a", false),
+        ("a-", false),
+        ("a--b", false),
+        ("A", false),
+        ("a_b", false),
+    ] {
+        let (answer, code) = run_json(&["new", name, "--dir", "/nonexistent/x", "--dry-run"]);
+        assert_eq!(code == 0, takes, "{name:?}: {answer}");
+    }
+}
+
+/// The skeleton's Rust is as rustfmt writes it for any name, the shortest
+/// and the longest: its gate's `cargo fmt --check` holds whatever the name.
+#[test]
+fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
+    for name in ["a".to_owned(), format!("{}c", "ab-".repeat(13))] {
+        let dir = scratch(&format!("fmt-{}", name.len()));
+        let (answer, code) = run_json(&["new", &name, "--dir", dir.to_str().unwrap()]);
+        assert_eq!(code, 0, "{answer}");
+        let rust: Vec<&str> = answer["written"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|path| path.as_str().unwrap())
+            .filter(|path| path.ends_with(".rs"))
+            .collect();
+        let output = Command::new("rustfmt")
+            .args(["--check", "--edition", "2024"])
+            .args(&rust)
+            .output()
+            .expect("rustfmt runs");
+        assert!(
+            output.status.success(),
+            "{name}:\n{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[test]
+fn new_writes_into_dot_name_without_dir_and_into_the_current_directory_with_dir_dot() {
+    let cwd = scratch("cwd");
+    fs::create_dir_all(&cwd).unwrap();
+    let (answer, code) = json(run_in(&cwd, &["new", "demo"]));
+    assert_eq!(
+        (code, &answer["written"][0]),
+        (0, &serde_json::json!("demo/.gitignore"))
+    );
+    assert!(cwd.join("demo/gate.sh").is_file());
+    let here = cwd.join("demo/crates/demo");
+    fs::remove_dir_all(&here).unwrap();
+    fs::create_dir_all(&here).unwrap();
+    let (answer, code) = json(run_in(&here, &["new", "inner", "--dir", "."]));
+    assert_eq!(code, 0, "{answer}");
+    assert!(here.join("crates/inner/src/main.rs").is_file());
+    fs::remove_dir_all(&cwd).unwrap();
+}
+
+#[test]
+fn new_after_a_kill_midway_starts_again_and_leaves_nothing_beside() {
+    let parent = scratch("killed");
+    let left = parent.join(".demo.agent-cli-new");
+    fs::create_dir_all(left.join("crates")).unwrap();
+    fs::write(left.join("Cargo.toml"), "half").unwrap();
+    let dir = parent.join("demo");
+    let (answer, code) = run_json(&["new", "demo", "--dir", dir.to_str().unwrap()]);
+    assert_eq!(code, 0, "{answer}");
+    assert!(!left.exists(), "the half-written files are still beside it");
+    assert_ne!(fs::read_to_string(dir.join("Cargo.toml")).unwrap(), "half");
+    fs::remove_dir_all(&parent).unwrap();
+}
+
+#[test]
+fn a_target_it_cannot_read_is_one_json_error_naming_it() {
+    let dir = scratch("unreadable");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("file"), "").unwrap();
+    let under = dir.join("file/demo");
+    let (answer, code) = run_json(&["new", "demo", "--dir", under.to_str().unwrap()]);
+    assert_eq!(code, 1, "{answer}");
+    let error = answer["error"].as_str().unwrap();
+    assert!(error.starts_with(under.to_str().unwrap()), "{answer}");
+    fs::remove_dir_all(&dir).unwrap();
 }

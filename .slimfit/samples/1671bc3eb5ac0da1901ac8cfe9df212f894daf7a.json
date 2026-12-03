@@ -1,0 +1,33 @@
+{
+  "tip": "1671bc3eb5ac0da1901ac8cfe9df212f894daf7a",
+  "from": "c936d2086cf4e42b9339df2167b6a895334511d8",
+  "pool": 55,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli/src/version.rs:21:35: delete ! in stamp",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:207:5: replace listen -> Result<SocketAddr, Refusal> with Ok(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:177:23: replace match guard !path.as_os_str().is_empty() with false in given",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:195:11: replace < with <= in next_step",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:118:9: replace Refusal::http_status -> u16 with 0",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:234:5: replace route -> Result<(), Refusal> with Ok(())",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

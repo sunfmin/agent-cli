@@ -1,21 +1,32 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 1751,
-      "test_lines": 4089,
-      "tests": 116,
+      "prod_lines": 2177,
+      "test_lines": 3218,
+      "tests": 118,
       "failures": 0,
       "test_seconds": 1.341,
-      "covered_lines": 1085,
-      "uncovered_lines": 110
+      "covered_lines": 1266,
+      "uncovered_lines": 27
     }
   },
   "loosened": [],
   "kept": [],
+  "kept_spans": [
+    {
+      "suite": "rust",
+      "file": "crates/agent-help-derive/src/lib.rs",
+      "start": 13,
+      "end": 26,
+      "function": "derive_topic",
+      "hash": "6026f5b1e324ce39",
+      "reason": "The two #[proc_macro_derive] entry points: proc_macro::TokenStream exists only inside a compiler's macro expansion, so they run under rustc (which coverage does not record), never in a test. Each only parses and hands to topic::expand / help::expand, whose decisions the unit tests in topic.rs and help.rs assert; agent-help's derive tests and compile_fail cases exercise the macros end to end."
+    }
+  ],
   "measured": {
     "rust": {
-      "uncovered_lines": 111,
-      "test_seconds": 2.671
+      "uncovered_lines": 27,
+      "test_seconds": 32.149
     }
   }
 }

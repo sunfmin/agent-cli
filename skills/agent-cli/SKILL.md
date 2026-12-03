@@ -8,19 +8,50 @@ description: How every command-line tool (CLI) is built here — in Rust, read f
 
 How every command-line tool (CLI) is built here: in Rust, read first by an AI agent, with pure crates checked by Flux, a thin effect crate, help as the only manual, one JSON object on stdout, no state in the process, released for macOS, Linux and Windows through Homebrew and Scoop.
 
-An agent knows a tool by three things: its `--help`, its stdout, its exit code. Those are the interface, and every rule in this manual exists to make them trustworthy. Each topic below is one part of the rules: run `agent-cli help <topic>` for one, or `agent-cli help all` for every one, in the order to read them, before you design or change a tool.
+An agent knows a tool by three things: its `--help`, its stdout, its exit code. Those are the interface, and every rule in this manual exists to make them trustworthy. Each topic below is one part of the rules: run `agent-cli help <topic>` for one, or `agent-cli help all` for every one, in the order to read them, before you design or change a tool. A new tool starts from `agent-cli new`: run `agent-cli new --help` first.
 
-`agent-cli` answers only its help, in Markdown on stdout rather than as a JSON object: the one exception it makes to [the output contract](help:output). A failure is one JSON object, `{"error": "…"}`, and exit 1. Its skill is this whole manual, not a few lines sending the agent here, so an agent without the tool installed still has every rule.
+`agent-cli` answers its help in Markdown on stdout rather than as a JSON object: the one exception it makes to [the output contract](help:output). Every other command answers one JSON object. A failure is one JSON object, `{"error": "…"}`, and exit 1. Its skill is this whole manual, not a few lines sending the agent here, so an agent without the tool installed still has every rule.
 
 ## Usage
 
 ```
-agent-cli
+agent-cli [COMMAND]
 ```
 
 ## Commands
 
 ### Run by the agent
+
+#### `agent-cli new`
+
+Writes a new tool's skeleton: a cargo workspace whose `./gate.sh` is green as written.
+
+Run it once per tool, before any of its code. It reads only whether `--dir` exists and what it holds, and writes the skeleton there: `crates/<name>-core`, a pure crate Flux checks, holding the `Request`, the `Answer`, an exit code bounded by its constructor and the refusal codes; `crates/<name>-service`, holding `handle`; `crates/<name>`, the binary, with one command, `doctor`, its help on agent-help pinned to the agent-cli commit this binary was built from, and a test of the real binary; `gate.sh`, `verify.sh`, and `agent-cli.toml`, recording `--with`, `--no-release` and the skeleton's version, 1. Run the tool's `./gate.sh` next, then add its commands by the pattern of `doctor`.
+
+It answers `{"written": ["<dir>/Cargo.toml", …], "findings": [{"finding": "…", "fix": "…"}]}`: every file it wrote, and what the new tool still lacks, each with its fix. It asks nothing: every choice is an argument. With `--dry-run` it writes nothing and answers the same.
+
+It may refuse, naming every fault at once, writing nothing, and exiting 1 with `{"error": "…", "faults": [{"code": "…", "message": "…", "fix": "…"}]}`, each code one of:
+
+- `bad_name`: The name is not one a tool can have: lowercase ASCII letters, digits and single `-` between them, starting with a letter, at most 40 characters, since it names the binary and its crates.
+- `unknown_capability`: `--with` names a capability there is not: the capabilities are `db`, `serve`, `jobs` and `stream`.
+- `not_empty`: The target directory exists and holds something: `new` writes only into a directory that is missing or empty, so it never overwrites anything.
+- `not_a_directory`: The target is a file, not a directory.
+
+`--with` records the capabilities in `agent-cli.toml`, but does not write their code yet: each is a finding naming the topic to follow. A kill midway leaves `--dir` as it was: the files are written beside it, then moved there whole.
+
+##### Usage
+
+```
+agent-cli new [OPTIONS] <NAME>
+```
+
+##### Arguments
+
+- `<NAME>`: The tool's name: its binary's, and its crates' prefix, such as `plans`.
+- `--dir <PATH>`: Where to write it, a directory that is missing or empty; `./<name>` when not given.
+- `--with <CAPABILITY,…>`: The capabilities the tool chooses, comma-separated: `db`, `serve`, `jobs`, `stream`; `jobs` brings `db`.
+- `--dry-run`: Writes nothing: answers what it would write.
+- `--no-release`: The tool is not released: `agent-cli.toml` says `release = false`, and no release is a finding.
 
 #### `agent-cli help`
 
@@ -210,12 +241,12 @@ Every tool has the core; a database, a server, jobs and streams are capabilities
 
 - What every tool would otherwise write again (opening and migrating the database, the HTTP transport and server, the job runner, the NDJSON stream) is one library, `agent-cli-runtime`, in the agent-cli repository, with the features `db`, `serve`, `jobs`, `stream`.
 - A tool depends on it from git, pinned to a commit, as on agent-help, with only the features it chose. An upgrade of the runtime is a bump of that commit.
-- Its `db`, `serve` and `jobs` are built: `agent_cli_runtime::db::Store` opens, migrates and exports the store; `serve::Server` serves `handle`, `serve::call` is the client, `serve::Api` lists the paths for `help api`; `jobs::Jobs` queues, waits for, cancels, resumes and runs jobs, and `jobs::JobCommand` is the `job` command. What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`, which the tool's help registers beside its own. `cargo doc -p agent-cli-runtime` says how; its `tests/bin/notes.rs` is a tool wired to it.
+- Its `db` and `serve` are built: `agent_cli_runtime::db::Store` opens, migrates and exports the store; `serve::Server` serves `handle`, `serve::call` is the client, `serve::Api` lists the paths for `help api`. What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`, which the tool's help registers beside its own. `cargo doc -p agent-cli-runtime` says how; its `tests/tool.rs` is a tool wired to it.
 - A tool's repository holds only its own code: its `Request` and `Answer`, its `handle`, its list of migrations, its commands. Never a copy of the runtime: code copied into each tool and edited there cannot be brought back to one home.
 
 #### Not built yet
 
-`agent-cli new`, `add`, `doctor`, `next` and `upgrade`, and the runtime's `stream`, are rules this manual states before agent-cli has them: `agent-cli --help` lists what it answers today. Until each exists, follow its rule by hand: write the skeleton's files, `agent-cli.toml` included, as these topics say.
+`agent-cli new` writes the core skeleton and records `--with` in `agent-cli.toml`, but writes no capability's code yet, nor the fits, the README or the release: each is a finding of its answer. `agent-cli add`, `doctor`, `next` and `upgrade`, and the runtime's `stream`, are rules this manual states before agent-cli has them: `agent-cli --help` lists what it answers today. Until each exists, follow its rule by hand, as these topics say.
 
 ### `agent-cli help database`
 
