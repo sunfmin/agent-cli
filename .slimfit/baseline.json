@@ -1,21 +1,28 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 1575,
-      "test_lines": 2768,
-      "tests": 101,
+      "prod_lines": 2175,
+      "test_lines": 3095,
+      "tests": 110,
       "failures": 0,
       "test_seconds": 1.341,
-      "covered_lines": 958,
+      "covered_lines": 1183,
       "uncovered_lines": 110
     }
   },
   "loosened": [],
-  "kept": [],
+  "kept": [
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::version_answers_the_stamped_version",
+      "hash": "3e5d1fcfd92a9171",
+      "reason": "No assertion of it maps to help_answers_the_index_naming_every_topic: it checks --version and -V, which that test never runs. A merge saves no setup (each assertion is its own run of the binary) and would hide whether help or version broke."
+    }
+  ],
   "measured": {
     "rust": {
-      "uncovered_lines": 111,
-      "test_seconds": 29.62
+      "uncovered_lines": 112,
+      "test_seconds": 1.618
     }
   }
 }
