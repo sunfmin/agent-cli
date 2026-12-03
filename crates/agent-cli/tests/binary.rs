@@ -281,7 +281,7 @@ fn new_refuses_every_fault_at_once_each_with_its_fix_and_writes_nothing() {
         assert!(!fault["fix"].as_str().unwrap().is_empty(), "{fault}");
         assert!(!fault["message"].as_str().unwrap().is_empty(), "{fault}");
     }
-    assert!(answer["error"].is_string());
+    assert_eq!(answer["error"], "3 faults: see each one's fix", "{answer}");
     assert_eq!(
         fs::read_dir(&dir).unwrap().count(),
         1,
@@ -290,6 +290,10 @@ fn new_refuses_every_fault_at_once_each_with_its_fix_and_writes_nothing() {
     let file = dir.join("keep");
     let (answer, _) = run_json(&["new", "demo", "--dir", file.to_str().unwrap()]);
     assert_eq!(answer["faults"][0]["code"], "not_a_directory", "{answer}");
+    assert_eq!(
+        answer["error"], answer["faults"][0]["message"],
+        "one fault is the error itself"
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 

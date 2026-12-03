@@ -1,39 +1,47 @@
 {
+  "suites": {
+    "rust": {
+      "prod_lines": 2367,
+      "test_lines": 4555,
+      "tests": 133,
+      "failures": 0,
+      "test_seconds": 1.341,
+      "covered_lines": 1396,
+      "uncovered_lines": 27
+    }
+  },
+  "loosened": [],
   "kept": [
     {
-      "hash": "3e5d1fcfd92a9171",
-      "reason": "No assertion of it maps to help_answers_the_index_naming_every_topic: it checks --version and -V, which that test never runs. A merge saves no setup (each assertion is its own run of the binary) and would hide whether help or version broke.",
       "suite": "rust",
-      "test": "agent-cli::binary::version_answers_the_stamped_version"
+      "test": "agent-cli::binary::version_answers_the_stamped_version",
+      "hash": "3e5d1fcfd92a9171",
+      "reason": "No assertion of it maps to help_answers_the_index_naming_every_topic: it checks --version and -V, which that test never runs. A merge saves no setup (each assertion is its own run of the binary) and would hide whether help or version broke."
     }
   ],
   "kept_spans": [
     {
-      "end": 26,
+      "suite": "rust",
       "file": "crates/agent-help-derive/src/lib.rs",
+      "start": 13,
+      "end": 26,
       "function": "derive_topic",
       "hash": "6026f5b1e324ce39",
-      "reason": "The two #[proc_macro_derive] entry points: proc_macro::TokenStream exists only inside a compiler's macro expansion, so they run under rustc (which coverage does not record), never in a test. Each only parses and hands to topic::expand / help::expand, whose decisions the unit tests in topic.rs and help.rs assert; agent-help's derive tests and compile_fail cases exercise the macros end to end.",
-      "start": 13,
-      "suite": "rust"
+      "reason": "The two #[proc_macro_derive] entry points: proc_macro::TokenStream exists only inside a compiler's macro expansion, so they run under rustc (which coverage does not record), never in a test. Each only parses and hands to topic::expand / help::expand, whose decisions the unit tests in topic.rs and help.rs assert; agent-help's derive tests and compile_fail cases exercise the macros end to end."
     }
   ],
-  "loosened": [],
+  "kept_levels": [
+    {
+      "suite": "rust",
+      "metric": "test_seconds",
+      "level": 29.62,
+      "reason": "No landing made a test slower: 29.6 of the 30.4s CPU is two tests that run a real cargo build, agent-help::example (builds examples/plans into target/debug as an agent runs it, 16.4s cold) and derive_help::compile_errors (trybuild's compile-fail cases, 13.2s cold). Their cost is whether target/debug and target/tests/trybuild are warm: the same tree measured 30.409s cold and 1.675s warm (2026-12-04), so 12.6 / 1.3 / 29.1 / 29.6 across the landings is cache state, not code. Cheaper would mean not compiling, i.e. testing less."
+    }
+  ],
   "measured": {
     "rust": {
-      "test_seconds": 32.149,
-      "uncovered_lines": 27
-    }
-  },
-  "suites": {
-    "rust": {
-      "covered_lines": 1266,
-      "failures": 0,
-      "prod_lines": 2177,
-      "test_lines": 3218,
-      "test_seconds": 1.341,
-      "tests": 118,
-      "uncovered_lines": 27
+      "uncovered_lines": 27,
+      "test_seconds": 3.053
     }
   }
 }

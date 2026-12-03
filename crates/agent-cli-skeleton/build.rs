@@ -29,7 +29,9 @@ fn main() {
 }
 
 /// The commit this binary is built from: `AGENT_CLI_COMMIT` when a build
-/// outside a git checkout sets it, otherwise git's `HEAD`.
+/// outside a git checkout sets it, otherwise git's `HEAD`. Outside a checkout
+/// and without it, a release build refuses, and any other (a mutant's, in
+/// cargo-mutants' copy of the tree) pins [`UNPINNED`]: see ADR 0011.
 fn commit(root: &Path) -> String {
     println!("cargo:rerun-if-env-changed=AGENT_CLI_COMMIT");
     if let Ok(commit) = std::env::var("AGENT_CLI_COMMIT") {
@@ -51,7 +53,13 @@ fn commit(root: &Path) -> String {
             println!("cargo:rerun-if-changed={}", root.join(path).display());
         }
     }
-    git(&["rev-parse", "HEAD"]).expect(
-        "agent-cli is built from a git checkout, or with AGENT_CLI_COMMIT=<the commit it is built from>",
-    )
+    git(&["rev-parse", "HEAD"])
+        .or_else(|| (std::env::var("PROFILE").as_deref() != Ok("release")).then(|| UNPINNED.to_owned()))
+        .expect(
+            "agent-cli is built from a git checkout, or with AGENT_CLI_COMMIT=<the commit it is built from>",
+        )
 }
+
+/// What a build that is not a release pins outside a git checkout: no
+/// commit, so a tool it writes fails at its first fetch of agent-help.
+const UNPINNED: &str = "unpinned-not-a-release-build-outside-git";

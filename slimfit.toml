@@ -2,6 +2,11 @@
 name = "rust"
 preset = "rust"
 root = "."
+# agent-help's tests/example.rs runs the example `plans` as an agent runs it,
+# built by a plain `cargo build` of its own. Built here first, that build is
+# fresh by the time a test asks for it, and its 16s of compiling every
+# dependency counts as the build it is, not as a test.
+build_command = "cargo build --quiet --package agent-help --example plans"
 
 [check]
 coverage_slack = 1

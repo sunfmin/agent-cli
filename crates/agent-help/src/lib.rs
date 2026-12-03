@@ -101,13 +101,16 @@
 extern crate flux_alloc;
 extern crate flux_core;
 
+mod fault;
 mod manual;
+mod markdown;
 #[cfg(flux)]
 mod rejected;
 mod topic;
 
 pub use agent_help_derive::Help;
-pub use manual::{CodeBlock, Error, Fault, Help, check, code_blocks};
+pub use fault::{Error, Fault};
+pub use manual::{CodeBlock, Help, check, code_blocks};
 pub use topic::{Topic, TopicRef};
 
 /// One variant of a [`Table`]: its name and its help.
@@ -175,4 +178,16 @@ pub(crate) fn item(list: &mut String, indent: &str, name: &str, markdown: &str) 
         list.push_str(line);
     }
     list.push('\n');
+}
+
+/// `names` in backticks, joined by commas; `none` when there are none.
+pub(crate) fn joined(names: &[impl AsRef<str>]) -> String {
+    if names.is_empty() {
+        return "none".to_owned();
+    }
+    names
+        .iter()
+        .map(|name| format!("`{}`", name.as_ref()))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
