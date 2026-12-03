@@ -1,0 +1,40 @@
+{
+  "tree": "2abb8f3d29a073f841207154ca175d250fc4bf62+8de8052c0ee2819e",
+  "picker": "codex:01a23d11-505c-7eb0-a4da-d1091e2ccc67:default",
+  "author": "claude-code:49b82702-e550-5218-8332-5e86d369711c:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli/src/program.rs:69:22: delete ! in last_line",
+        "why": "The failure test checks the command, directory, and recovery hint, so it could miss losing the subprocess diagnostic.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli/src/tap.rs:22:33: replace && with || in rev",
+        "why": "The brew stand-in supplies a valid hash or null, leaving a short hex hash and a 40-character non-hex hash untested.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli/src/tap.rs:23:13: replace && with || in rev",
+        "why": "The brew stand-in never exits nonzero while returning a valid HEAD, so the tests may miss pinning CI from a failed command.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:243:74: replace == with != in touches",
+        "why": "Adding a first capability leaves the old selection empty, so it cannot expose inverted membership when adding to an already configured tool.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:247:13: replace && with || in touches",
+        "why": "The edited-file case exercises upgrade, so it may miss add treating an unrelated edited file as touched when another template changes.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 273
+}
