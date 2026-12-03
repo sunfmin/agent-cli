@@ -47,12 +47,12 @@ clap = { version = "4.5", features = ["derive"] }
 
 ## agent-cli-runtime
 
-`crates/agent-cli-runtime` is what a tool with `db` or `serve` would
-otherwise write again: its SQLite store, and its HTTP server and client
-(`agent-cli help capabilities`). A tool depends on it as on agent-help, with
+`crates/agent-cli-runtime` is what a tool with `db`, `serve` or `jobs`
+would otherwise write again: its SQLite store, its HTTP server and client,
+and its jobs (`agent-cli help capabilities`). A tool depends on it as on agent-help, with
 only the features it chose; what it decides is in
 `crates/agent-cli-runtime-pure`, which Flux checks. `cargo doc -p
-agent-cli-runtime --open` says how; `crates/agent-cli-runtime/tests/tool.rs`
+agent-cli-runtime --open` says how; `crates/agent-cli-runtime/tests/bin/notes.rs`
 is a tool wired to it.
 
 ## Working on this repo

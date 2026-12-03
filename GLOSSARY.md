@@ -80,6 +80,14 @@ _Avoid_: plugin, module, extension
 A command run as a row of the tool's database by a process of its own, in checkpointed steps, under a lease.
 _Avoid_: task, background process
 
+**Runner**:
+The process that runs a job, `<name> job run <id>`, spawned detached; as it ends it takes the next queued job.
+_Avoid_: worker, daemon
+
+**Lost**:
+A job whose runner stopped beating its lease before it ended; `job resume` goes on from its last checkpoint.
+_Avoid_: stale, orphaned, dead
+
 **Drift**:
 Where a tool's repository departs from the current rules without declaring it in the tool's agent-cli.toml.
 _Avoid_: lint, violation

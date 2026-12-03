@@ -1,7 +1,8 @@
 //! What `agent-cli-runtime` decides, with no I/O, checked by Flux: where a
 //! tool's store is, which migration step its store needs next, whether an
-//! address may be listened on, which path a command has, and every refusal
-//! with its fix, HTTP status and exit code. `agent-cli-runtime` reads the
+//! address may be listened on, which path a command has, what a job's status
+//! is and what each job command may do with it, and every refusal with its
+//! fix, HTTP status and exit code. `agent-cli-runtime` reads the
 //! world, asks these functions, and acts.
 
 // Flux's refinements of the standard library: without them a slice has no
@@ -19,6 +20,10 @@ use agent_help::{Help, Table};
 /// The exit code of every refusal: a refusal exits non-zero, and the runtime
 /// has no command whose job is to fail a hook.
 pub const REFUSED: u8 = 1;
+
+/// The exit code of a wait that ended before its job did: the answer is the
+/// job's state, and the job goes on.
+pub const TIMED_OUT: u8 = 3;
 
 /// The one method of a tool's HTTP API: every command is a `POST` of its
 /// `Request` to its path.
@@ -48,6 +53,22 @@ pub enum Refusal {
     Unreachable { server: String, message: String },
     /// The server answered with something that is not this tool's answer, as JSON: it is not this tool's server, or not the same version.
     BadAnswer { status: u16, message: String },
+    /// No job has this id in the store.
+    NoSuchJob { job: String },
+    /// Only a lost job is resumed: one queued or running goes on by itself, and one that ended stays ended.
+    NotLost { job: String, status: String },
+    /// The job ended before it was cancelled.
+    JobEnded { job: String, status: String },
+    /// The job's runner stopped beating its lease: nothing runs it now. Resume it, and it goes on from its last checkpoint.
+    JobLost { job: String },
+    /// The job was lost in a step that cannot be repeated (a payment, a message sent), so it was not resumed past it: whether the step happened is unknown.
+    LostUnrepeatable { job: String, step: u32 },
+    /// The job was cancelled before it ended.
+    JobCancelled { job: String },
+    /// The number of jobs that may run at once is not a whole number above 0.
+    BadCap { given: String },
+    /// A job's lease is not a whole number of milliseconds above 0.
+    BadLease { given: String },
 }
 
 impl Refusal {
@@ -109,6 +130,38 @@ impl Refusal {
                 format!("the server answered HTTP {status} with something that is not this tool's answer: {message}"),
                 "point --server at a server of this tool, at the same version as this binary".to_owned(),
             ),
+            Refusal::NoSuchJob { job } => (
+                format!("no job {job} is in the store"),
+                "run `<name> job list` for the jobs there are".to_owned(),
+            ),
+            Refusal::NotLost { job, status } => (
+                format!("job {job} is {status}, not lost"),
+                format!("run `<name> job wait {job}` for its answer"),
+            ),
+            Refusal::JobEnded { job, status } => (
+                format!("job {job} already ended: {status}"),
+                format!("run `<name> job wait {job}` for its answer"),
+            ),
+            Refusal::JobLost { job } => (
+                format!("job {job} is lost: its runner stopped beating its lease"),
+                format!("run `<name> job resume {job}`"),
+            ),
+            Refusal::LostUnrepeatable { job, step } => (
+                format!("job {job} was lost in step {step}, which cannot be repeated"),
+                "check whether that step happened, then run the command again".to_owned(),
+            ),
+            Refusal::JobCancelled { job } => (
+                format!("job {job} was cancelled"),
+                "run the command again".to_owned(),
+            ),
+            Refusal::BadCap { given } => (
+                format!("{given} is not a number of jobs above 0"),
+                "give a whole number above 0, such as 2".to_owned(),
+            ),
+            Refusal::BadLease { given } => (
+                format!("{given} is not a lease of milliseconds above 0"),
+                "give a whole number of milliseconds above 0, such as 10000".to_owned(),
+            ),
         };
         (message, fix)
     }
@@ -124,9 +177,11 @@ impl Refusal {
 /// status its server sent. A code this table does not know is a 500.
 pub fn status_of(code: &str) -> u16 {
     match code {
-        "no_store_path" | "bad_listen" | "not_loopback" | "bad_request" => 400,
-        "unknown_path" => 404,
-        "store_newer" => 409,
+        "no_store_path" | "bad_listen" | "not_loopback" | "bad_request" | "bad_cap"
+        | "bad_lease" => 400,
+        "unknown_path" | "no_such_job" => 404,
+        "store_newer" | "not_lost" | "job_ended" | "job_lost" | "lost_unrepeatable"
+        | "job_cancelled" => 409,
         "unreachable" | "bad_answer" => 502,
         _ => 500,
     }
@@ -248,4 +303,198 @@ pub fn route(method: &str, path: &str, paths: &[String]) -> Result<(), Refusal> 
 /// `line`, the first line of its help.
 pub fn api_item(path: &str, line: &str) -> String {
     format!("- `{METHOD} {path}`: {line}\n")
+}
+
+/// A job's status. A job's row holds every one but `Lost`, which is a
+/// running job whose runner's lease has passed: no command has to be running
+/// to notice it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// Waiting for a runner: the cap was full, or its runner has not
+    /// started yet.
+    Queued,
+    /// Its runner beats its lease.
+    Running,
+    /// Its runner stopped beating its lease before it ended.
+    Lost,
+    /// It answered, exit 0.
+    Done,
+    /// It answered a refusal.
+    Failed,
+    /// It was cancelled.
+    Cancelled,
+}
+
+impl Status {
+    /// Its name, as its row and every answer hold it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Status::Queued => "queued",
+            Status::Running => "running",
+            Status::Lost => "lost",
+            Status::Done => "done",
+            Status::Failed => "failed",
+            Status::Cancelled => "cancelled",
+        }
+    }
+
+    /// The status named `name`, if it is one.
+    pub fn named(name: &str) -> Option<Status> {
+        match name {
+            "queued" => Some(Status::Queued),
+            "running" => Some(Status::Running),
+            "lost" => Some(Status::Lost),
+            "done" => Some(Status::Done),
+            "failed" => Some(Status::Failed),
+            "cancelled" => Some(Status::Cancelled),
+            _ => None,
+        }
+    }
+
+    /// Whether the job has its final answer.
+    pub fn ended(self) -> bool {
+        matches!(self, Status::Done | Status::Failed | Status::Cancelled)
+    }
+
+    /// What the job is at `now`, its row holding this status and its lease
+    /// until `lease_until`, both in milliseconds since the epoch: a running
+    /// job past its lease is lost.
+    pub fn at(self, lease_until: i64, now: i64) -> Status {
+        if self == Status::Running && lease_until < now {
+            Status::Lost
+        } else {
+            self
+        }
+    }
+
+    /// The status a job that answered with exit code `exit_code` ends in.
+    pub fn of_exit(exit_code: u8) -> Status {
+        if exit_code == 0 {
+            Status::Done
+        } else {
+            Status::Failed
+        }
+    }
+}
+
+/// How long a runner's lease lasts when nothing sets it, in milliseconds.
+pub const LEASE_MS: i64 = 10_000;
+
+/// The lease `given` in `<NAME>_JOB_LEASE_MS`, or [`LEASE_MS`] when unset.
+pub fn lease_ms(given: Option<&str>) -> Result<i64, Refusal> {
+    let Some(given) = given else {
+        return Ok(LEASE_MS);
+    };
+    match given.parse::<i64>() {
+        Ok(lease) if lease > 0 => Ok(lease),
+        _ => Err(Refusal::BadLease {
+            given: given.to_owned(),
+        }),
+    }
+}
+
+/// How often a runner beats a lease of `lease` milliseconds: three times in
+/// each, so one late beat does not lose the job.
+pub fn beat_ms(lease: i64) -> i64 {
+    if lease > 3 { lease / 3 } else { 1 }
+}
+
+/// The number of jobs that may run at once, `given` by a flag or
+/// `<NAME>_JOBS`.
+pub fn cap(given: &str) -> Result<usize, Refusal> {
+    match given.parse::<usize>() {
+        Ok(cap) if cap > 0 => Ok(cap),
+        _ => Err(Refusal::BadCap {
+            given: given.to_owned(),
+        }),
+    }
+}
+
+/// The cap when none was ever set: half of `cores`, at least one.
+pub fn default_cap(cores: usize) -> usize {
+    if cores > 1 { cores / 2 } else { 1 }
+}
+
+/// Whether one more job may start while `running` run, at most `cap` at
+/// once.
+pub fn may_start(running: usize, cap: usize) -> bool {
+    running < cap
+}
+
+/// What `job cancel` does to job `job` at `status`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cancel {
+    /// It ends cancelled now: nothing runs it.
+    Now,
+    /// Its runner is asked to stop, and ends it cancelled at its next step.
+    Ask,
+    /// It already is: nothing changes.
+    Already,
+}
+
+/// What `job cancel` does to job `job`, which is at `status`.
+pub fn cancel(job: &str, status: Status) -> Result<Cancel, Refusal> {
+    match status {
+        Status::Queued | Status::Lost => Ok(Cancel::Now),
+        Status::Running => Ok(Cancel::Ask),
+        Status::Cancelled => Ok(Cancel::Already),
+        Status::Done | Status::Failed => Err(Refusal::JobEnded {
+            job: job.to_owned(),
+            status: status.name().to_owned(),
+        }),
+    }
+}
+
+/// Whether job `job`, at `status`, may be resumed: only a lost one.
+pub fn resume(job: &str, status: Status) -> Result<(), Refusal> {
+    if status == Status::Lost {
+        Ok(())
+    } else {
+        Err(Refusal::NotLost {
+            job: job.to_owned(),
+            status: status.name().to_owned(),
+        })
+    }
+}
+
+/// Whether a wait on job `job`, now at `status`, has its answer: `true`
+/// once it ended, `false` while it may still end. A lost job will not end
+/// until it is resumed.
+pub fn waited(job: &str, status: Status) -> Result<bool, Refusal> {
+    if status == Status::Lost {
+        Err(Refusal::JobLost {
+            job: job.to_owned(),
+        })
+    } else {
+        Ok(status.ended())
+    }
+}
+
+/// What a runner does at a step of a job, from what the store holds of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Replay<'a> {
+    /// Run it.
+    Run,
+    /// It ran: its output, as JSON.
+    Ran(&'a str),
+}
+
+/// What the runner of job `job` does at step `step`, the store holding
+/// `recorded` of it: no row, so it runs; its output, so it answers that
+/// again and does not run; or a row that only says it began, which only a
+/// step that cannot be repeated writes, so the job fails there
+/// (`lost_unrepeatable`).
+pub fn replay<'a>(
+    job: &str,
+    step: u32,
+    recorded: Option<Option<&'a str>>,
+) -> Result<Replay<'a>, Refusal> {
+    match recorded {
+        None => Ok(Replay::Run),
+        Some(Some(output)) => Ok(Replay::Ran(output)),
+        Some(None) => Err(Refusal::LostUnrepeatable {
+            job: job.to_owned(),
+            step,
+        }),
+    }
 }

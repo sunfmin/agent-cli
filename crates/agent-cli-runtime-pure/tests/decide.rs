@@ -3,7 +3,9 @@
 use std::path::Path;
 
 use agent_cli_runtime_pure::{
-    Places, Refusal, api_item, env_name, listen, next_step, path_of, route, status_of, store_path,
+    Cancel, LEASE_MS, Places, Refusal, Replay, Status, api_item, beat_ms, cancel, cap, default_cap,
+    env_name, lease_ms, listen, may_start, next_step, path_of, replay, resume, route, status_of,
+    store_path, waited,
 };
 use agent_help::Table;
 
@@ -133,6 +135,20 @@ fn every_refusal() -> Vec<Refusal> {
             status: 200,
             message: s(),
         },
+        Refusal::NoSuchJob { job: s() },
+        Refusal::NotLost {
+            job: s(),
+            status: s(),
+        },
+        Refusal::JobEnded {
+            job: s(),
+            status: s(),
+        },
+        Refusal::JobLost { job: s() },
+        Refusal::LostUnrepeatable { job: s(), step: 2 },
+        Refusal::JobCancelled { job: s() },
+        Refusal::BadCap { given: s() },
+        Refusal::BadLease { given: s() },
     ]
 }
 
@@ -143,7 +159,13 @@ fn every_refusal_has_its_code_status_message_and_fix() {
     let names: Vec<_> = Refusal::ENTRIES.iter().map(|entry| entry.name).collect();
     assert_eq!(codes, names);
     let statuses: Vec<_> = refusals.iter().map(Refusal::http_status).collect();
-    assert_eq!(statuses, [409, 400, 500, 400, 500, 400, 404, 400, 502, 502]);
+    assert_eq!(
+        statuses,
+        [
+            409, 400, 500, 400, 500, 400, 404, 400, 502, 502, 404, 409, 409, 409, 409, 409, 400,
+            400
+        ]
+    );
     assert_eq!(status_of("a_tool_s_own"), 500);
     let said: Vec<_> = refusals
         .iter()
@@ -162,6 +184,110 @@ fn every_refusal_has_its_code_status_message_and_fix() {
             "the request is not one this tool reads: s | send the request the tool's own client sends: run the same command with --server",
             "the server s could not be reached: s | start the server with `<name> serve`, or check --server",
             "the server answered HTTP 200 with something that is not this tool's answer: s | point --server at a server of this tool, at the same version as this binary",
+            "no job s is in the store | run `<name> job list` for the jobs there are",
+            "job s is s, not lost | run `<name> job wait s` for its answer",
+            "job s already ended: s | run `<name> job wait s` for its answer",
+            "job s is lost: its runner stopped beating its lease | run `<name> job resume s`",
+            "job s was lost in step 2, which cannot be repeated | check whether that step happened, then run the command again",
+            "job s was cancelled | run the command again",
+            "s is not a number of jobs above 0 | give a whole number above 0, such as 2",
+            "s is not a lease of milliseconds above 0 | give a whole number of milliseconds above 0, such as 10000",
         ]
+    );
+}
+
+#[test]
+fn a_running_job_past_its_lease_is_lost() {
+    assert_eq!(Status::Running.at(100, 100), Status::Running);
+    assert_eq!(Status::Running.at(99, 100), Status::Lost);
+    assert_eq!(Status::Queued.at(0, 100), Status::Queued);
+    assert_eq!(Status::Done.at(0, 100), Status::Done);
+    for status in [
+        Status::Queued,
+        Status::Running,
+        Status::Lost,
+        Status::Done,
+        Status::Failed,
+        Status::Cancelled,
+    ] {
+        assert_eq!(Status::named(status.name()), Some(status));
+    }
+    assert_eq!(Status::named("paused"), None);
+    assert_eq!(Status::of_exit(0), Status::Done);
+    assert_eq!(Status::of_exit(1), Status::Failed);
+}
+
+#[test]
+fn the_lease_and_the_cap_are_given_or_defaulted() {
+    assert_eq!(lease_ms(None), Ok(LEASE_MS));
+    assert_eq!(lease_ms(Some("600")), Ok(600));
+    let bad_lease = |given: &str| Refusal::BadLease {
+        given: given.to_owned(),
+    };
+    assert_eq!(lease_ms(Some("0")), Err(bad_lease("0")));
+    assert_eq!(lease_ms(Some("soon")), Err(bad_lease("soon")));
+    assert_eq!((beat_ms(600), beat_ms(3), beat_ms(1)), (200, 1, 1));
+
+    assert_eq!(cap("2"), Ok(2));
+    assert_eq!(
+        cap("0"),
+        Err(Refusal::BadCap {
+            given: "0".to_owned()
+        })
+    );
+    assert_eq!(
+        (
+            default_cap(0),
+            default_cap(1),
+            default_cap(2),
+            default_cap(9)
+        ),
+        (1, 1, 1, 4)
+    );
+    assert!(may_start(0, 1));
+    assert!(!may_start(1, 1));
+}
+
+#[test]
+fn cancel_resume_and_wait_go_by_the_job_s_status() {
+    assert_eq!(cancel("1", Status::Queued), Ok(Cancel::Now));
+    assert_eq!(cancel("1", Status::Lost), Ok(Cancel::Now));
+    assert_eq!(cancel("1", Status::Running), Ok(Cancel::Ask));
+    assert_eq!(cancel("1", Status::Cancelled), Ok(Cancel::Already));
+    assert_eq!(
+        cancel("1", Status::Done),
+        Err(Refusal::JobEnded {
+            job: "1".to_owned(),
+            status: "done".to_owned()
+        })
+    );
+    assert_eq!(resume("1", Status::Lost), Ok(()));
+    assert_eq!(
+        resume("1", Status::Running),
+        Err(Refusal::NotLost {
+            job: "1".to_owned(),
+            status: "running".to_owned()
+        })
+    );
+    assert_eq!(waited("1", Status::Running), Ok(false));
+    assert_eq!(waited("1", Status::Failed), Ok(true));
+    assert_eq!(
+        waited("1", Status::Lost),
+        Err(Refusal::JobLost {
+            job: "1".to_owned()
+        })
+    );
+}
+
+#[test]
+fn a_step_runs_answers_what_it_did_or_fails_where_it_cannot_be_repeated() {
+    assert_eq!(replay("1", 0, None), Ok(Replay::Run));
+    assert_eq!(replay("1", 0, Some(Some("[1]"))), Ok(Replay::Ran("[1]")));
+    assert_eq!(
+        replay("1", 4, Some(None)),
+        Err(Refusal::LostUnrepeatable {
+            job: "1".to_owned(),
+            step: 4
+        })
     );
 }

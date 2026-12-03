@@ -9,19 +9,25 @@
 //!   one `POST` path per command of its clap tree, and [`serve::call`], the
 //!   client that carries a `Request` to it and its `Answer` back;
 //!   [`serve::Api`] lists those paths, for `<name> help api`.
+//! - `jobs` (implies `db`): [`jobs::Jobs`], a long command queued as a row
+//!   of the store and run by a process of its own, `<name> job run <id>`,
+//!   with a lease, checkpointed steps, resume and a cap on how many run;
+//!   [`jobs::JobCommand`] is the `job` command a tool mounts.
 //!
 //! With no feature it is the [`Refusal`] table and the answer it makes.
 //! Everything it decides is in `agent-cli-runtime-pure`, which Flux checks;
 //! this crate reads the world, asks it, and acts.
 //!
-//! `tests/tool.rs` is a tool wired to it, run in-process and against a
-//! served copy of itself.
+//! `tests/bin/notes.rs` is a tool wired to it, and `tests/tool.rs` runs it,
+//! in its own process and against a served copy of itself.
 
 pub use agent_cli_runtime_pure::*;
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "db")]
 pub mod db;
+#[cfg(feature = "jobs")]
+pub mod jobs;
 #[cfg(feature = "serve")]
 pub mod serve;
 

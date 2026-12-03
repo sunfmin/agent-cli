@@ -1,0 +1,10 @@
+{
+  "tree": "688bc95cfa0e58e31dc4da141b8e523d009388e5+d1fba762150c532c",
+  "lines": 176,
+  "serves": "agent-cli#10",
+  "considered": "Reused Store::open and the pure next_step for the runtime's own job steps (versioned in runtime_config, not appended to each tool's list); reused serve::Api's walk for the binary-only job/run and job/follow; weighed the tool's own user_version steps for the job table (rejected: every tool would place the runtime's steps by hand) and an in-process thread runner (rejected: the acceptance kills a runner process).",
+  "reviewer": "codex:01a23c9d-bcba-7cb1-9b01-7ed3e14a147a:default",
+  "author": "claude-code:0cb4e996-4160-54fa-ba78-f081420bd468:opus",
+  "cut": "In crates/agent-cli-runtime/src/jobs.rs, share one job-state query and row decoder across list, show, and startup resume, then delete ids(); in claim(), keep the cap check and transaction but fold the ordered candidate lookup into UPDATE … RETURNING id, request, attempt. In crates/agent-cli-runtime/src/db.rs, extract the runtime_config read and upsert already used by migrations and reuse them for the cap in jobs.rs.",
+  "answer": "Made all three: states() is the one query and decoder for show, list and resume_lost, ids() deleted; claim() takes the job in one UPDATE ... WHERE id = (SELECT ... queued) RETURNING id, attempt, request; db::config and db::set_config read and write runtime_config for both the migrations and the cap."
+}

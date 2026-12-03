@@ -241,12 +241,12 @@ Every tool has the core; a database, a server, jobs and streams are capabilities
 
 - What every tool would otherwise write again (opening and migrating the database, the HTTP transport and server, the job runner, the NDJSON stream) is one library, `agent-cli-runtime`, in the agent-cli repository, with the features `db`, `serve`, `jobs`, `stream`.
 - A tool depends on it from git, pinned to a commit, as on agent-help, with only the features it chose. An upgrade of the runtime is a bump of that commit.
-- Its `db` and `serve` are built: `agent_cli_runtime::db::Store` opens, migrates and exports the store; `serve::Server` serves `handle`, `serve::call` is the client, `serve::Api` lists the paths for `help api`. What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`, which the tool's help registers beside its own. `cargo doc -p agent-cli-runtime` says how; its `tests/tool.rs` is a tool wired to it.
+- Its `db`, `serve` and `jobs` are built: `agent_cli_runtime::db::Store` opens, migrates and exports the store; `serve::Server` serves `handle`, `serve::call` is the client, `serve::Api` lists the paths for `help api`; `jobs::Jobs` queues, waits for, cancels, resumes and runs jobs, and `jobs::JobCommand` is the `job` command. What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`, which the tool's help registers beside its own. `cargo doc -p agent-cli-runtime` says how; its `tests/bin/notes.rs` is a tool wired to it.
 - A tool's repository holds only its own code: its `Request` and `Answer`, its `handle`, its list of migrations, its commands. Never a copy of the runtime: code copied into each tool and edited there cannot be brought back to one home.
 
 #### Not built yet
 
-`agent-cli new` writes the core skeleton and records `--with` in `agent-cli.toml`, but writes no capability's code yet, nor the fits, the README or the release: each is a finding of its answer. `agent-cli add`, `doctor`, `next` and `upgrade`, and the runtime's `jobs` and `stream`, are rules this manual states before agent-cli has them: `agent-cli --help` lists what it answers today. Until each exists, follow its rule by hand, as these topics say.
+`agent-cli new` writes the core skeleton and records `--with` in `agent-cli.toml`, but writes no capability's code yet, nor the fits, the README or the release: each is a finding of its answer. `agent-cli add`, `doctor`, `next` and `upgrade`, and the runtime's `stream`, are rules this manual states before agent-cli has them: `agent-cli --help` lists what it answers today. Until each exists, follow its rule by hand, as these topics say.
 
 ### `agent-cli help database`
 
@@ -295,20 +295,21 @@ A tool with `serve` builds as one, two or three binaries of one name: local, ser
 A tool with `jobs` runs a long command as a job: a row of its database, run by a process of its own, answered at once and followed later.
 
 - Each command declares itself quick or a job, in its pure crate; its help says which.
-- A job command answers at once `{"job": "<id>", "status": "queued"}` with exit 0. With `--wait` it waits and answers the job's final `Answer`; `--timeout <seconds>` bounds the wait, and a timeout answers the job's state under an exit code of its own.
+- A job command answers at once `{"job": "<id>", "status": "queued"}` with exit 0. With `--wait` it waits and answers the job's final `Answer`; `--timeout <seconds>` bounds the wait, and a timeout answers the job's state, `"timed_out": true`, under an exit code of its own: the runtime's `TIMED_OUT`, 3.
 - A job is a row of the tool's database, run by `<name> job run <id>` in its own process: spawned detached by the CLI, or by `serve`, with the same code.
-- Its subcommands: `job list`, `show`, `wait`, `follow`, `cancel`, `resume`.
+- Its subcommands: `job list`, `show`, `wait`, `follow`, `cancel`, `resume`. Served, `wait` is a long poll; `run` and `follow` are the binary's own, never sent to a server.
+- The job tables are the runtime's, migrated after the tool's own steps, their version kept in the table `runtime_config`.
 
 #### Lost and resumed
 
-- The runner beats a lease in the job's row. A job past its lease is lost, and any command that reads it answers so: none has to be running to notice.
+- The runner beats a lease in the job's row, 10 seconds unless `<NAME>_JOB_LEASE_MS` says otherwise. A job past its lease is lost, and any command that reads it answers so: none has to be running to notice.
 - A job is written in idempotent steps, each checkpointed in the database, so `job resume <id>` continues from the last one done.
 - A step that cannot be repeated (a payment, a message sent) fails the job if it was lost there, with the fix: run it again.
 - `serve` resumes its own lost jobs when it starts.
 
 #### How many run
 
-- At most N jobs run at once: by default half the cores, set by a flag or environment variable and kept in the database's config. The rest queue.
+- At most N jobs run at once: by default half the cores, set by a flag or `<NAME>_JOBS` and kept in the database's config. The rest queue.
 - Each runner, as it ends, takes the next queued job. There is no daemon: the queue is the database, and the runners are processes and `std::thread`, never an async runtime.
 
 ### `agent-cli help streams`
