@@ -42,6 +42,7 @@ topics! {
     State "state",
     EveryTool "every-tool",
     Tests "tests",
+    Diagnose "diagnose",
     Gate "gate",
     Release "release",
     Words "words",
