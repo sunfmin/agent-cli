@@ -1,0 +1,45 @@
+{
+  "tree": "6381be0976273938a9be2612cd36f86b9f0729ca+bbd9cb70b69457e0",
+  "picker": "codex:01a23cb1-26bb-78b1-91da-3763dec9d0a2:default",
+  "author": "claude-code:bec38ef1-e176-53c6-8713-272df816724f:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli/src/lib.rs:246:9: delete match arm [fault] in refused",
+        "why": "The file-target test checks the fault code but leaves the top-level error text unasserted, so a single refusal could use the plural summary.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-help/src/fault.rs:60:18: replace > with >= in <impl fmt::Display for Error>::fmt",
+        "why": "This adds a blank line before the first diagnostic, which substring assertions on fault messages would miss.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-help/src/manual.rs:144:9: replace RegisteredTopic::at -> String with String::new()",
+        "why": "The merged help-all test checks successful output, leaving open whether a malformed topic's diagnostic still names where the fault occurred.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-help/src/markdown.rs:75:15: replace > with >= in atx",
+        "why": "A heading indented exactly three spaces would stop nesting, while unindented headings and four-space code remain unaffected.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-help/src/markdown.rs:168:54: replace || with && in links",
+        "why": "This makes destinations containing whitespace or an opening parenthesis look like topic references, a case ordinary valid and unknown-topic links do not exercise.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/agent-cli/tests/binary.rs:46: help_all_answers_every_topic_whole"
+    ]
+  },
+  "added_lines": 1239
+}
