@@ -103,11 +103,7 @@ impl Store {
     fn rows(&self, name: &str) -> Result<Vec<Value>, Refusal> {
         let sql = format!("SELECT * FROM \"{}\"", name.replace('"', "\"\""));
         let mut statement = self.connection.prepare(&sql).map_err(failed)?;
-        let columns: Vec<String> = statement
-            .column_names()
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
+        let columns: Vec<String> = statement.column_names().map(str::to_owned).collect();
         let rows = statement
             .query_map([], |row| {
                 let mut object = Map::new();
