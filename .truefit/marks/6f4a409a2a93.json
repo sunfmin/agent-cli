@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "**A database only in the server build**: local and remote would answer differently.",
+  "source": "docs/adr/0009-a-command-is-data-and-a-tool-chooses-its-capabilities.md:11"
+}

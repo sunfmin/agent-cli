@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "The owner (Felix, 2026-12-04, control-center session): \"这个命令行工具，要对将来支持 API 和服务端运行友好，自然地能分成服务端和客户端调用，也能编译到一起，也能编译成两个一个服务端运行，一个客户端调用\", \"如果拆服务端的话，服务端基本要放一个数据库\", \"关于异步和长任务的执行也要支持，你看一下要怎么支持\", \"还有 流式的输入和输出 ……这些是可选的，有些不需要这个就不选\", and on upgrades \"做对齐升级\". Every other answer was the recommended one.",
+  "source": "docs/adr/0009-a-command-is-data-and-a-tool-chooses-its-capabilities.md:3"
+}

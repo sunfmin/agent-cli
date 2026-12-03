@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "The release rule keeps its five platforms (Felix, 2026-12-03, control-center session: \"agent-cli 要支持 linux 和 windows\") and says how the tap releases: `packaging/release.sh build` builds them on a Mac, and only the tap's release workflow signs and publishes the macOS binary.",
+  "source": "docs/adr/0008-the-rules-are-agent-cli-s-help-and-its-skill-is-generated.md:7"
+}
