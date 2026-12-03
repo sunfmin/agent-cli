@@ -58,3 +58,9 @@ name = "the-skill-is-generated-from-the-help"
 says = "A test of the binary fails when the committed file differs, naming the command that rewrites it"
 source = "docs/adr/0008-the-rules-are-agent-cli-s-help-and-its-skill-is-generated.md:5"
 check = ["test the_skill_is_what_the_binary_writes"]
+
+[[promise]]
+name = "the-skeleton-is-formatted-for-any-name"
+says = "The skeleton's Rust is formatted as rustfmt writes it whatever the name's length"
+source = "docs/adr/0010-the-skeleton-is-embedded-templates-and-the-gate-runs-its-gate.md:9"
+check = ["test the_skeleton_is_formatted_for_the_shortest_and_the_longest_name"]

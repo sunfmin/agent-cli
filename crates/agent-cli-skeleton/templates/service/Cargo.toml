@@ -1,0 +1,9 @@
+[package]
+name = "{{name}}-service"
+description = "{{name}}'s effect crate: `handle` reads the world, asks {{name}}-core, and acts"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+{{name}}-core = { path = "../{{name}}-core" }

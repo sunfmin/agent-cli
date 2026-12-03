@@ -1,0 +1,312 @@
+//! How a new tool's files look: the skeleton `agent-cli new` writes, each
+//! file an embedded template under `templates/` (verify.sh is this repo's
+//! own), filled with the tool's name and what it is pinned to. Pure: the
+//! effect crate reads the target directory and writes what [`plan`] answers.
+
+// Flux's refinements of the standard library: without them a slice has no
+// length Flux knows of. Both are empty outside Flux.
+extern crate flux_alloc;
+extern crate flux_core;
+
+/// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
+/// raised whenever a template changes what a new tool gets.
+pub const VERSION: u32 = 1;
+
+/// The longest name a tool may have.
+pub const MAX_NAME: usize = 40;
+
+/// The agent-cli commit this binary was built from: a new tool's agent-help
+/// is pinned to it.
+pub const AGENT_CLI_COMMIT: &str = env!("AGENT_CLI_COMMIT");
+
+/// Each file of the skeleton: where it goes (a template itself), its
+/// template's file under `templates/`, and whether it is executable.
+macro_rules! templates {
+    ($(($path:literal, $template:literal, $executable:literal)),* $(,)?) => {
+        [$(($path, include_str!(concat!("../templates/", $template)), $executable)),*]
+    };
+}
+
+const TEMPLATES: [(&str, &str, bool); 13] = templates![
+    (".gitignore", "gitignore", false),
+    ("Cargo.toml", "Cargo.toml", false),
+    ("agent-cli.toml", "agent-cli.toml", false),
+    ("gate.sh", "gate.sh", true),
+    // This repo's own, not a template.
+    ("verify.sh", "../../../verify.sh", true),
+    ("crates/{{name}}-core/Cargo.toml", "core/Cargo.toml", false),
+    ("crates/{{name}}-core/src/lib.rs", "core/src/lib.rs", false),
+    (
+        "crates/{{name}}-service/Cargo.toml",
+        "service/Cargo.toml",
+        false
+    ),
+    (
+        "crates/{{name}}-service/src/lib.rs",
+        "service/src/lib.rs",
+        false
+    ),
+    ("crates/{{name}}/Cargo.toml", "binary/Cargo.toml", false),
+    ("crates/{{name}}/src/lib.rs", "binary/src/lib.rs", false),
+    ("crates/{{name}}/src/main.rs", "binary/src/main.rs", false),
+    (
+        "crates/{{name}}/tests/binary.rs",
+        "binary/tests/binary.rs",
+        false
+    ),
+];
+
+/// Why `agent-cli new` refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, agent_help::Help)]
+pub enum Refusal {
+    /// The name is not one a tool can have: lowercase ASCII letters, digits and single `-` between them, starting with a letter, at most {const:MAX_NAME} characters, since it names the binary and its crates.
+    BadName,
+    /// `--with` names a capability there is not: the capabilities are `db`, `serve`, `jobs` and `stream`.
+    UnknownCapability,
+    /// The target directory exists and holds something: `new` writes only into a directory that is missing or empty, so it never overwrites anything.
+    NotEmpty,
+    /// The target is a file, not a directory.
+    NotADirectory,
+}
+
+impl Refusal {
+    /// The code, as the answer prints it.
+    pub fn code(self) -> &'static str {
+        agent_help::Table::entry(&self).name
+    }
+}
+
+/// One reason `new` was refused: its code, what was wrong, and the fix.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fault {
+    pub code: Refusal,
+    pub message: String,
+    pub fix: String,
+}
+
+/// Something the new tool lacks that this skeleton does not write yet, and
+/// how to add it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finding {
+    pub finding: String,
+    pub fix: String,
+}
+
+/// A file to write: its path inside the tool's directory, its contents, and
+/// whether it is executable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct File {
+    pub path: String,
+    pub contents: String,
+    pub executable: bool,
+}
+
+/// What `new` writes, and what the tool lacks after it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+    pub files: Vec<File>,
+    pub findings: Vec<Finding>,
+}
+
+/// What the effect crate found where the tool is to go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// Nothing is there.
+    Missing,
+    /// An empty directory.
+    Empty,
+    /// A directory holding something.
+    NotEmpty,
+    /// A file.
+    File,
+}
+
+/// Each capability a tool may choose beyond the core, in the order
+/// `agent-cli.toml` lists them: its name, as `--with` writes it, and the
+/// topic of agent-cli's manual that says how to add it.
+const CAPABILITIES: [Capability; 4] = [
+    ("db", "database"),
+    ("serve", "serve"),
+    ("jobs", "jobs"),
+    ("stream", "streams"),
+];
+
+/// A capability's name and topic.
+type Capability = (&'static str, &'static str);
+
+/// A tool's name: the only way to make one checks it.
+struct Name<'a>(&'a str);
+
+impl<'a> Name<'a> {
+    /// `name`, if a tool can have it.
+    fn parse(name: &'a str) -> Option<Name<'a>> {
+        let mut previous = b'-';
+        let mut length: usize = 0;
+        for byte in name.bytes() {
+            let fits = match byte {
+                b'a'..=b'z' => true,
+                b'0'..=b'9' | b'-' => length > 0 && !(byte == b'-' && previous == b'-'),
+                _ => false,
+            };
+            if !fits {
+                return None;
+            }
+            previous = byte;
+            length = length.saturating_add(1);
+        }
+        match (length, previous) {
+            (1..=MAX_NAME, b'a'..=b'z' | b'0'..=b'9') => Some(Name(name)),
+            _ => None,
+        }
+    }
+
+    /// The name as a Rust identifier: `my-tool` is `my_tool`.
+    fn snake(&self) -> String {
+        self.0.replace('-', "_")
+    }
+}
+
+/// What `agent-cli new <name> --with <with>` writes into `dir`, found as
+/// `target`: the files and the findings, or every fault at once.
+pub fn plan(
+    name: &str,
+    with: &[String],
+    release: bool,
+    dir: &str,
+    target: Target,
+) -> Result<Plan, Vec<Fault>> {
+    let mut faults = Vec::new();
+    let tool = Name::parse(name);
+    if tool.is_none() {
+        faults.push(Fault {
+            code: Refusal::BadName,
+            message: format!("`{name}` is not a tool's name"),
+            fix: String::from(
+                "name it with lowercase letters, digits and single `-`, starting with a letter, such as `plans` or `dep-graph`",
+            ),
+        });
+    }
+    let chosen = capabilities(with, &mut faults);
+    match target {
+        Target::Missing | Target::Empty => {}
+        Target::NotEmpty => faults.push(Fault {
+            code: Refusal::NotEmpty,
+            message: format!("{dir} exists and is not empty"),
+            fix: String::from(
+                "give --dir a directory that is missing or empty, or move what is in it away",
+            ),
+        }),
+        Target::File => faults.push(Fault {
+            code: Refusal::NotADirectory,
+            message: format!("{dir} is a file"),
+            fix: String::from("give --dir a directory that is missing or empty"),
+        }),
+    }
+    match tool {
+        Some(tool) if faults.is_empty() => Ok(Plan {
+            files: files(&tool, &chosen, release),
+            findings: findings(&chosen, release),
+        }),
+        _ => Err(faults),
+    }
+}
+
+/// The capabilities `with` names, in their order, `db` added for `jobs`;
+/// a fault for each name that is none.
+fn capabilities(with: &[String], faults: &mut Vec<Fault>) -> Vec<Capability> {
+    let mut named = [false; 4];
+    'names: for name in with {
+        for (index, (capability, _)) in CAPABILITIES.iter().enumerate() {
+            if let (true, Some(slot)) = (*capability == name.as_str(), named.get_mut(index)) {
+                *slot = true;
+                continue 'names;
+            }
+        }
+        faults.push(Fault {
+            code: Refusal::UnknownCapability,
+            message: format!("--with names `{name}`, which is no capability"),
+            fix: String::from("choose from db, serve, jobs and stream, comma-separated"),
+        });
+    }
+    let mut chosen = Vec::new();
+    for (index, capability) in CAPABILITIES.iter().enumerate() {
+        // `jobs` brings `db`.
+        let jobs_needs_db = index == 0 && named.get(2) == Some(&true);
+        if named.get(index) == Some(&true) || jobs_needs_db {
+            chosen.push(*capability);
+        }
+    }
+    chosen
+}
+
+/// Every file of the skeleton, filled for `tool`.
+fn files(tool: &Name, chosen: &[Capability], release: bool) -> Vec<File> {
+    let mut with = String::new();
+    for (capability, _) in chosen {
+        if !with.is_empty() {
+            with.push_str(", ");
+        }
+        with.push('"');
+        with.push_str(capability);
+        with.push('"');
+    }
+    let snake = tool.snake();
+    let skeleton = VERSION.to_string();
+    let values = [
+        ("{{name}}", tool.0),
+        ("{{crate}}", snake.as_str()),
+        ("{{with}}", with.as_str()),
+        ("{{release}}", if release { "true" } else { "false" }),
+        ("{{skeleton}}", skeleton.as_str()),
+        ("{{agent_cli}}", AGENT_CLI_COMMIT),
+        ("{{flux}}", env!("AGENT_CLI_FLUX_REV")),
+        ("{{toolchain}}", env!("AGENT_CLI_TOOLCHAIN")),
+    ];
+    let mut files = Vec::new();
+    for (path, template, executable) in TEMPLATES {
+        files.push(File {
+            path: fill(path, &values),
+            contents: fill(template, &values),
+            executable,
+        });
+    }
+    files
+}
+
+/// `template` with each placeholder replaced by its value.
+fn fill(template: &str, values: &[(&str, &str)]) -> String {
+    let mut filled = String::from(template);
+    for (placeholder, value) in values {
+        filled = filled.replace(placeholder, value);
+    }
+    filled
+}
+
+/// What the new tool lacks that this skeleton does not write yet.
+fn findings(chosen: &[Capability], release: bool) -> Vec<Finding> {
+    let mut findings = vec![Finding {
+        finding: String::from(
+            "the fits (slimfit, truefit, docfit) are not in gate.sh, and there is no README or skill yet",
+        ),
+        fix: String::from(
+            "add each fit to gate.sh with its own init, and write the README and skills/<tool>/SKILL.md as `agent-cli help manual` says",
+        ),
+    }];
+    for (capability, topic) in chosen {
+        findings.push(Finding {
+            finding: format!(
+                "`{capability}` is recorded in agent-cli.toml, but its code is not written yet"
+            ),
+            fix: format!("write it as `agent-cli help {topic}` says"),
+        });
+    }
+    if release {
+        findings.push(Finding {
+            finding: String::from("the release (packaging/, the CI workflow) is not written yet"),
+            fix: String::from(
+                "write it as `agent-cli help release` says, or make the tool with --no-release",
+            ),
+        });
+    }
+    findings
+}

@@ -14,4 +14,4 @@ Every tool has the core; a database, a server, jobs and streams are capabilities
 
 ## Not built yet
 
-`agent-cli new`, `add`, `doctor`, `next` and `upgrade`, and the runtime's `jobs` and `stream`, are rules this manual states before agent-cli has them: `agent-cli --help` lists what it answers today. Until each exists, follow its rule by hand: write the skeleton's files, `agent-cli.toml` included, as these topics say.
+`agent-cli new` writes the core skeleton and records `--with` in `agent-cli.toml`, but writes no capability's code yet, nor the fits, the README or the release: each is a finding of its answer. `agent-cli add`, `doctor`, `next` and `upgrade`, and the runtime's `jobs` and `stream`, are rules this manual states before agent-cli has them: `agent-cli --help` lists what it answers today. Until each exists, follow its rule by hand, as these topics say.

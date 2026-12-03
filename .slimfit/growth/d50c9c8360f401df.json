@@ -1,0 +1,10 @@
+{
+  "tree": "25e02c4dade4b10d663b2b8602c50aeecf05445c+d1fba762150c532c",
+  "lines": 605,
+  "serves": "agent-cli#4",
+  "considered": "Reusing agent-cli's own binary crate as the sample (it answers only Markdown help, not a Request/Answer through handle); templates written as Rust format! code instead of files; the sample's gate as a test of agent-cli instead of a gate step; a Capability enum with two matches (replaced by a table of name and topic); a tuple per template over four lines (replaced by a one-line-per-file macro)",
+  "reviewer": "codex:01a23c8f-06e9-72d2-a700-2b3e71f32b1b:default",
+  "author": "claude-code:10545717-ee23-58d9-b80e-9f2901003438:opus",
+  "cut": "Move the duplicated Flux summary, timing, and exemption checks from `gate.sh` and `crates/agent-cli-skeleton/templates/gate.sh` into an explicit gate mode in the already-embedded `verify.sh`, leaving its ordinary invocation intact. In `crates/agent-cli-skeleton/src/lib.rs`, continue to the next requested capability as soon as a match is recorded and emit the unknown-capability fault after the inner loop, deleting the `known` flag. In `crates/agent-cli/tests/binary.rs`, make the existing runner accept an optional working directory and reuse it from `run_json` and the current-directory test, deleting `run_in`'s duplicate process and JSON handling.",
+  "answer": "Made all three: ./verify.sh --gate now holds Flux's summary, timing and exemption check once, run by both gates, with a case in tests/verify.sh; the capability loop continues to the next name on a match and the fault follows the inner loop, with no known flag; run_in(cwd, args) is the one process runner, and run, run_json and the current-directory test reuse it."
+}

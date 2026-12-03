@@ -5,6 +5,7 @@ members = [
     "crates/agent-cli-rules",
     "crates/agent-cli-runtime",
     "crates/agent-cli-runtime-pure",
+    "crates/agent-cli-skeleton",
     "crates/agent-help",
     "crates/agent-help-derive",
     "crates/agent-help-flux",

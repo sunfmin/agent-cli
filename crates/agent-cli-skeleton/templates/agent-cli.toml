@@ -1,0 +1,5 @@
+# What this tool chose at `agent-cli new`, and the skeleton it was made from:
+# `agent-cli help capabilities`.
+skeleton = {{skeleton}}
+with = [{{with}}]
+release = {{release}}

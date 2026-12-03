@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "The skeleton's Rust is formatted as rustfmt writes it whatever the name's length (a test runs rustfmt on the shortest and the longest), which is why a name is at most 40 characters.",
+  "source": "docs/adr/0010-the-skeleton-is-embedded-templates-and-the-gate-runs-its-gate.md:9"
+}

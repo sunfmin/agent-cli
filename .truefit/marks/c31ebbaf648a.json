@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "The owner asked for `agent-cli new` (Felix, 2026-12-04, control-center session), the core skeleton first, `--with` only recorded, every other answer \"按推荐\".",
+  "source": "docs/adr/0010-the-skeleton-is-embedded-templates-and-the-gate-runs-its-gate.md:3"
+}
