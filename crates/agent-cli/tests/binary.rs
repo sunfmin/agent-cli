@@ -31,6 +31,18 @@ fn help_answers_the_index_naming_every_topic() {
 }
 
 #[test]
+fn version_answers_the_stamped_version() {
+    let (stdout, code) = run(&["--version"]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        stdout,
+        format!("agent-cli {}\n", env!("AGENT_CLI_VERSION")),
+        "{stdout}"
+    );
+    assert_eq!(run(&["-V"]), (stdout, 0));
+}
+
+#[test]
 fn help_all_answers_every_topic_whole() {
     let (stdout, code) = run(&["help", "all"]);
     assert_eq!(code, 0);
