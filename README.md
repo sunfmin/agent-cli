@@ -57,16 +57,10 @@ is a tool wired to it.
 
 ## Working on this repo
 
-A tool's pure crates pass Flux, so what agent-help's derives generate does
-too: `crates/agent-help-flux` derives them in a crate Flux checks. `./gate.sh` is what must pass before a change
-lands: fmt, Flux on every crate that enables it, each required to report
-`0 trusted; 0 ignored` (`./verify.sh`, which needs Homebrew's
-[`sunfmin/tap/flux-toolchain`](https://github.com/sunfmin/flux-toolchain),
-the newest the tap has: `brew install sunfmin/tap/flux-toolchain`. It brings
-the `cargo-flux`, `fixpoint` and `z3` it was built with, and nothing here pins
-or builds any of them; the Flux crates in `Cargo.toml` are at the revision
-`brew info sunfmin/tap/flux-toolchain` names),
-clippy, slimfit, truefit and docfit, on the nightly `gate.sh` names. factorium
-works the backlog and runs `./gate.sh` as its fast gate (`factorium.toml`).
+`./gate.sh` is what must pass before a change lands; its comments say each
+step. factorium works the backlog and runs it as its fast gate
+(`factorium.toml`). Its Flux step, `./verify.sh`, needs Homebrew's
+[`sunfmin/tap/flux-toolchain`](https://github.com/sunfmin/flux-toolchain), the
+newest the tap has: `brew install sunfmin/tap/flux-toolchain`.
 
 Last, `./gate.sh` writes the bare sample, `agent-cli new demo`, into a temp dir and runs its own `./gate.sh`: a broken template cannot land.
