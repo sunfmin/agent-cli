@@ -49,16 +49,6 @@ fn version_answers_the_stamped_version() {
 }
 
 #[test]
-fn help_all_answers_every_topic_whole() {
-    let (stdout, code) = run(&["help", "all"]);
-    assert_eq!(code, 0);
-    let (release, _) = run(&["help", "release"]);
-    let body = release.split_once('\n').expect("a title, then the topic").1;
-    assert!(stdout.contains(body.trim()), "{stdout}");
-    assert!(stdout.contains("cargo-xwin"), "{stdout}");
-}
-
-#[test]
 fn an_unknown_topic_is_one_json_error_naming_the_topics_there_are() {
     let (stdout, code) = run(&["help", "nope"]);
     assert_eq!(code, 1);
@@ -86,8 +76,9 @@ fn an_unknown_argument_is_one_json_error() {
 /// The command that rewrites `skills/agent-cli/SKILL.md` from the binary.
 const REWRITE: &str = "AGENT_CLI_SKILL=write cargo test -p agent-cli --test binary";
 
-/// `skills/agent-cli/SKILL.md` is generated: its front matter, then what
-/// `agent-cli help all` prints. Nobody edits it by hand.
+/// `agent-cli help all` answers every topic whole, and
+/// `skills/agent-cli/SKILL.md` is generated from it: its front matter, then
+/// what `agent-cli help all` prints. Nobody edits it by hand.
 #[test]
 fn the_skill_is_what_the_binary_writes() {
     let (manual, code) = run(&["help", "all"]);
@@ -103,6 +94,16 @@ fn the_skill_is_what_the_binary_writes() {
     assert!(
         committed == skill,
         "skills/agent-cli/SKILL.md differs from what `agent-cli help all` writes; it is never edited by hand: change the help, then run `{REWRITE}`"
+    );
+    let (release, _) = run(&["help", "release"]);
+    let body = release.split_once('\n').expect("a title, then the topic").1;
+    assert!(
+        manual.contains(body.trim()),
+        "help all lacks help release:\n{manual}"
+    );
+    assert!(
+        manual.contains("cargo-xwin"),
+        "help all lacks cargo-xwin:\n{manual}"
     );
 }
 

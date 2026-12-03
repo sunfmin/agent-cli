@@ -1,32 +1,39 @@
 {
-  "suites": {
+  "kept": [
+    {
+      "hash": "3e5d1fcfd92a9171",
+      "reason": "No assertion of it maps to help_answers_the_index_naming_every_topic: it checks --version and -V, which that test never runs. A merge saves no setup (each assertion is its own run of the binary) and would hide whether help or version broke.",
+      "suite": "rust",
+      "test": "agent-cli::binary::version_answers_the_stamped_version"
+    }
+  ],
+  "kept_spans": [
+    {
+      "end": 26,
+      "file": "crates/agent-help-derive/src/lib.rs",
+      "function": "derive_topic",
+      "hash": "6026f5b1e324ce39",
+      "reason": "The two #[proc_macro_derive] entry points: proc_macro::TokenStream exists only inside a compiler's macro expansion, so they run under rustc (which coverage does not record), never in a test. Each only parses and hands to topic::expand / help::expand, whose decisions the unit tests in topic.rs and help.rs assert; agent-help's derive tests and compile_fail cases exercise the macros end to end.",
+      "start": 13,
+      "suite": "rust"
+    }
+  ],
+  "loosened": [],
+  "measured": {
     "rust": {
-      "prod_lines": 2177,
-      "test_lines": 3218,
-      "tests": 118,
-      "failures": 0,
-      "test_seconds": 1.341,
-      "covered_lines": 1266,
+      "test_seconds": 32.149,
       "uncovered_lines": 27
     }
   },
-  "loosened": [],
-  "kept": [],
-  "kept_spans": [
-    {
-      "suite": "rust",
-      "file": "crates/agent-help-derive/src/lib.rs",
-      "start": 13,
-      "end": 26,
-      "function": "derive_topic",
-      "hash": "6026f5b1e324ce39",
-      "reason": "The two #[proc_macro_derive] entry points: proc_macro::TokenStream exists only inside a compiler's macro expansion, so they run under rustc (which coverage does not record), never in a test. Each only parses and hands to topic::expand / help::expand, whose decisions the unit tests in topic.rs and help.rs assert; agent-help's derive tests and compile_fail cases exercise the macros end to end."
-    }
-  ],
-  "measured": {
+  "suites": {
     "rust": {
-      "uncovered_lines": 27,
-      "test_seconds": 32.149
+      "covered_lines": 1266,
+      "failures": 0,
+      "prod_lines": 2177,
+      "test_lines": 3218,
+      "test_seconds": 1.341,
+      "tests": 118,
+      "uncovered_lines": 27
     }
   }
 }
