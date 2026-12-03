@@ -1,6 +1,7 @@
-//! The real binary: what it prints on stdout and how it exits.
+//! The real binary: what it prints on stdout and how it exits, and the skill
+//! generated from it.
 
-use std::process::Command;
+use std::{fs, path::Path, process::Command};
 
 /// Runs `agent-cli` with `args`: its stdout and its exit code.
 fn run(args: &[&str]) -> (String, i32) {
@@ -61,5 +62,28 @@ fn an_unknown_argument_is_one_json_error() {
             .as_str()
             .expect("an error")
             .contains("--nope")
+    );
+}
+
+/// The command that rewrites `skills/agent-cli/SKILL.md` from the binary.
+const REWRITE: &str = "AGENT_CLI_SKILL=write cargo test -p agent-cli --test binary";
+
+/// `skills/agent-cli/SKILL.md` is generated: its front matter, then what
+/// `agent-cli help all` prints. Nobody edits it by hand.
+#[test]
+fn the_skill_is_what_the_binary_writes() {
+    let (manual, code) = run(&["help", "all"]);
+    assert_eq!(code, 0, "agent-cli help all failed");
+    let skill = format!(
+        "---\n# Generated from `agent-cli help all`; never edit it by hand: change the help, then run `{REWRITE}`.\nname: agent-cli\ndescription: How every command-line tool (CLI) is built here — in Rust, read first by an AI agent, with pure crates checked by Flux, a thin effect layer, help as the only manual, one JSON object on stdout, no state in the process, released for macOS, Linux and Windows through Homebrew and Scoop. Use whenever the user wants to build or design a new CLI or command-line tool, whatever it does and whether or not they mention agents or Rust, wants a new subcommand, or is deciding a CLI's output, errors, help or release. Load it together with any general design skill, since it fixes the language and structure those leave open.\n---\n\n{manual}"
+    );
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/agent-cli/SKILL.md");
+    if std::env::var("AGENT_CLI_SKILL").as_deref() == Ok("write") {
+        fs::write(&path, &skill).expect("SKILL.md is written");
+    }
+    let committed = fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        committed == skill,
+        "skills/agent-cli/SKILL.md differs from what `agent-cli help all` writes; it is never edited by hand: change the help, then run `{REWRITE}`"
     );
 }

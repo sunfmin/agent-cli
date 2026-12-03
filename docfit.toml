@@ -1,6 +1,6 @@
 # ignore: test fixtures; the rules, agent-cli's help, which are code (its
 # topics' Markdown); and skills/agent-cli/SKILL.md, generated from that help
-# and held to the binary by crates/agent-cli/tests/skill.rs.
+# and held to the binary by crates/agent-cli/tests/binary.rs.
 ignore = [
     "crates/agent-help/tests/**",
     "crates/agent-cli-rules/src/help/**",

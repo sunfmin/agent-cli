@@ -1,5 +1,5 @@
 ---
-# Generated from `agent-cli help all`; never edit it by hand: change the help, then run `AGENT_CLI_SKILL=write cargo test -p agent-cli --test skill`.
+# Generated from `agent-cli help all`; never edit it by hand: change the help, then run `AGENT_CLI_SKILL=write cargo test -p agent-cli --test binary`.
 name: agent-cli
 description: How every command-line tool (CLI) is built here — in Rust, read first by an AI agent, with pure crates checked by Flux, a thin effect layer, help as the only manual, one JSON object on stdout, no state in the process, released for macOS, Linux and Windows through Homebrew and Scoop. Use whenever the user wants to build or design a new CLI or command-line tool, whatever it does and whether or not they mention agents or Rust, wants a new subcommand, or is deciding a CLI's output, errors, help or release. Load it together with any general design skill, since it fixes the language and structure those leave open.
 ---
