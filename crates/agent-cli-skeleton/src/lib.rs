@@ -29,16 +29,20 @@ macro_rules! templates {
 
 const TEMPLATES: [(&str, &str, bool); 13] = templates![
     (".gitignore", "gitignore", false),
-    ("Cargo.toml", "Cargo.toml", false),
+    ("Cargo.toml", "Cargo.toml.tmpl", false),
     ("agent-cli.toml", "agent-cli.toml", false),
     ("gate.sh", "gate.sh", true),
     // This repo's own, not a template.
     ("verify.sh", "../../../verify.sh", true),
-    ("crates/{{name}}-core/Cargo.toml", "core/Cargo.toml", false),
+    (
+        "crates/{{name}}-core/Cargo.toml",
+        "core/Cargo.toml.tmpl",
+        false
+    ),
     ("crates/{{name}}-core/src/lib.rs", "core/src/lib.rs", false),
     (
         "crates/{{name}}-service/Cargo.toml",
-        "service/Cargo.toml",
+        "service/Cargo.toml.tmpl",
         false
     ),
     (
@@ -46,7 +50,11 @@ const TEMPLATES: [(&str, &str, bool); 13] = templates![
         "service/src/lib.rs",
         false
     ),
-    ("crates/{{name}}/Cargo.toml", "binary/Cargo.toml", false),
+    (
+        "crates/{{name}}/Cargo.toml",
+        "binary/Cargo.toml.tmpl",
+        false
+    ),
     ("crates/{{name}}/src/lib.rs", "binary/src/lib.rs", false),
     ("crates/{{name}}/src/main.rs", "binary/src/main.rs", false),
     (
