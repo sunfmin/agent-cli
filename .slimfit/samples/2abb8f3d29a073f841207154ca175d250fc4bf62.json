@@ -1,0 +1,37 @@
+{
+  "tip": "2abb8f3d29a073f841207154ca175d250fc4bf62",
+  "from": "996efe85d259b443cf44840ed09640ea6efbc563",
+  "pool": 48,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli/src/lib.rs:260:5: replace set_up -> Vec<Finding> with vec![]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:247:42: replace != with == in touches",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:118:5: replace survey -> Vec<Surveyed> with vec![Default::default()]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:410:13: delete field contents from struct File expression in headed",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli/src/program.rs:45:5: replace succeed -> Result<String, Finding> with Ok(String::new())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:173:5: replace align -> Result<Plan, Vec<Fault>> with Ok(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:242:5: replace touches -> bool with false",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

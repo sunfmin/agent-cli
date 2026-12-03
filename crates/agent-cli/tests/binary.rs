@@ -272,7 +272,7 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
 /// it answers.
 #[test]
 fn a_program_new_runs_that_fails_is_a_finding_with_its_fix() {
-    let dir = scratch("refused");
+    let dir = scratch("programs-fail");
     let at = dir.to_str().unwrap();
     let faults = [
         ("FAKE_BREW_FAULT", "untapped"),
@@ -311,7 +311,39 @@ fn a_program_new_runs_that_fails_is_a_finding_with_its_fix() {
         assert!(said(finding, "finding").contains(at), "{answer}");
         assert!(said(finding, "fix").contains(fix), "{fix}: {answer}");
     }
+    // What the program said last on stderr is why, as it said it.
+    assert!(
+        said(&findings[3], "finding").ends_with("source felix has no role rust-cli-coder on main"),
+        "{answer}"
+    );
     assert_eq!(findings.len(), 7, "{answer}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A tap whose HEAD brew answers as no full commit pins CI to nothing: the
+/// workflow's TAP_REV is a finding, as for a tap not tapped.
+#[test]
+fn a_tap_head_that_is_no_full_commit_is_a_finding() {
+    let dir = scratch("short-head");
+    let at = dir.to_str().unwrap();
+    let (answer, code) = json(run_with(
+        Path::new("."),
+        &["new", "demo", "--dir", at],
+        &[("FAKE_BREW_FAULT", "short")],
+    ));
+    assert_eq!(code, 0, "{answer}");
+    let findings = answer["findings"].as_array().unwrap();
+    assert!(
+        findings
+            .iter()
+            .any(|finding| finding["finding"].as_str().unwrap().contains("TAP_REV")),
+        "{answer}"
+    );
+    let workflow = fs::read_to_string(dir.join(".github/workflows/gate.yml")).unwrap();
+    assert!(
+        workflow.contains("TAP_REV: \"<the sunfmin/tap commit>\""),
+        "{workflow}"
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 

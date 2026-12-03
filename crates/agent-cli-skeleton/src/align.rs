@@ -250,8 +250,8 @@ fn touches(path: &str, tool: &Tool, now: &[Capability]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::align;
-    use crate::{File, Pins, Target, Written, generated, plan};
+    use super::{Tool, align, touches};
+    use crate::{File, Pins, Target, Written, generated, plan, record::Record};
 
     /// A tool of this skeleton whose file lost only its header made that
     /// file its own: `upgrade` does not write it back, whatever it holds.
@@ -272,5 +272,22 @@ mod tests {
         let plan = align(&Written(&files), None).unwrap();
         let written: Vec<&str> = plan.files.iter().map(|f| f.path.as_str()).collect();
         assert!(written.is_empty(), "{written:?}");
+    }
+
+    /// A capability added touches only the files whose templates it
+    /// changes: not one the tool's chosen capabilities already shape the
+    /// same way, nor one with no section at all.
+    #[test]
+    fn adding_a_capability_touches_only_the_files_it_changes() {
+        let tool = Tool {
+            name: String::from("demo"),
+            record: Record::default(),
+            chosen: vec![("serve", "serve")],
+        };
+        let now = [("db", "database"), ("serve", "serve")];
+        // gate.sh has a section of serve alone, which serve keeps either way.
+        assert!(!touches("gate.sh", &tool, &now));
+        assert!(!touches("verify.sh", &tool, &now));
+        assert!(touches("crates/demo-core/Cargo.toml", &tool, &now));
     }
 }

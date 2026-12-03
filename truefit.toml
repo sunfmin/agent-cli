@@ -103,7 +103,7 @@ run = ["crates/agent-cli/tests/contract/tap-head", "--standin", "brew"]
 real = ["crates/agent-cli/tests/contract/tap-head", "--real", "brew"]
 version = ["brew", "--version"]
 compare = ["exit", "stdout"]
-faults = ["untapped"]
+faults = ["untapped", "short"]
 fault_env = "FAKE_BREW_FAULT"
 
 [[standin.case]]
@@ -115,6 +115,12 @@ needs = "Homebrew with sunfmin/tap tapped"
 [[standin.case]]
 name = "untapped"
 fault = "untapped"
+args = ["tap-info", "--json", "nobody/none-such"]
+
+# A HEAD that is no full commit reads as none, as an untapped tap's does.
+[[standin.case]]
+name = "short"
+fault = "short"
 args = ["tap-info", "--json", "nobody/none-such"]
 
 [[standin]]
