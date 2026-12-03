@@ -1,0 +1,18 @@
+#!/bin/sh
+# A stand-in of truefit, as agent-cli new runs it: `truefit promise` lists,
+# unmarked, each line of CLAUDE.md that opens with "Never ", and exits 1
+# while one is; without truefit.toml it cannot finish and exits 2.
+# FAKE_TRUEFIT_FAULT=refused: it cannot finish, as without truefit.toml.
+if [ "$*" != promise ]; then
+    echo "truefit stand-in: only promise" >&2
+    exit 64
+fi
+if [ ! -f truefit.toml ] || [ "${FAKE_TRUEFIT_FAULT:-}" = refused ]; then
+    echo '{"error":[{"fault":"cannot read truefit.toml","fix":"write one"}]}'
+    exit 2
+fi
+unmarked=$(grep -n '^Never ' CLAUDE.md 2>/dev/null |
+    sed 's/^\([0-9]*\):\(.*\)$/{"hash":"3333333333\1","sentence":"\2","source":"CLAUDE.md:\1"}/' |
+    paste -sd, -)
+printf '{"candidates":{"unmarked":[%s],"unregistered":[]},"promises":[]}\n' "$unmarked"
+[ -z "$unmarked" ] || exit 1

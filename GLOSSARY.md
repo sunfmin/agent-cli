@@ -120,6 +120,10 @@ _Avoid_: output format, protocol
 The files `agent-cli new` writes for a new tool: its workspace, gate and agent-cli.toml, each from an embedded template, versioned as a whole.
 _Avoid_: scaffold, boilerplate, template (a template is one file of it)
 
+**Seed**:
+A file `agent-cli new` writes once, unheaded, the tool's own from the start, which `upgrade` never writes: `agent-cli.toml`, `.gitignore`, `factorium.toml`, `slimfit.toml`, `truefit.toml`, the CI workflow.
+_Avoid_: default, initial file
+
 **Section**:
 A part of a template kept or dropped whole by the capabilities a tool chose, between a line ending in `{{#db}}` (or `{{^db}}`, kept when it is not chosen) and one ending in `{{/db}}`.
 _Avoid_: block, conditional, if

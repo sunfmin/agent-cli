@@ -1,0 +1,16 @@
+#!/bin/sh
+# A stand-in of docfit, as agent-cli new runs it in a repository:
+# `docfit init` registers each Markdown file and writes the baseline.
+# FAKE_DOCFIT_FAULT=refused: refused, as on a docfit.toml it cannot read.
+if [ "$*" != init ]; then
+    echo "docfit stand-in: only init" >&2
+    exit 64
+fi
+if [ "${FAKE_DOCFIT_FAULT:-}" = refused ]; then
+    echo '{"error":[{"fault":"docfit.toml is not valid","fix":"edit docfit.toml where the fault points"}]}'
+    exit 2
+fi
+[ -f docfit.toml ] || echo '[documents]' >docfit.toml
+mkdir -p .docfit
+echo '{}' >.docfit/baseline.json
+echo '{"changed":true,"faults":[]}'

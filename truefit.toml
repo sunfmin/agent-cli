@@ -70,3 +70,128 @@ name = "the-skeleton-is-formatted-for-any-name"
 says = "The skeleton's Rust is formatted as rustfmt writes it whatever the name's length"
 source = "docs/adr/0010-the-skeleton-is-embedded-templates-and-the-gate-runs-its-gate.md:9"
 check = ["test the_skeleton_is_formatted_for_the_shortest_and_the_longest_name"]
+
+[[promise]]
+name = "a-seed-is-the-tool-s-own"
+says = "A seed is written unheaded, the tool's own from the start, and `upgrade` and `add` never write it"
+source = "docs/adr/0015-new-sets-a-tool-up-whole-and-its-seeds-are-the-tool-s-own.md:5"
+check = ["test an_edit_under_the_header_is_drift_and_next_answers_it_as_a_task"]
+
+[[promise]]
+name = "one-release-script-and-none-unreleased"
+says = "`packaging/release.sh` is this repo's own script, the same for every tool; a tool made with `--no-release` gets neither it nor `[cut]`"
+source = "docs/adr/0015-new-sets-a-tool-up-whole-and-its-seeds-are-the-tool-s-own.md:7"
+check = ["test new_writes_the_skeleton_and_answers_every_file_and_finding, new_records_with_and_no_release_and_names_what_it_does_not_write"]
+
+[[promise]]
+name = "the-role-s-revision-is-rolesmith-s"
+says = "the role's revision is the one this machine's rolesmith source has when `new` runs, never one fixed in a template"
+source = "docs/adr/0015-new-sets-a-tool-up-whole-and-its-seeds-are-the-tool-s-own.md:11"
+check = ["test new_writes_the_skeleton_and_answers_every_file_and_finding"]
+
+# The programs `agent-cli new` runs in the tool it wrote, each by a stand-in
+# in its tests (crates/agent-cli/tests/standins/, first on their PATH): each
+# case is a call new makes, or the failure it turns into a finding, compared
+# by what new reads of it. `truefit contract --real` runs them against the
+# real programs, never in the gate.
+[contract]
+standins = ["crates/agent-cli/tests/standins/*"]
+
+[[standin]]
+name = "brew"
+run = ["crates/agent-cli/tests/contract/tap-head", "--standin", "brew"]
+real = ["crates/agent-cli/tests/contract/tap-head", "--real", "brew"]
+version = ["brew", "--version"]
+compare = ["exit", "stdout"]
+faults = ["untapped"]
+fault_env = "FAKE_BREW_FAULT"
+
+[[standin.case]]
+name = "tapped"
+args = ["tap-info", "--json", "sunfmin/tap"]
+ready = ["sh", "-c", "brew tap | grep -qx sunfmin/tap"]
+needs = "Homebrew with sunfmin/tap tapped"
+
+[[standin.case]]
+name = "untapped"
+fault = "untapped"
+args = ["tap-info", "--json", "nobody/none-such"]
+
+[[standin]]
+name = "rolesmith"
+run = ["crates/agent-cli/tests/contract/in-repo", "--standin", "rolesmith"]
+real = ["crates/agent-cli/tests/contract/in-repo", "--real", "rolesmith"]
+ready = ["rolesmith", "show", "felix/rust-cli-coder"]
+needs = "rolesmith with the source felix (https://github.com/sunfmin/lore)"
+version = ["rolesmith", "--version"]
+faults = ["refused"]
+fault_env = "FAKE_ROLESMITH_FAULT"
+
+[[standin.case]]
+name = "use"
+dir = "crates/agent-cli/tests/contract/tiny"
+args = ["use", "felix/rust-cli-coder", "--into", "claude-code", "--json"]
+
+[[standin.case]]
+name = "refused"
+fault = "refused"
+dir = "crates/agent-cli/tests/contract/tiny"
+args = ["use", "felix/no-such-role", "--into", "claude-code", "--json"]
+
+[[standin]]
+name = "slimfit"
+run = ["crates/agent-cli/tests/contract/in-repo", "--standin", "slimfit"]
+real = ["crates/agent-cli/tests/contract/in-repo", "--real", "slimfit"]
+version = ["slimfit", "--version"]
+faults = ["refused"]
+fault_env = "FAKE_SLIMFIT_FAULT"
+
+[[standin.case]]
+name = "init"
+dir = "crates/agent-cli/tests/contract/tiny"
+args = ["init"]
+
+[[standin.case]]
+name = "refused"
+fault = "refused"
+dir = "crates/agent-cli/tests/contract/promising"
+args = ["init"]
+
+[[standin]]
+name = "docfit"
+run = ["crates/agent-cli/tests/contract/in-repo", "--standin", "docfit"]
+real = ["crates/agent-cli/tests/contract/in-repo", "--real", "docfit"]
+version = ["docfit", "--version"]
+faults = ["refused"]
+fault_env = "FAKE_DOCFIT_FAULT"
+
+[[standin.case]]
+name = "init"
+dir = "crates/agent-cli/tests/contract/promising"
+args = ["init"]
+
+[[standin.case]]
+name = "refused"
+fault = "refused"
+dir = "crates/agent-cli/tests/contract/bad-docfit"
+args = ["init"]
+
+[[standin]]
+name = "truefit"
+run = ["crates/agent-cli/tests/contract/unmarked", "--standin", "truefit"]
+real = ["crates/agent-cli/tests/contract/unmarked", "--real", "truefit"]
+version = ["truefit", "--version"]
+compare = ["exit", "stdout"]
+faults = ["refused"]
+fault_env = "FAKE_TRUEFIT_FAULT"
+
+[[standin.case]]
+name = "unmarked"
+dir = "crates/agent-cli/tests/contract/promising"
+args = ["promise"]
+
+[[standin.case]]
+name = "refused"
+fault = "refused"
+dir = "crates/agent-cli/tests/contract/tiny"
+args = ["promise"]

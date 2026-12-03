@@ -24,7 +24,7 @@ The rules are the help of the binary `agent-cli` (`crates/agent-cli`): `agent-cl
 AGENT_CLI_SKILL=write cargo test -p agent-cli --test binary
 ```
 
-`agent-cli new <name>` writes a new tool's skeleton (`agent-cli new --help`), from the templates in `crates/agent-cli-skeleton/templates/`; `agent-cli upgrade` and `add` bring a tool's skeleton to the current one, and `agent-cli doctor` and `next --all` answer any tool's drift from the rules (`agent-cli help alignment`).
+`agent-cli new <name>` sets a new tool up whole (`agent-cli new --help`): its skeleton, from the templates in `crates/agent-cli-skeleton/templates/`, its gate with the three fits, `factorium.toml`, CI, `packaging/release.sh` and its role, then runs rolesmith and the fits' inits there; `agent-cli upgrade` and `add` bring a tool's skeleton to the current one, and `agent-cli doctor` and `next --all` answer any tool's drift from the rules (`agent-cli help alignment`).
 
 ## agent-help
 

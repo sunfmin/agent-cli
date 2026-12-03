@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "What a program records, it writes in its own format: the role's revision is the one this machine's rolesmith source has when `new` runs, never one fixed in a template.",
+  "source": "docs/adr/0015-new-sets-a-tool-up-whole-and-its-seeds-are-the-tool-s-own.md:11"
+}

@@ -424,6 +424,7 @@ mod tests {
                 path: String::from(*path),
                 contents: String::from(*contents),
                 executable: false,
+                seed: false,
             })
             .collect()
     }

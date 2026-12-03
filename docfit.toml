@@ -1,10 +1,12 @@
-# ignore: test fixtures; the rules, agent-cli's help, which are code (its
-# topics' Markdown); and skills/agent-cli/SKILL.md, generated from that help
-# and held to the binary by crates/agent-cli/tests/binary.rs.
+# ignore: test fixtures, and the data of the contract's cases (truefit.toml);
+# the rules, agent-cli's help, which are code (its topics' Markdown); and
+# skills/agent-cli/SKILL.md, generated from that help and held to the binary
+# by crates/agent-cli/tests/binary.rs.
 ignore = [
     "crates/agent-help/tests/**",
     "crates/agent-cli-rules/src/help/**",
     "skills/agent-cli/SKILL.md",
+    "crates/agent-cli/tests/**",
 ]
 
 # This repo's documents, each under its kind (`docfit check --help`).
@@ -25,4 +27,5 @@ ignore = [
 "docs/adr/0012-a-stream-s-bodies-flow-at-once-over-the-runtime-s-own-socket.md" = "adr"
 "docs/adr/0013-a-capability-is-sections-of-the-skeleton-on-the-runtime-and-the-gate-runs-the-full-sample.md" = "adr"
 "docs/adr/0014-a-file-of-the-skeleton-is-the-skeleton-s-while-its-header-s-hash-holds.md" = "adr"
+"docs/adr/0015-new-sets-a-tool-up-whole-and-its-seeds-are-the-tool-s-own.md" = "adr"
 "skills/agent-cli/.skill-spec.md" = "skill"
