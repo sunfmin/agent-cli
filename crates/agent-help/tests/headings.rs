@@ -238,6 +238,18 @@ fn a_heading_nested_past_six_levels_is_an_error_naming_where_it_is() {
 }
 
 #[test]
+fn a_heading_indented_three_spaces_is_nested_too() {
+    let help = Help::new(tool("Creates a plan.\n\n   ### Steps\n\n   #### Step one"));
+    assert_eq!(
+        faults(help.manual().unwrap_err()),
+        [
+            "`#### Step one` in `plans plan create` is nested past `######` in the manual: \
+             write it `###` at most"
+        ]
+    );
+}
+
+#[test]
 fn a_title_heading_in_a_text_is_an_error_naming_where_it_is() {
     let help = Help::new(tool("# Create\n\nCreates a plan.")).topic::<Titled>();
     let titled = [

@@ -1,0 +1,29 @@
+{
+  "tip": "6381be0976273938a9be2612cd36f86b9f0729ca",
+  "from": "89875f06e5091e7d343efadc83a8cddceb1da32e",
+  "pool": 208,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:399:14: replace > with == in beat_ms",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli/src/lib.rs:144:44: delete ! in answer",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-help/src/markdown.rs:168:59: replace == with != in links",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:148:50: replace && with || in Name<'a>::parse",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:75:9: replace Refusal::code -> &'static str with \"\"",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
