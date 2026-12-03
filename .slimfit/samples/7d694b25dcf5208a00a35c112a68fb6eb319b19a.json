@@ -1,0 +1,29 @@
+{
+  "tip": "7d694b25dcf5208a00a35c112a68fb6eb319b19a",
+  "from": "f63040c7ff3e2397efea731c5041d81195e1441f",
+  "pool": 9,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:313:5: replace api_item -> String with String::new()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:94:9: replace Refusal::said -> (String, String) with (\"xyzzy\".into(), String::new())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:94:9: replace Refusal::said -> (String, String) with (\"xyzzy\".into(), \"xyzzy\".into())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:193:9: delete match arm \"closed\" in status_of",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:94:9: replace Refusal::said -> (String, String) with (String::new(), String::new())",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
