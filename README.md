@@ -44,5 +44,7 @@ the newest the tap has: `brew install sunfmin/tap/flux-toolchain`. It brings
 the `cargo-flux`, `fixpoint` and `z3` it was built with, and nothing here pins
 or builds any of them; the Flux crates in `Cargo.toml` are at the revision
 `brew info sunfmin/tap/flux-toolchain` names),
-clippy, slimfit, truefit and docfit, then the bare sample `agent-cli new demo` writes, through its own `./gate.sh`, on the nightly `gate.sh` names. factorium
+clippy, slimfit, truefit and docfit, on the nightly `gate.sh` names. factorium
 works the backlog and runs `./gate.sh` as its fast gate (`factorium.toml`).
+
+Last, `./gate.sh` writes the bare sample, `agent-cli new demo`, into a temp dir and runs its own `./gate.sh`: a broken template cannot land.
