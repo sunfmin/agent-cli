@@ -33,7 +33,8 @@ sh tests/verify.sh
 # The gate holds back each crate's report of its slowest functions and says it
 # once Flux has ended, green or red.
 flux_log=$(mktemp)
-trap 'rm -f "$flux_log" "$flux_log".*' EXIT
+sample=$(mktemp -d)
+trap 'rm -rf "$flux_log" "$flux_log".* "$sample"' EXIT
 ./verify.sh --message-format=json-render-diagnostics >"$flux_log" 2>&1 && flux_status=0 || flux_status=$?
 awk -v summaries="$flux_log.summaries" -v timings="$flux_log.timings" '
     /^verify: checking / { crate = substr($0, 18); summary = ""; report = ""; next }
@@ -81,3 +82,17 @@ truefit contract
 # them with nextest and holds the change to its baseline (`slimfit help
 # factorium`).
 slimfit check
+
+# The skeleton `agent-cli new` writes, with no capability, passes its own
+# gate as written, so a broken template cannot land. Its agent-help is this
+# tree's: the commit the skeleton pins it to is not on GitHub until it lands,
+# and cargo fetches a pinned commit even when it is patched.
+cargo build --quiet -p agent-cli
+target/debug/agent-cli new demo --dir "$sample/demo" >/dev/null
+pinned='^agent-help = { git = "https://github.com/sunfmin/agent-cli", rev = "[0-9a-f]*" }$'
+grep -q "$pinned" "$sample/demo/Cargo.toml" || {
+    echo "gate: the skeleton's Cargo.toml no longer pins agent-help as $pinned: say here how the sample takes this tree's agent-help" >&2
+    exit 1
+}
+sed -i.pinned "s|$pinned|agent-help = { path = \"$PWD/crates/agent-help\" }|" "$sample/demo/Cargo.toml"
+CARGO_TARGET_DIR="$PWD/target/sample" "$sample/demo/gate.sh"

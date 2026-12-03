@@ -87,3 +87,11 @@ _Avoid_: lint, violation
 **Output contract**:
 Every command prints exactly one JSON object on stdout; a failure is `{"error": "…"}` and a non-zero exit.
 _Avoid_: output format, protocol
+
+**Skeleton**:
+The files `agent-cli new` writes for a new tool: its workspace, gate and agent-cli.toml, each from an embedded template, versioned as a whole.
+_Avoid_: scaffold, boilerplate, template (a template is one file of it)
+
+**Sample**:
+The skeleton written with no capability as `agent-cli new demo`, whose own gate this repo's gate runs.
+_Avoid_: example, fixture

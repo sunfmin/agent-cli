@@ -4,15 +4,13 @@
 # summary Flux prints in each run is that crate's. Needs Homebrew's
 # `sunfmin/tap/flux-toolchain`, the newest the tap has: its `cargo-flux`
 # brings the `fixpoint`, `z3` and Flux sysroot it was built with, and nothing
-# here pins or builds any of them (sunfmin/control#735, sunfmin/control#737,
-# the control repo's ADR 0011).
+# here pins or builds any of them.
 #
 #   ./verify.sh                 check every Flux crate whole
 #   ./verify.sh first           check the functions whose path contains a name
 #   ./verify.sh <cargo flux arguments>
 #
 # Before each crate it prints `verify: checking <its directory>` on stdout.
-# tests/verify.sh exercises it.
 set -e
 cd "$(dirname "$0")"
 formula=sunfmin/tap/flux-toolchain
