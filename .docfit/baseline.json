@@ -1,0 +1,33 @@
+{
+  "README.md": {
+    "paragraph": 830
+  },
+  "docs/adr/0004-check-is-stricter-than-an-answer.md": {
+    "pointers": [
+      "examples/plans.rs"
+    ]
+  },
+  "docs/adr/0006-a-text-is-written-as-a-page-and-its-headings-nest-where-it-is-placed.md": {
+    "paragraph": 804
+  },
+  "docs/adr/0007-help-answers-the-index-and-help-all-the-whole-manual.md": {
+    "local_refs": 1,
+    "paragraph": 852
+  },
+  "skills/agent-cli/.skill-spec.md": {
+    "pointers": [
+      "packaging/release.sh",
+      "tests/help.rs"
+    ]
+  },
+  "skills/agent-cli/SKILL.md": {
+    "bytes": 9652,
+    "paragraph": 652,
+    "pointers": [
+      "build.rs",
+      "main.rs",
+      "packaging/release.sh",
+      "release.sh"
+    ]
+  }
+}

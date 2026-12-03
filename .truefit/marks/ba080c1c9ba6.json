@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A topic's reference renders `<binary> help <name>`, so every topic needs the binary's name.",
+  "source": "docs/adr/0002-a-tool-names-its-binary-once.md:3",
+  "why": "the ADR's context and its rejected options: what the decision answers, not what the code promises"
+}

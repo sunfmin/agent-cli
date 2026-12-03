@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The definition of "may land": the same for a person and for afkconvoy.
+# The definition of "may land": the same for a person and for factorium, whose
+# fast gate it is (factorium.toml).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -68,10 +69,15 @@ slowest
 
 cargo clippy --workspace --all-targets --quiet -- -D warnings
 
-# nextest runs the test programs side by side, where `cargo test` runs one at a
-# time. A workspace with no test yet passes, with nextest's warning.
-cargo nextest --version >/dev/null 2>&1 || {
-    echo "gate: cargo-nextest is not installed: brew install cargo-nextest (or cargo install --locked cargo-nextest)" >&2
-    exit 1
-}
-cargo nextest run --workspace --cargo-quiet --no-tests=warn --status-level fail --final-status-level fail --show-progress none
+# The documents: each registered under its kind, within its budget, and what
+# it points at there (`docfit check --help`).
+docfit check
+
+# Each declared stand-in answers its cases (`truefit --help`, "truefit
+# contract"); none is declared yet, so the first one declared is held here.
+truefit contract
+
+# The tests, run by slimfit in place of the repo's own test command: it runs
+# them with nextest and holds the change to its baseline (`slimfit help
+# factorium`).
+slimfit check

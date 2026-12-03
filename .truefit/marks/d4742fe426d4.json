@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**Every answer refuses a command without text**: a tool that ships a stub subcommand stops starting at all, for a gap that misleads nobody.",
+  "source": "docs/adr/0004-check-is-stricter-than-an-answer.md:9",
+  "why": "a rejected option of its ADR: the code promises the opposite, registered from the decision's own sentence"
+}

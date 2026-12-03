@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A global argument is listed under every command it reaches, in the manual too.",
+  "source": "docs/adr/0005-the-manual-repeats-each-command-s-usage-and-arguments.md:3"
+}

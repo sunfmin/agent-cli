@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**The binary in each `#[topic(...)]`**: one name copied onto every topic, free to drift.",
+  "source": "docs/adr/0002-a-tool-names-its-binary-once.md:7",
+  "why": "the ADR's context and its rejected options: what the decision answers, not what the code promises"
+}
