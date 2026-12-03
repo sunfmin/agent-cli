@@ -7,6 +7,14 @@
       "test": "agent-cli::binary::version_answers_the_stamped_version"
     }
   ],
+  "kept_levels": [
+    {
+      "level": 29.62,
+      "metric": "test_seconds",
+      "reason": "No landing made a test slower: 29.6 of the 30.4s CPU is two tests that run a real cargo build, agent-help::example (builds examples/plans into target/debug as an agent runs it, 16.4s cold) and derive_help::compile_errors (trybuild's compile-fail cases, 13.2s cold). Their cost is whether target/debug and target/tests/trybuild are warm: the same tree measured 30.409s cold and 1.675s warm (2026-12-04), so 12.6 / 1.3 / 29.1 / 29.6 across the landings is cache state, not code. Cheaper would mean not compiling, i.e. testing less.",
+      "suite": "rust"
+    }
+  ],
   "kept_spans": [
     {
       "end": 26,
