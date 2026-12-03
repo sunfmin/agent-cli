@@ -145,31 +145,44 @@ impl Kept {
                          (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
                     )
                     .map_err(failed)?;
-                let value: Option<String> = connection
-                    .query_row(
-                        "SELECT value FROM runtime_config WHERE key = ?1",
-                        [key],
-                        |row| row.get(0),
-                    )
-                    .optional()
-                    .map_err(failed)?;
-                Ok(value.and_then(|value| value.parse().ok()).unwrap_or(0))
+                Ok(config(connection, key)?
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(0))
             }
         }
     }
 
     fn write(self, connection: &Connection, version: i64) -> Result<(), Refusal> {
         match self {
-            Kept::UserVersion => connection.pragma_update(None, "user_version", version),
-            Kept::Config(key) => connection
-                .execute(
-                    "INSERT OR REPLACE INTO runtime_config (key, value) VALUES (?1, ?2)",
-                    (key, version.to_string()),
-                )
-                .map(|_| ()),
+            Kept::UserVersion => connection
+                .pragma_update(None, "user_version", version)
+                .map_err(failed),
+            Kept::Config(key) => set_config(connection, key, &version.to_string()),
         }
-        .map_err(failed)
     }
+}
+
+/// The value of `key` in the runtime's table `runtime_config`.
+pub(crate) fn config(connection: &Connection, key: &str) -> Result<Option<String>, Refusal> {
+    connection
+        .query_row(
+            "SELECT value FROM runtime_config WHERE key = ?1",
+            [key],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(failed)
+}
+
+/// Sets `key` to `value` in the runtime's table `runtime_config`.
+pub(crate) fn set_config(connection: &Connection, key: &str, value: &str) -> Result<(), Refusal> {
+    connection
+        .execute(
+            "INSERT OR REPLACE INTO runtime_config (key, value) VALUES (?1, ?2)",
+            (key, value),
+        )
+        .map(|_| ())
+        .map_err(failed)
 }
 
 /// Runs the steps the store has not, one transaction each, reading its

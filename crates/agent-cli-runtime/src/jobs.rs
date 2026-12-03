@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 
 use crate::{
     Cancel, Outcome, Refusal, Refused, Replay, Status, TIMED_OUT, beat_ms, cancel,
-    db::{Store, failed},
+    db::{Store, config, failed, set_config},
     default_cap, env_name, lease_ms, may_start, replay, resume, waited,
 };
 
@@ -285,12 +285,10 @@ impl Jobs {
     {
         answered(|| match command {
             JobCommand::List => {
-                let jobs = self
-                    .ids()?
-                    .iter()
-                    .map(|job| self.state(job).map(|(state, _)| state))
-                    .collect::<Result<_, _>>()?;
-                Ok(A::from(Reply::Jobs(JobList { jobs })))
+                let jobs = self.states(None)?.into_iter().map(|(state, _)| state);
+                Ok(A::from(Reply::Jobs(JobList {
+                    jobs: jobs.collect(),
+                })))
             }
             JobCommand::Show { job } => Ok(A::from(Reply::Job(self.state(&job)?.0))),
             JobCommand::Wait { job, timeout } => self.wait(&job, timeout),
@@ -310,10 +308,10 @@ impl Jobs {
     /// resumed.
     pub fn resume_lost(&self) -> Result<Vec<String>, Refusal> {
         let mut resumed = Vec::new();
-        for job in self.ids()? {
-            if self.state(&job)?.0.status == Status::Lost.name() && self.resume(&job).is_ok() {
-                self.spawn(&job)?;
-                resumed.push(job);
+        for (state, _) in self.states(None)? {
+            if state.status == Status::Lost.name() && self.resume(&state.job).is_ok() {
+                self.spawn(&state.job)?;
+                resumed.push(state.job);
             }
         }
         Ok(resumed)
@@ -463,48 +461,38 @@ impl Jobs {
             )
             .map_err(failed)?;
         let running = usize::try_from(running).unwrap_or(usize::MAX);
-        let cap: Option<String> = transaction
-            .query_row(
-                "SELECT value FROM runtime_config WHERE key = ?1",
-                [CAP],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(failed)?;
-        let cap = match cap {
+        let cap = match config(&transaction, CAP)? {
             Some(cap) => crate::cap(&cap)?,
             None => default_cap(thread::available_parallelism().map_or(1, usize::from)),
         };
         if !may_start(running, cap) {
             return Ok(None);
         }
-        let id: Option<i64> = transaction
+        let claim = transaction
             .query_row(
-                "SELECT id FROM job WHERE status = 'queued' \
-                 ORDER BY id = ?1 DESC, id LIMIT 1",
-                [wanted.unwrap_or(0)],
-                |row| row.get(0),
+                "UPDATE job SET status = 'running', attempt = attempt + 1, runner = ?2, \
+                 lease_until = ?3, started = coalesce(started, ?4) \
+                 WHERE id = (SELECT id FROM job WHERE status = 'queued' \
+                             ORDER BY id = ?1 DESC, id LIMIT 1) \
+                 RETURNING id, attempt, request",
+                (
+                    wanted.unwrap_or(0),
+                    std::process::id(),
+                    now.saturating_add(lease),
+                    now,
+                ),
+                |row| {
+                    Ok(Claim {
+                        id: row.get(0)?,
+                        attempt: row.get(1)?,
+                        request: row.get(2)?,
+                    })
+                },
             )
             .optional()
             .map_err(failed)?;
-        let Some(id) = id else {
-            return Ok(None);
-        };
-        let (request, attempt) = transaction
-            .query_row(
-                "UPDATE job SET status = 'running', attempt = attempt + 1, runner = ?2, \
-                 lease_until = ?3, started = coalesce(started, ?4) WHERE id = ?1 \
-                 RETURNING request, attempt",
-                (id, std::process::id(), now.saturating_add(lease), now),
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .map_err(failed)?;
         transaction.commit().map_err(failed)?;
-        Ok(Some(Claim {
-            id,
-            attempt,
-            request,
-        }))
+        Ok(claim)
     }
 
     /// Ends the job `claim` took with `answer`, unless another runner has
@@ -589,73 +577,59 @@ impl Jobs {
 
     /// Job `job` as it is now, and its answer once it has one.
     fn state(&self, job: &str) -> Result<(JobState, Option<String>), Refusal> {
-        let id = id(job)?;
-        let mut store = self.store()?;
-        let row = store
-            .connection()
-            .query_row(
-                "SELECT command, status, runner, lease_until, created, started, ended, answer, \
-                 (SELECT count(*) FROM job_step WHERE job = job.id AND output IS NOT NULL) \
-                 FROM job WHERE id = ?1",
-                [id],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, Option<u32>>(2)?,
-                        row.get::<_, Option<i64>>(3)?,
-                        (row.get(4)?, row.get(5)?, row.get(6)?),
-                        row.get::<_, Option<String>>(7)?,
-                        row.get::<_, u32>(8)?,
-                    ))
-                },
-            )
-            .optional()
-            .map_err(failed)?;
-        let (command, status, runner, lease_until, (created, started, ended), answer, steps) =
-            row.ok_or_else(|| no_such_job(job))?;
-        let status = stored(&status)?.at(lease_until.unwrap_or(0), now());
-        let state = JobState {
-            job: job.to_owned(),
-            command,
-            status: status.name().to_owned(),
-            steps,
-            runner,
-            created,
-            started,
-            ended,
-            changed: None,
-            timed_out: false,
-        };
-        Ok((state, answer))
+        let mut states = self.states(Some(id(job)?))?;
+        states.pop().ok_or_else(|| no_such_job(job))
     }
 
-    /// Every job's id, oldest first.
-    fn ids(&self) -> Result<Vec<String>, Refusal> {
+    /// Job `id`, or with none every job, oldest first: each as it is now,
+    /// and its answer once it has one.
+    fn states(&self, id: Option<i64>) -> Result<Vec<(JobState, Option<String>)>, Refusal> {
         let mut store = self.store()?;
         let mut statement = store
             .connection()
-            .prepare("SELECT id FROM job ORDER BY id")
+            .prepare(
+                "SELECT id, command, status, runner, lease_until, created, started, ended, \
+                 answer, (SELECT count(*) FROM job_step WHERE job = job.id AND output IS NOT NULL) \
+                 FROM job WHERE ?1 IS NULL OR id = ?1 ORDER BY id",
+            )
             .map_err(failed)?;
-        let ids = statement
-            .query_map([], |row| row.get::<_, i64>(0).map(|id| id.to_string()))
+        let now = now();
+        let rows = statement
+            .query_map([id], |row| {
+                let status: String = row.get(2)?;
+                let lease_until: Option<i64> = row.get(4)?;
+                let state = JobState {
+                    job: row.get::<_, i64>(0)?.to_string(),
+                    command: row.get(1)?,
+                    status,
+                    steps: row.get(9)?,
+                    runner: row.get(3)?,
+                    created: row.get(5)?,
+                    started: row.get(6)?,
+                    ended: row.get(7)?,
+                    changed: None,
+                    timed_out: false,
+                };
+                Ok((state, lease_until, row.get(8)?))
+            })
             .map_err(failed)?
-            .collect::<Result<_, _>>()
+            .collect::<Result<Vec<_>, _>>()
             .map_err(failed)?;
-        Ok(ids)
+        rows.into_iter()
+            .map(|(mut state, lease_until, answer)| {
+                let status = stored(&state.status)?.at(lease_until.unwrap_or(0), now);
+                state.status = status.name().to_owned();
+                Ok((state, answer))
+            })
+            .collect()
     }
 
     /// Keeps the cap this process was given in the store.
     fn configure(&self, connection: &Connection) -> Result<(), Refusal> {
-        if let Some(cap) = self.cap {
-            connection
-                .execute(
-                    "INSERT OR REPLACE INTO runtime_config (key, value) VALUES (?1, ?2)",
-                    (CAP, cap.to_string()),
-                )
-                .map_err(failed)?;
+        match self.cap {
+            Some(cap) => set_config(connection, CAP, &cap.to_string()),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     /// Spawns `<name> job run <job>`, this binary, detached, on this store
