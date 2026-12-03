@@ -107,43 +107,40 @@ pub fn rewrite(text: &str, name: &str, skeleton: u32, with: &[&str]) -> String {
         ("skeleton", skeleton.to_string()),
         ("with", written(with)),
     ];
-    let key = |line: &str| {
-        line.split_once('=')
-            .map(|(key, _)| String::from(key.trim()))
-    };
-    let top: Vec<&str> = text
-        .lines()
-        .take_while(|line| !line.trim().starts_with('['))
-        .collect();
-    let mut lines: Vec<String> = Vec::new();
-    let mut added = false;
-    for (index, line) in text.lines().enumerate() {
-        let in_top = index < top.len();
-        let starts = (in_top && key(line).is_some()) || (!in_top && index == top.len());
-        if starts && !added {
-            added = true;
-            for (name, value) in &keys {
-                if !top.iter().any(|line| key(line).as_deref() == Some(*name)) {
-                    lines.push(format!("{name} = {value}"));
-                }
-            }
-        }
-        match keys
-            .iter()
-            .find(|(name, _)| in_top && key(line).as_deref() == Some(*name))
-        {
-            Some((name, value)) => lines.push(format!("{name} = {value}")),
-            None => lines.push(String::from(line)),
+    let table = |line: &&str| line.trim().starts_with('[');
+    let head: Vec<&str> = text.lines().take_while(|line| !table(line)).collect();
+    let at = head
+        .iter()
+        .position(|line| key(line).is_some())
+        .unwrap_or(head.len());
+    let mut rewritten: Vec<String> = Vec::new();
+    for line in head.iter().take(at) {
+        rewritten.push(String::from(*line));
+    }
+    for (name, value) in &keys {
+        if !head.iter().any(|line| key(line) == Some(*name)) {
+            rewritten.push(format!("{name} = {value}"));
         }
     }
-    if !added {
-        for (name, value) in &keys {
-            lines.push(format!("{name} = {value}"));
-        }
+    for line in head.iter().skip(at) {
+        rewritten.push(
+            match keys.iter().find(|(name, _)| key(line) == Some(*name)) {
+                Some((name, value)) => format!("{name} = {value}"),
+                None => String::from(*line),
+            },
+        );
     }
-    let mut text = lines.join("\n");
+    for line in text.lines().skip_while(|line| !table(line)) {
+        rewritten.push(String::from(line));
+    }
+    let mut text = rewritten.join("\n");
     text.push('\n');
     text
+}
+
+/// The key `line` sets, if it sets one.
+fn key(line: &str) -> Option<&str> {
+    line.split_once('=').map(|(key, _)| key.trim())
 }
 
 #[cfg(test)]

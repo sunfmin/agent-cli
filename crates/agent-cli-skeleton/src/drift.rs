@@ -289,15 +289,12 @@ fn skeleton(
         }
         match surveyed.kind {
             Kind::Current | Kind::Own => {}
-            Kind::Missing => drifts.push(Drift::new(
+            Kind::Missing | Kind::Stale => drifts.push(Drift::new(
                 Rule::Skeleton,
-                format!("{path} of the skeleton is missing"),
-                String::from("run `agent-cli upgrade`"),
-                &[path],
-            )),
-            Kind::Stale => drifts.push(Drift::new(
-                Rule::Skeleton,
-                format!("{path} is as an older skeleton wrote it"),
+                match surveyed.kind {
+                    Kind::Missing => format!("{path} of the skeleton is missing"),
+                    _ => format!("{path} is as an older skeleton wrote it"),
+                },
                 String::from("run `agent-cli upgrade`"),
                 &[path],
             )),

@@ -79,12 +79,8 @@ enum Command {
         /// The capability: `db`, `serve`, `jobs` or `stream`.
         #[arg(verbatim_doc_comment)]
         capability: String,
-        /// The tool's repository; `.` when not given.
-        #[arg(long, value_name = "PATH", verbatim_doc_comment)]
-        dir: Option<PathBuf>,
-        /// Writes nothing: answers what it would write.
-        #[arg(long, verbatim_doc_comment)]
-        dry_run: bool,
+        #[command(flatten)]
+        at: Rewrite,
     },
     /// Brings a tool `agent-cli new` made to this agent-cli's skeleton, {const:SKELETON}, and its pins.
     ///
@@ -95,12 +91,8 @@ enum Command {
     /// {table:refusal}
     #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
     Upgrade {
-        /// The tool's repository; `.` when not given.
-        #[arg(long, value_name = "PATH", verbatim_doc_comment)]
-        dir: Option<PathBuf>,
-        /// Writes nothing: answers what it would write.
-        #[arg(long, verbatim_doc_comment)]
-        dry_run: bool,
+        #[command(flatten)]
+        at: Rewrite,
     },
     /// Answers how a tool's repository has drifted from the current rules, each finding with its fix.
     ///
@@ -136,6 +128,17 @@ enum Command {
         #[arg(verbatim_doc_comment)]
         topic: Option<String>,
     },
+}
+
+/// Where `add` and `upgrade` rewrite a tool, and whether they only say what.
+#[derive(clap::Args)]
+struct Rewrite {
+    /// The tool's repository; `.` when not given.
+    #[arg(long, value_name = "PATH", verbatim_doc_comment)]
+    dir: Option<PathBuf>,
+    /// Writes nothing: answers what it would write.
+    #[arg(long, verbatim_doc_comment)]
+    dry_run: bool,
 }
 
 /// The manual: this tool's commands and every rule.
@@ -200,14 +203,10 @@ fn answer(help: &Help, args: impl IntoIterator<Item = OsString>) -> Result<Answe
             let dir = dir.unwrap_or_else(|| PathBuf::from(&name));
             return new(&name, &dir, &with, !no_release, dry_run).map(Answer::Json);
         }
-        Some(Command::Add {
-            capability,
-            dir,
-            dry_run,
-        }) => return align(&here(dir), Some(&capability), dry_run).map(Answer::Json),
-        Some(Command::Upgrade { dir, dry_run }) => {
-            return align(&here(dir), None, dry_run).map(Answer::Json);
+        Some(Command::Add { capability, at }) => {
+            return align(at, Some(&capability)).map(Answer::Json);
         }
+        Some(Command::Upgrade { at }) => return align(at, None).map(Answer::Json),
         Some(Command::Doctor { dir }) => return doctor(&here(dir)).map(Answer::Json),
         Some(Command::Next { all, dir }) => return next(&here(dir), all).map(Answer::Json),
     };
@@ -272,7 +271,8 @@ fn repository(dir: &Path) -> Result<Disk<'_>, Value> {
 
 /// `agent-cli add` and `upgrade`: plans the tool at `dir` at this skeleton,
 /// with `add` too, then writes it unless `dry_run`.
-fn align(dir: &Path, add: Option<&str>, dry_run: bool) -> Result<Value, Value> {
+fn align(Rewrite { dir, dry_run }: Rewrite, add: Option<&str>) -> Result<Value, Value> {
+    let dir = &here(dir);
     let tree = repository(dir)?;
     let plan = agent_cli_skeleton::align::align(&tree, add).map_err(refused)?;
     if !dry_run {
@@ -315,19 +315,26 @@ fn doctor(dir: &Path) -> Result<Value, Value> {
             })
         })
         .collect();
-    let mut counts = serde_json::Map::new();
-    for drift in &drifts {
-        let count = counts.entry(drift.rule.code()).or_insert(json!(0));
-        *count = json!(count.as_u64().unwrap_or_default() + 1);
-    }
+    let counts = counts(drifts.iter().map(|drift| drift.rule.code()));
     Ok(json!({ "findings": findings, "counts": counts }))
+}
+
+/// How many of each of `keys` there are.
+fn counts<'a>(keys: impl Iterator<Item = &'a str>) -> Value {
+    let mut counts = std::collections::BTreeMap::<&str, u64>::new();
+    for key in keys {
+        *counts.entry(key).or_default() += 1;
+    }
+    json!(counts)
 }
 
 /// `agent-cli next`: the drift of the repository at `dir` as tasks, every
 /// one with `all`.
 fn next(dir: &Path, all: bool) -> Result<Value, Value> {
     let drifts = agent_cli_skeleton::drift::doctor(&repository(dir)?);
-    let tasks: Vec<Value> = agent_cli_skeleton::drift::tasks(&drifts)
+    let tasks = agent_cli_skeleton::drift::tasks(&drifts);
+    let counts = counts(tasks.iter().map(|task| task.kind.as_str()));
+    let tasks: Vec<Value> = tasks
         .into_iter()
         .map(|task| {
             json!({
@@ -340,12 +347,6 @@ fn next(dir: &Path, all: bool) -> Result<Value, Value> {
             })
         })
         .collect();
-    let mut counts = serde_json::Map::new();
-    for task in &tasks {
-        let kind = task["kind"].as_str().unwrap_or_default().to_owned();
-        let count = counts.entry(kind).or_insert(json!(0));
-        *count = json!(count.as_u64().unwrap_or_default() + 1);
-    }
     let next = match tasks.first() {
         Some(_) => "do each task by its steps, then check its accept and commit",
         None => "nothing: the repository keeps every rule, or declares where it departs",
