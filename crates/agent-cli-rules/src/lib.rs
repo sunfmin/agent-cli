@@ -14,82 +14,38 @@ use agent_help::{Help, Topic};
 
 agent_help::binary!("agent-cli");
 
-#[derive(Topic)]
-#[topic(name = "beliefs")]
-#[doc = include_str!("help/beliefs.md")]
-pub struct Beliefs;
+/// Each topic, in the order the manual lists them: its type, then its name,
+/// which is also its Markdown's file in `src/help/`.
+macro_rules! topics {
+    ($($topic:ident $name:literal),* $(,)?) => {
+        $(
+            #[derive(Topic)]
+            #[topic(name = $name)]
+            #[doc = include_str!(concat!("help/", $name, ".md"))]
+            pub struct $topic;
+        )*
 
-#[derive(Topic)]
-#[topic(name = "crates")]
-#[doc = include_str!("help/crates.md")]
-pub struct Crates;
+        /// The manual of `command`, the tool's clap command: every rule, as a
+        /// topic, in the order to read them.
+        pub fn manual(command: clap::Command) -> Help {
+            Help::new(command)$(.topic::<$topic>())*
+        }
+    };
+}
 
-#[derive(Topic)]
-#[topic(name = "flux")]
-#[doc = include_str!("help/flux.md")]
-pub struct Flux;
-
-#[derive(Topic)]
-#[topic(name = "output")]
-#[doc = include_str!("help/output.md")]
-pub struct Output;
-
-#[derive(Topic)]
-#[topic(name = "manual")]
-#[doc = include_str!("help/manual.md")]
-pub struct Manual;
-
-#[derive(Topic)]
-#[topic(name = "state")]
-#[doc = include_str!("help/state.md")]
-pub struct State;
-
-#[derive(Topic)]
-#[topic(name = "every-tool")]
-#[doc = include_str!("help/every-tool.md")]
-pub struct EveryTool;
-
-#[derive(Topic)]
-#[topic(name = "tests")]
-#[doc = include_str!("help/tests.md")]
-pub struct Tests;
-
-#[derive(Topic)]
-#[topic(name = "gate")]
-#[doc = include_str!("help/gate.md")]
-pub struct Gate;
-
-#[derive(Topic)]
-#[topic(name = "release")]
-#[doc = include_str!("help/release.md")]
-pub struct Release;
-
-#[derive(Topic)]
-#[topic(name = "words")]
-#[doc = include_str!("help/words.md")]
-pub struct Words;
-
-#[derive(Topic)]
-#[topic(name = "checklist")]
-#[doc = include_str!("help/checklist.md")]
-pub struct Checklist;
-
-/// The manual of `command`, the tool's clap command: every rule, as a topic,
-/// in the order to read them.
-pub fn manual(command: clap::Command) -> Help {
-    Help::new(command)
-        .topic::<Beliefs>()
-        .topic::<Crates>()
-        .topic::<Flux>()
-        .topic::<Output>()
-        .topic::<Manual>()
-        .topic::<State>()
-        .topic::<EveryTool>()
-        .topic::<Tests>()
-        .topic::<Gate>()
-        .topic::<Release>()
-        .topic::<Words>()
-        .topic::<Checklist>()
+topics! {
+    Beliefs "beliefs",
+    Crates "crates",
+    Flux "flux",
+    Output "output",
+    Manual "manual",
+    State "state",
+    EveryTool "every-tool",
+    Tests "tests",
+    Gate "gate",
+    Release "release",
+    Words "words",
+    Checklist "checklist",
 }
 
 /// The command that rewrites `skills/agent-cli/SKILL.md` from the binary;
