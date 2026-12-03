@@ -11,7 +11,10 @@ repository.workspace = true
 db = ["dep:rusqlite", "dep:serde_json"]
 serve = ["dep:chunked_transfer", "dep:clap", "dep:serde_json", "dep:tiny_http", "dep:ureq"]
 # `job follow` is a stream command of every tool with jobs.
-jobs = ["db", "stream", "clap/derive"]
+jobs = ["db", "job-command", "stream"]
+# The `job` command and its answers alone, without a store: what a client
+# (a build without `db`) sends a server whose tool has `jobs`.
+job-command = ["dep:clap", "clap/derive"]
 stream = ["dep:serde_json"]
 
 [dependencies]

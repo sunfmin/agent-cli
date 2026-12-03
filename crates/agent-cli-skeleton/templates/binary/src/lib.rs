@@ -1,6 +1,14 @@
 //! The `{{name}}` binary: it parses a command into a `Request`, carries it
 //! to `handle` (in-process, the feature `local`), and prints its `Answer`
 //! with the exit code the answer derives.
+// {{#serve}}
+//!
+//! Its features choose the build: `local`, the default, calls `handle` in
+//! this process; `serve` adds `{{name}} serve`, which serves that `handle`
+//! over HTTP; `remote` carries each command to the server `--server` names.
+//! The client build, `--no-default-features --features remote`, has no
+//! `handle` and no store.
+// {{/serve}}
 
 use std::{
     ffi::OsString,
@@ -8,40 +16,149 @@ use std::{
     process::ExitCode,
 };
 
+// {{#jobs}}
+use agent_cli_runtime::jobs::{JobCommand, Wait};
+// {{/jobs}}
+// {{#stream|jobs}}
+use agent_cli_runtime::stream;
+// {{/stream|jobs}}
 use agent_help::Help;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, error::ErrorKind};
 
 // Apart from the imports above, so its place does not hang on the name.
+// {{#serve}}
+#[cfg(feature = "remote")]
+use {{crate}}_core::SERVER;
+// {{/serve}}
 use {{crate}}_core::{Answer, Refusal, Request};
+#[cfg(feature = "local")]
+use {{crate}}_service as service;
 
+// {{^serve}}
 #[cfg(not(feature = "local"))]
 compile_error!("no transport: build with the feature `local`");
+// {{/serve}}
+// {{#serve}}
+#[cfg(not(any(feature = "local", feature = "remote")))]
+compile_error!("no transport: build with the feature `local` or `remote`");
+// {{/serve}}
 
 /// {{name}}: says what it is for in one line.
 ///
 /// Every command prints one JSON object on stdout. A refused command prints `{"error": "…", "faults": [{"code", "message", "fix"}]}` and exits non-zero; its codes:
 ///
 /// {table:refusal}
+// {{#db|serve|stream}}
+///
+/// A command the runtime refused exits 1, its codes:
+///
+/// {table:runtime_refusal}
+// {{/db|serve|stream}}
 ///
 /// Run `{{name}} <command> --help` before a command's first run; start with `{{name}} doctor`.
 #[derive(Parser)]
 #[command(name = "{{name}}")]
 #[command(verbatim_doc_comment, disable_help_subcommand = true)]
 struct Cli {
+    // {{#db|serve}}
+    #[command(flatten)]
+    global: Global,
+    // {{/db|serve}}
     #[command(subcommand)]
     command: Command,
 }
+// {{#db|serve}}
+
+/// The flags every command takes.
+#[derive(clap::Args)]
+struct Global {
+    // {{#db}}
+    /// The store, a SQLite file; else `{{env}}DB`, else `{{name}}/{{name}}.db` in the XDG data directory.
+    #[cfg(feature = "local")]
+    #[arg(long, global = true, value_name = "PATH", verbatim_doc_comment)]
+    db: Option<std::path::PathBuf>,
+    // {{/db}}
+    // {{#jobs}}
+    /// How many jobs may run at once, kept in the store; else `{{env}}JOBS`, else half the cores.
+    #[cfg(feature = "local")]
+    #[arg(long, global = true, value_name = "N", verbatim_doc_comment)]
+    jobs: Option<String>,
+    // {{/jobs}}
+    // {{#serve}}
+    /// The server to run the command on, such as `http://127.0.0.1:7878`, instead of in this process; else the environment variable the manual names here.
+    #[cfg(feature = "remote")]
+    #[arg(long, global = true, env = SERVER, value_name = "URL", verbatim_doc_comment)]
+    server: Option<String>,
+    // {{/serve}}
+}
+// {{/db|serve}}
 
 #[derive(Subcommand)]
 enum Command {
     /// Reads everything {{name}} needs, changes nothing, and names the fix of each finding.
     ///
     /// It reads the machine `handle` runs on. It answers `{"findings": [{"finding": "…", "fix": "…"}]}`, an empty list when all is well, and exits 0 either way.
+    // {{#db}}
+    ///
+    /// It opens the store, migrating it, and reads its table: a store it cannot is a finding.
+    // {{/db}}
     #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
     Doctor,
+    // {{#db}}
+    /// Works with the store.
+    #[command(
+        subcommand,
+        next_help_heading = "Run by the agent",
+        verbatim_doc_comment
+    )]
+    Db(DbCommand),
+    // {{/db}}
+    // {{#jobs}}
+    /// Adds the entries `one` and `two`, a checkpointed step each: a job.
+    ///
+    /// It answers at once `{"job": "<id>", "status": "queued", …}`; with `--wait`, its own answer, `{"filled": [<id>, <id>]}`. `{{name}} job follow <id>` prints each entry's id as its step adds it.
+    #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
+    Fill {
+        #[command(flatten)]
+        wait: Wait,
+    },
+    /// Lists, shows, waits for, follows, cancels and resumes jobs.
+    #[command(
+        subcommand,
+        next_help_heading = "Run by the agent",
+        verbatim_doc_comment
+    )]
+    Job(JobCommand),
+    // {{/jobs}}
+    // {{#stream}}
+    /// Counts the lines and bytes of stdin: a stream.
+    ///
+    /// It prints `{"event": {"lines": <n>}}` each `--every` lines, then its answer, `{"lines": <n>, "bytes": <n>}`. Served, it reads the caller's stdin, sent as the request's body.
+    #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
+    Count {
+        /// Prints an event each this many lines; 0 prints none.
+        #[arg(long, default_value_t = 0, verbatim_doc_comment)]
+        every: u64,
+    },
+    // {{/stream}}
+    // {{#serve}}
+    /// Serves every command over HTTP until it is killed.
+    ///
+    /// It prints `{"serving": "http://<address>"}` once it listens, then answers each `POST` of a command's `Request` to its path with its `Answer`: `{{name}} help api` lists the paths. It listens only on loopback.
+    #[cfg(feature = "serve")]
+    #[command(next_help_heading = "Run by the operator", verbatim_doc_comment)]
+    Serve {
+        /// The loopback address and port to listen on; port 0 takes a free one.
+        #[arg(long, default_value = "127.0.0.1:7878", verbatim_doc_comment)]
+        listen: String,
+    },
+    // {{/serve}}
     /// Shows one topic of this manual, or all of it.
     ///
     /// `{{name}} help all` shows the whole manual. With no topic it answers what `{{name}} --help` does.
+    // {{#serve}}
+    /// `{{name}} help api` lists the HTTP API: each command's path, in a build with `serve` or `remote`.
+    // {{/serve}}
     #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
     Help {
         /// The topic, or `all`.
@@ -49,16 +166,66 @@ enum Command {
         topic: Option<String>,
     },
 }
+// {{#db}}
+
+#[derive(Subcommand)]
+enum DbCommand {
+    /// Answers the whole store as JSON.
+    ///
+    /// It answers `{"version": <n>, "tables": {"<table>": [{"<column>": <value>, …}, …]}}`.
+    #[command(verbatim_doc_comment)]
+    Export,
+}
+// {{/db}}
 
 /// The manual: every command, and the refusal codes.
 fn help() -> Help {
+    // {{^db|serve|stream}}
     Help::new(Cli::command()).table::<Refusal>("refusal")
+    // {{/db|serve|stream}}
+    // {{#db|serve|stream}}
+    Help::new(Cli::command())
+        .table::<Refusal>("refusal")
+        .table::<agent_cli_runtime::Refusal>("runtime_refusal")
+    // {{/db|serve|stream}}
 }
+// {{#serve}}
+
+/// The HTTP API: every command's path, but those only this binary runs.
+#[cfg(any(feature = "serve", feature = "remote"))]
+fn api() -> agent_cli_runtime::serve::Api {
+    // {{^stream|jobs}}
+    agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve"])
+    // {{/stream|jobs}}
+    // {{#stream}}
+    // {{^jobs}}
+    agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve"]).streams(&["/count"])
+    // {{/jobs}}
+    // {{/stream}}
+    // {{#jobs}}
+    // {{^stream}}
+    agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve", "job/run"])
+        .streams(&["/job/follow"])
+    // {{/stream}}
+    // {{#stream}}
+    agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve", "job/run"])
+        .streams(&["/count", "/job/follow"])
+    // {{/stream}}
+    // {{/jobs}}
+}
+// {{/serve}}
 
 /// What the binary prints: Markdown help, or one JSON answer.
 enum Printed {
     Help(String),
     Answer(Answer),
+    // {{#stream|jobs|serve}}
+    /// What a stream printed line by line, or a server first: its exit code.
+    // {{^stream|jobs}}
+    #[cfg(feature = "serve")]
+    // {{/stream|jobs}}
+    Done(u8),
+    // {{/stream|jobs|serve}}
 }
 
 /// Runs `{{name}}` with `args`, its own name first: prints its one answer on
@@ -67,6 +234,12 @@ pub fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     let (text, code) = match run(args) {
         Printed::Help(markdown) => (markdown, 0),
         Printed::Answer(answer) => (json(&answer), answer.exit_code().get()),
+        // {{#stream|jobs|serve}}
+        // {{^stream|jobs}}
+        #[cfg(feature = "serve")]
+        // {{/stream|jobs}}
+        Printed::Done(code) => (String::new(), code),
+        // {{/stream|jobs|serve}}
     };
     // A reader that closed early (a broken pipe) is a quiet end.
     let _ = write!(io::stdout().lock(), "{text}");
@@ -80,21 +253,118 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         Ok(command) => command,
         Err(error) => return Printed::Answer(Answer::usage(error.to_string())),
     };
-    let cli = match command
-        .try_get_matches_from(args)
-        .and_then(|matches| Cli::from_arg_matches(&matches))
-    {
-        Ok(cli) => cli,
+    let matches = match command.try_get_matches_from(args) {
+        Ok(matches) => matches,
         // `--help` and `-h`, at any depth: clap answers from the manual.
         Err(error) if error.kind() == ErrorKind::DisplayHelp => {
             return Printed::Help(error.to_string());
         }
-        Err(error) => {
-            return Printed::Answer(Answer::usage(error.to_string().trim_end().to_owned()));
-        }
+        Err(error) => return usage(error),
     };
+    let cli = match Cli::from_arg_matches(&matches) {
+        Ok(cli) => cli,
+        Err(error) => return usage(error),
+    };
+    // {{#db}}
+    #[cfg(feature = "local")]
+    let process = service::Process {
+        db: cli.global.db.clone(),
+        // {{#jobs}}
+        jobs: cli.global.jobs.clone(),
+        // {{/jobs}}
+    };
+    // {{/db}}
+    // Carries a request to `handle` in this process.
+    // {{^db}}
+    // {{^stream}}
+    #[cfg(feature = "local")]
+    let local = service::handle;
+    // {{/stream}}
+    // {{#stream}}
+    #[cfg(feature = "local")]
+    let local = |request| {
+        let (input, output) = (&mut io::empty(), &mut io::sink());
+        service::handle(request, input, &mut stream::Events::to(output))
+    };
+    // {{/stream}}
+    // {{/db}}
+    // {{#db}}
+    // {{^stream|jobs}}
+    #[cfg(feature = "local")]
+    let local = |request| service::handle(&process, request);
+    // {{/stream|jobs}}
+    // {{#stream|jobs}}
+    #[cfg(feature = "local")]
+    let local = |request| {
+        let (input, output) = (&mut io::empty(), &mut io::sink());
+        service::handle(&process, request, input, &mut stream::Events::to(output))
+    };
+    // {{/stream|jobs}}
+    // {{/db}}
+    // {{#serve}}
+    #[cfg(not(feature = "local"))]
+    let local = |_: Request| Answer::no_server();
+    // Carries a request to the server `--server` names, else to `local`.
+    let transport = |request: Request| {
+        #[cfg(feature = "remote")]
+        if let Some(server) = &cli.global.server {
+            let path = agent_cli_runtime::serve::Api::path(&matches);
+            return agent_cli_runtime::serve::call(server, &path, &request)
+                .unwrap_or_else(Answer::from);
+        }
+        local(request)
+    };
+    // {{/serve}}
+    // {{^serve}}
+    let transport = local;
+    // {{/serve}}
+    // {{#stream|jobs}}
+    // Runs a stream command in this process, its lines printed as they come.
+    // {{^db}}
+    #[cfg(feature = "local")]
+    let here = |request| {
+        let (input, output) = (&mut io::stdin().lock(), &mut io::stdout());
+        Printed::Done(stream::here(input, output, |input, events| {
+            service::handle(request, input, events)
+        }))
+    };
+    // {{/db}}
+    // {{#db}}
+    #[cfg(feature = "local")]
+    let here = |request| {
+        let (input, output) = (&mut io::stdin().lock(), &mut io::stdout());
+        Printed::Done(stream::here(input, output, |input, events| {
+            service::handle(&process, request, input, events)
+        }))
+    };
+    // {{/db}}
+    // {{#serve}}
+    #[cfg(not(feature = "local"))]
+    let here = |_: Request| Printed::Answer(Answer::no_server());
+    // Runs a stream command on the server `--server` names, else `here`.
+    let streamed = |request: Request| {
+        #[cfg(feature = "remote")]
+        if let Some(server) = &cli.global.server {
+            let path = agent_cli_runtime::serve::Api::path(&matches);
+            let output = &mut io::stdout();
+            let code = stream::call::<_, Answer>(server, &path, &request, io::stdin(), output);
+            return Printed::Done(code);
+        }
+        here(request)
+    };
+    // {{/serve}}
+    // {{^serve}}
+    let streamed = here;
+    // {{/serve}}
+    // {{/stream|jobs}}
     let request = match cli.command {
         Command::Help { topic } => {
+            // {{#serve}}
+            #[cfg(any(feature = "serve", feature = "remote"))]
+            if topic.as_deref() == Some("api") {
+                return Printed::Help(api().markdown());
+            }
+            // {{/serve}}
             let markdown = match topic {
                 None => help.index(),
                 Some(topic) => help.topic_help(&topic),
@@ -105,14 +375,87 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
             };
         }
         Command::Doctor => Request::Doctor,
+        // {{#db}}
+        Command::Db(DbCommand::Export) => Request::DbExport,
+        // {{/db}}
+        // {{#jobs}}
+        Command::Fill { wait } => Request::Fill { wait },
+        // `run` is this binary's own: it is never sent to a server.
+        Command::Job(command @ JobCommand::Run { .. }) => {
+            return Printed::Answer(local(Request::Job(command)));
+        }
+        Command::Job(command @ JobCommand::Follow { .. }) => {
+            return streamed(Request::Job(command));
+        }
+        Command::Job(command) => Request::Job(command),
+        // {{/jobs}}
+        // {{#stream}}
+        Command::Count { every } => return streamed(Request::Count { every }),
+        // {{/stream}}
+        // {{#serve}}
+        #[cfg(feature = "serve")]
+        Command::Serve { listen } => return serve(&cli.global, &listen),
+        // {{/serve}}
     };
     Printed::Answer(transport(request))
 }
+// {{#serve}}
 
-/// Carries `request` to `handle`: in-process.
-#[cfg(feature = "local")]
-fn transport(request: Request) -> Answer {
-    {{crate}}_service::handle(request)
+/// `{{name}} serve`: listens on `listen`, prints where, and answers each
+/// request with the `handle` of this process until it is killed.
+#[cfg(feature = "serve")]
+fn serve(global: &Global, listen: &str) -> Printed {
+    let server = match agent_cli_runtime::serve::Server::bind(listen) {
+        Ok(server) => server,
+        Err(refusal) => return Printed::Answer(refusal.into()),
+    };
+    let serving = format!("http://{}", server.address());
+    // {{#db}}
+    let process = service::Process {
+        db: global.db.clone(),
+        // {{#jobs}}
+        jobs: global.jobs.clone(),
+        // {{/jobs}}
+    };
+    // {{/db}}
+    // {{^jobs}}
+    let first = Answer::Serving { serving };
+    // {{/jobs}}
+    // {{#jobs}}
+    // Its own jobs that were lost, run again from their last checkpoint.
+    let first = match service::resume_lost(&process) {
+        Ok(resumed) => Answer::Serving { serving, resumed },
+        Err(refusal) => return Printed::Answer(refusal.into()),
+    };
+    // {{/jobs}}
+    let _ = write!(io::stdout().lock(), "{}", json(&first));
+    // {{^db}}
+    // {{^stream}}
+    let _ = global;
+    server.run(&api(), service::handle);
+    // {{/stream}}
+    // {{#stream}}
+    let _ = global;
+    server.run_streams(&api(), service::handle);
+    // {{/stream}}
+    // {{/db}}
+    // {{#db}}
+    // {{^stream|jobs}}
+    server.run(&api(), move |request| service::handle(&process, request));
+    // {{/stream|jobs}}
+    // {{#stream|jobs}}
+    server.run_streams(&api(), move |request, input, events| {
+        service::handle(&process, request, input, events)
+    });
+    // {{/stream|jobs}}
+    // {{/db}}
+    Printed::Done(0)
+}
+// {{/serve}}
+
+/// The answer to arguments clap refused.
+fn usage(error: clap::Error) -> Printed {
+    Printed::Answer(Answer::usage(error.to_string().trim_end().to_owned()))
 }
 
 /// `answer` as one line of JSON.

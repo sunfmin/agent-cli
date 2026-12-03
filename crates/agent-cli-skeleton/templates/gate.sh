@@ -26,3 +26,38 @@ cargo clippy --workspace --all-targets --quiet -- -D warnings
 
 # The tests, the real binary's among them.
 cargo nextest run --workspace --no-tests=warn
+# {{#serve}}
+
+# The three builds of the one binary: all-in-one, the server, and the client,
+# which links no store.
+cargo build --quiet -p {{name}} --features local,serve,remote
+cargo build --quiet -p {{name}} --no-default-features --features serve
+cargo build --quiet -p {{name}} --no-default-features --features remote
+cargo clippy -p {{name}} --all-targets --quiet --all-features -- -D warnings
+cargo clippy -p {{name}} --all-targets --quiet --no-default-features --features remote -- -D warnings
+if cargo tree -p {{name}} --no-default-features --features remote -e normal | grep -q rusqlite; then
+    echo "gate: the client build links rusqlite: only {{name}}-service may take the runtime's db" >&2
+    exit 1
+fi
+
+# The same tests against a server on loopback, from the client build and from
+# the all-in-one build: each answers as it does in-process.
+served=$(mktemp -d)
+server=
+trap 'test -z "$server" || { kill "$server" && wait "$server"; } 2>/dev/null; rm -rf "$served"' EXIT
+cargo build --quiet -p {{name}} --no-default-features --features serve
+cp "${CARGO_TARGET_DIR:-target}/debug/{{name}}" "$served/{{name}}"
+"$served/{{name}}" serve --listen 127.0.0.1:0 --db "$served/store.db" >"$served/serving" &
+server=$!
+for _ in $(seq 100); do
+    grep -q serving "$served/serving" && break
+    sleep 0.1
+done
+url=$(sed -n 's/.*"serving":"\([^"]*\)".*/\1/p' "$served/serving")
+if [ -z "$url" ]; then
+    echo "gate: {{name}} serve did not say where it listens: $(cat "$served/serving")" >&2
+    exit 1
+fi
+{{env}}SERVER=$url cargo nextest run -p {{name}} --no-default-features --features remote
+{{env}}SERVER=$url cargo nextest run -p {{name}} --features local,serve,remote
+# {{/serve}}

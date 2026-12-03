@@ -14,6 +14,9 @@
 //!   with a lease, checkpointed steps, resume and a cap on how many run;
 //!   [`jobs::JobCommand`] is the `job` command a tool mounts; a job's
 //!   events are rows of the store, which `job follow` streams.
+//! - `job-command` (in `jobs`): [`jobs::JobCommand`] and the answers of
+//!   [`jobs::Reply`] alone, with no store: what a client build, which has
+//!   no `db`, sends to a server whose tool has `jobs`.
 //! - `stream`: [`stream::Events`], the event sink a stream command's
 //!   `handle` takes beside its reader; [`stream::here`] runs one on stdin
 //!   and stdout, and with `serve` [`stream::call`] carries it to a server,
@@ -32,7 +35,7 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "db")]
 pub mod db;
-#[cfg(feature = "jobs")]
+#[cfg(feature = "job-command")]
 pub mod jobs;
 #[cfg(feature = "serve")]
 pub mod serve;

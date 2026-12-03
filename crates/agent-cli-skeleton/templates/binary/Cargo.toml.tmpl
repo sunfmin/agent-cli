@@ -9,6 +9,14 @@ publish.workspace = true
 default = ["local"]
 # The transport: `handle` called in-process.
 local = ["dep:{{name}}-service"]
+# {{#serve}}
+# `{{name}} serve`: serves the `handle` in this process over HTTP.
+serve = ["local", "agent-cli-runtime/serve"]
+# The transport: each command carried over HTTP to the server `--server`
+# names. Alone, `--no-default-features --features remote`, it is the client
+# build, which has no `handle` and no store.
+remote = ["agent-cli-runtime/serve"]
+# {{/serve}}
 
 [dependencies]
 agent-help.workspace = true
@@ -16,3 +24,18 @@ clap.workspace = true
 serde_json.workspace = true
 {{name}}-core = { path = "../{{name}}-core" }
 {{name}}-service = { path = "../{{name}}-service", optional = true }
+# {{#db|serve|stream}}
+
+# The runtime's refusals, transports and `job` command: never its store, which
+# only `{{name}}-service` takes, so the client build has none.
+[dependencies.agent-cli-runtime]
+workspace = true
+features = [
+    # {{#jobs}}
+    "job-command",
+    # {{/jobs}}
+    # {{#stream|jobs}}
+    "stream",
+    # {{/stream|jobs}}
+]
+# {{/db|serve|stream}}
