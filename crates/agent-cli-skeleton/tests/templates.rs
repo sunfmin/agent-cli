@@ -1,6 +1,6 @@
 //! Cargo reads every `Cargo.toml` in a git dependency's checkout to find the
 //! package, so a template named `Cargo.toml` makes every cargo command in a
-//! tool that takes agent-help from git print `error:` (agent-cli#25).
+//! tool that takes agent-help from git print `error:`.
 
 use std::path::Path;
 
