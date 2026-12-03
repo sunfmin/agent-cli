@@ -4,10 +4,11 @@
 //! resumes and runs them, and [`JobCommand`] is the `job` command a tool
 //! mounts in its clap tree. There is no daemon: the queue is the store, and
 //! the runners are processes the tool spawns, `<name> job run <id>`, each
-//! taking the next queued job as it ends.
+//! taking the next queued job as it ends. What a job's command emits is
+//! kept as rows of the store too, which `job follow` streams.
 
 use std::{
-    env,
+    env, io,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::mpsc,
@@ -18,12 +19,13 @@ use std::{
 use clap::{Args, Subcommand};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::{Value, json};
 
 use crate::{
     Cancel, Outcome, Refusal, Refused, Replay, Status, TIMED_OUT, beat_ms, cancel,
     db::{Store, config, failed, set_config},
-    default_cap, env_name, lease_ms, may_start, replay, resume, waited,
+    default_cap, env_name, lease_ms, may_start, replay, resume,
+    stream::Events,
+    waited,
 };
 
 /// The key of `runtime_config` that holds the version of [`STEPS`].
@@ -32,7 +34,8 @@ pub(crate) const VERSION: &str = "jobs.version";
 const CAP: &str = "jobs.cap";
 /// The runtime's own migration steps, run after the tool's on every open.
 /// Only ever appended.
-pub(crate) const STEPS: &[&str] = &["CREATE TABLE job (
+pub(crate) const STEPS: &[&str] = &[
+    "CREATE TABLE job (
         id INTEGER PRIMARY KEY,
         command TEXT NOT NULL,
         request TEXT NOT NULL,
@@ -51,15 +54,22 @@ pub(crate) const STEPS: &[&str] = &["CREATE TABLE job (
         step INTEGER NOT NULL,
         output TEXT,
         PRIMARY KEY (job, step)
-    );"];
+    );",
+    "CREATE TABLE job_event (
+        id INTEGER PRIMARY KEY,
+        job INTEGER NOT NULL,
+        line TEXT NOT NULL
+    );
+    CREATE INDEX job_event_job ON job_event (job, id);",
+];
 
 /// How often a wait reads its job again.
 const POLL: Duration = Duration::from_millis(20);
 
 /// The `job` command of a tool with `jobs`, and its `Request`: the tool
 /// mounts it as `#[command(subcommand)] Job(JobCommand)` and hands it to
-/// [`Jobs::answer`]. `run` and `follow` are the binary's own: it never
-/// sends them to a server.
+/// [`Jobs::answer`], but `follow`, a stream command, to [`Jobs::follow`].
+/// `run` is the binary's own: it never sends it to a server.
 #[derive(Clone, Debug, PartialEq, Eq, Subcommand, Serialize, Deserialize)]
 #[serde(tag = "verb", rename_all = "snake_case")]
 pub enum JobCommand {
@@ -89,10 +99,11 @@ pub enum JobCommand {
         #[arg(long, value_name = "SECONDS")]
         timeout: Option<u64>,
     },
-    /// Prints a job's state each time it changes, then its answer.
+    /// Prints a job's events as its command emits them, then its answer: a stream.
     ///
-    /// Each state is a line `{"event": <state>}`; the last line is what
-    /// `job wait` answers, and the exit code is its.
+    /// Each event is a line `{"event": …}`, read from the store, where the
+    /// job's runner keeps them; the last line is what `job wait` answers,
+    /// and the exit code is its.
     #[command(verbatim_doc_comment)]
     Follow {
         /// The job's id.
@@ -277,8 +288,13 @@ impl Jobs {
     }
 
     /// Answers a `job` command: `run` runs each job with `work`, the tool's
-    /// own, which does a job's command in [`Steps`].
-    pub fn answer<Q, A>(&self, command: JobCommand, work: impl Fn(&mut Steps, Q) -> A) -> A
+    /// own, which does a job's command in [`Steps`], its events kept in the
+    /// store; `follow` answers as `wait` does, its events read by no one.
+    pub fn answer<Q, A>(
+        &self,
+        command: JobCommand,
+        work: impl Fn(&mut Steps, &mut Events<'_>, Q) -> A,
+    ) -> A
     where
         Q: DeserializeOwned,
         A: JobAnswer,
@@ -292,7 +308,7 @@ impl Jobs {
             }
             JobCommand::Show { job } => Ok(A::from(Reply::Job(self.state(&job)?.0))),
             JobCommand::Wait { job, timeout } => self.wait(&job, timeout),
-            JobCommand::Follow { job } => self.wait(&job, None),
+            JobCommand::Follow { job } => Ok(self.follow(&job, &mut Events::to(&mut io::sink()))),
             JobCommand::Cancel { job } => self
                 .cancel::<A>(&job)
                 .map(|state| A::from(Reply::Job(state))),
@@ -302,6 +318,44 @@ impl Jobs {
             }
             JobCommand::Run { job } => self.run(&job, work).map(|ran| A::from(Reply::Ran(ran))),
         })
+    }
+
+    /// Follows job `job` (`job follow`): emits each event its command
+    /// emitted, as the job's runner kept it in the store, the ones to come
+    /// as they come; once the job ends or is lost, answers what `job wait`
+    /// answers.
+    pub fn follow<A: JobAnswer>(&self, job: &str, events: &mut Events<'_>) -> A {
+        answered(|| {
+            let mut after = 0;
+            loop {
+                let (state, _) = self.state(job)?;
+                let status = Status::named(&state.status).unwrap_or(Status::Failed);
+                for (id, mut line) in self.events(job, after)? {
+                    line.push('\n');
+                    events.raw(line.as_bytes())?;
+                    after = id;
+                }
+                if status.ended() || status == Status::Lost {
+                    return self.wait(job, None);
+                }
+                thread::sleep(POLL);
+            }
+        })
+    }
+
+    /// The events of job `job` after the one whose row is `after`, each
+    /// with its row, in order.
+    fn events(&self, job: &str, after: i64) -> Result<Vec<(i64, String)>, Refusal> {
+        let mut store = self.store()?;
+        let mut statement = store
+            .connection()
+            .prepare("SELECT id, line FROM job_event WHERE job = ?1 AND id > ?2 ORDER BY id")
+            .map_err(failed)?;
+        statement
+            .query_map((id(job)?, after), |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(failed)?
+            .collect::<Result<_, _>>()
+            .map_err(failed)
     }
 
     /// Resumes every lost job, as `serve` does when it starts: the ids it
@@ -414,7 +468,11 @@ impl Jobs {
     }
 
     /// Runs job `job`, then each job queued after it while the cap allows.
-    fn run<Q, A>(&self, job: &str, work: impl Fn(&mut Steps, Q) -> A) -> Result<Ran, Refusal>
+    fn run<Q, A>(
+        &self,
+        job: &str,
+        work: impl Fn(&mut Steps, &mut Events<'_>, Q) -> A,
+    ) -> Result<Ran, Refusal>
     where
         Q: DeserializeOwned,
         A: JobAnswer,
@@ -432,8 +490,14 @@ impl Jobs {
                 at: Some((self, claim.id, claim.attempt)),
                 next: 0,
             };
+            let mut kept = Kept {
+                jobs: self,
+                id: claim.id,
+                attempt: claim.attempt,
+                line: Vec::new(),
+            };
             let answer = match serde_json::from_str::<Q>(&claim.request) {
-                Ok(request) => work(&mut steps, request),
+                Ok(request) => work(&mut steps, &mut Events::to(&mut kept), request),
                 Err(error) => A::from(Refused::from(failed(error))),
             };
             drop(beating);
@@ -659,41 +723,41 @@ impl Jobs {
     }
 }
 
-/// Follows job `job` (`job follow`): `call` answers a `job` command, given
-/// its path and itself, in this process or on a server; each state that differs from the last is
-/// emitted as `{"event": <state>}`, and once the job ends or is lost the
-/// answer is what `job wait` answers.
-pub fn follow<A: Serialize>(
-    job: &str,
-    call: impl Fn(&str, JobCommand) -> A,
-    mut emit: impl FnMut(Value),
-) -> A {
-    let mut last = None;
-    loop {
-        let shown = call(
-            "/job/show",
-            JobCommand::Show {
-                job: job.to_owned(),
-            },
-        );
-        let state = serde_json::to_value(&shown).unwrap_or_default();
-        let Some(status) = state["status"].as_str().and_then(Status::named) else {
-            return shown;
-        };
-        if last.as_ref() != Some(&state) {
-            emit(json!({ "event": state }));
-            last = Some(state);
+/// Where a job's events go: each line a row of the store, unless another
+/// runner has taken the job since, which ends the stream (`closed`).
+struct Kept<'a> {
+    jobs: &'a Jobs,
+    id: i64,
+    attempt: i64,
+    /// What was written of the line not yet ended.
+    line: Vec<u8>,
+}
+
+impl io::Write for Kept<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.line.extend_from_slice(bytes);
+        while let Some(end) = self.line.iter().position(|&byte| byte == b'\n') {
+            let line: Vec<u8> = self.line.drain(..=end).collect();
+            let line = String::from_utf8_lossy(&line[..end]);
+            let kept = self.jobs.store().and_then(|mut store| {
+                store
+                    .connection()
+                    .execute(
+                        "INSERT INTO job_event (job, line) \
+                         SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM job WHERE id = ?1 AND attempt = ?3)",
+                        (self.id, &*line, self.attempt),
+                    )
+                    .map_err(failed)
+            });
+            if kept != Ok(1) {
+                return Err(io::Error::other("the job is no longer this runner's"));
+            }
         }
-        if status.ended() || status == Status::Lost {
-            return call(
-                "/job/wait",
-                JobCommand::Wait {
-                    job: job.to_owned(),
-                    timeout: None,
-                },
-            );
-        }
-        thread::sleep(POLL);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 

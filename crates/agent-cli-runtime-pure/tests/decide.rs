@@ -104,8 +104,12 @@ fn a_command_s_path_is_its_names_and_only_a_post_to_one_is_routed() {
     assert_eq!(route("POST", "/db", &paths), Err(unknown("POST", "/db")));
     assert_eq!(route("GET", "/note", &paths), Err(unknown("GET", "/note")));
     assert_eq!(
-        api_item("/note", "Adds a note."),
+        api_item("/note", "Adds a note.", false),
         "- `POST /note`: Adds a note.\n"
+    );
+    assert_eq!(
+        api_item("/note/count", "Counts lines.", true),
+        "- `POST /note/count`, a stream: Counts lines.\n"
     );
 }
 
@@ -149,6 +153,7 @@ fn every_refusal() -> Vec<Refusal> {
         Refusal::JobCancelled { job: s() },
         Refusal::BadCap { given: s() },
         Refusal::BadLease { given: s() },
+        Refusal::Closed,
     ]
 }
 
@@ -163,7 +168,7 @@ fn every_refusal_has_its_code_status_message_and_fix() {
         statuses,
         [
             409, 400, 500, 400, 500, 400, 404, 400, 502, 502, 404, 409, 409, 409, 409, 409, 400,
-            400
+            400, 499
         ]
     );
     assert_eq!(status_of("a_tool_s_own"), 500);
@@ -192,6 +197,7 @@ fn every_refusal_has_its_code_status_message_and_fix() {
             "job s was cancelled | run the command again",
             "s is not a number of jobs above 0 | give a whole number above 0, such as 2",
             "s is not a lease of milliseconds above 0 | give a whole number of milliseconds above 0, such as 10000",
+            "the stream's reader closed it before its answer | read a stream to its last line, its answer",
         ]
     );
 }

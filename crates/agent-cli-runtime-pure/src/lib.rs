@@ -69,6 +69,8 @@ pub enum Refusal {
     BadCap { given: String },
     /// A job's lease is not a whole number of milliseconds above 0.
     BadLease { given: String },
+    /// The reader of a stream command's output closed it before its answer, such as `| head -1`: the command stopped there, and nothing more is printed.
+    Closed,
 }
 
 impl Refusal {
@@ -162,6 +164,10 @@ impl Refusal {
                 format!("{given} is not a lease of milliseconds above 0"),
                 "give a whole number of milliseconds above 0, such as 10000".to_owned(),
             ),
+            Refusal::Closed => (
+                "the stream's reader closed it before its answer".to_owned(),
+                "read a stream to its last line, its answer".to_owned(),
+            ),
         };
         (message, fix)
     }
@@ -183,6 +189,8 @@ pub fn status_of(code: &str) -> u16 {
         "store_newer" | "not_lost" | "job_ended" | "job_lost" | "lost_unrepeatable"
         | "job_cancelled" => 409,
         "unreachable" | "bad_answer" => 502,
+        // No one reads it: the client that would have closed the request.
+        "closed" => 499,
         _ => 500,
     }
 }
@@ -299,10 +307,11 @@ pub fn route(method: &str, path: &str, paths: &[String]) -> Result<(), Refusal> 
     })
 }
 
-/// One item of `<name> help api`: the command's method and `path`, then its
-/// `line`, the first line of its help.
-pub fn api_item(path: &str, line: &str) -> String {
-    format!("- `{METHOD} {path}`: {line}\n")
+/// One item of `<name> help api`: the command's method and `path`, whether
+/// it is a `stream`, then its `line`, the first line of its help.
+pub fn api_item(path: &str, line: &str, stream: bool) -> String {
+    let kind = if stream { ", a stream" } else { "" };
+    format!("- `{METHOD} {path}`{kind}: {line}\n")
 }
 
 /// A job's status. A job's row holds every one but `Lost`, which is a

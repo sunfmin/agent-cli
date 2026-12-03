@@ -1,11 +1,12 @@
 //! `notes`, a tiny tool wired to agent-cli-runtime as a tool with `db`,
-//! `serve` and `jobs` is: clap parses a `Request`, `handle` answers it from
-//! the store, and the binary carries the two in-process or, with `--server`,
-//! over HTTP to a served copy. `note import` is a job; `tests/tool.rs` runs
-//! the binary.
+//! `serve`, `jobs` and `stream` is: clap parses a `Request`, `handle`
+//! answers it from the store, and the binary carries the two in-process or,
+//! with `--server`, over HTTP to a served copy. `note import` is a job,
+//! `note count` and `job follow` are streams; `tests/tool.rs` runs the
+//! binary.
 
 use std::{
-    io::Write,
+    io::{self, BufRead, Write},
     path::{Path, PathBuf},
     process::ExitCode,
     thread,
@@ -15,8 +16,9 @@ use std::{
 use agent_cli_runtime::{
     Outcome, Refusal, Refused,
     db::Store,
-    jobs::{JobCommand, Jobs, Reply, Steps, Wait, follow},
+    jobs::{JobCommand, Jobs, Reply, Steps, Wait},
     serve::{Api, Server, call},
+    stream::{self, Events},
 };
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use serde::{Deserialize, Serialize};
@@ -85,6 +87,17 @@ enum NoteCommand {
         #[command(flatten)]
         wait: Wait,
     },
+    /// Counts the lines and bytes of stdin: a stream.
+    ///
+    /// Emits `{"lines": <n>}` each `--every` lines, then answers the
+    /// totals. It reads the caller's stdin, through the request's body when
+    /// served.
+    #[command(verbatim_doc_comment)]
+    Count {
+        /// Emits an event each this many lines; 0 emits none.
+        #[arg(long, default_value_t = 0)]
+        every: u64,
+    },
 }
 
 #[derive(Subcommand)]
@@ -108,6 +121,9 @@ enum Request {
         once: bool,
         quick: bool,
         wait: Wait,
+    },
+    NoteCount {
+        every: u64,
     },
     DbExport,
     Job(JobCommand),
@@ -165,10 +181,25 @@ const STEPS: &[&str] = &[
     "CREATE TABLE ran (step INTEGER NOT NULL)",
 ];
 
-/// The one function every command runs through.
-fn handle(db: Option<&Path>, cap: Option<&str>, request: Request) -> Answer {
+/// The one function every command runs through: a stream reads `input`
+/// and emits on `events`, the others neither.
+fn handle(
+    db: Option<&Path>,
+    cap: Option<&str>,
+    request: Request,
+    input: &mut dyn BufRead,
+    events: &mut Events<'_>,
+) -> Answer {
     let jobs = || Jobs::new("notes", db, STEPS, cap);
     match request {
+        Request::NoteCount { every } => match count(input, events, every) {
+            Ok(json) => Answer::Done(json),
+            Err(refusal) => refusal.into(),
+        },
+        Request::Job(JobCommand::Follow { job }) => match jobs() {
+            Ok(jobs) => jobs.follow(&job, events),
+            Err(refusal) => refusal.into(),
+        },
         Request::NoteImport {
             quick: false, wait, ..
         } => match jobs() {
@@ -176,16 +207,41 @@ fn handle(db: Option<&Path>, cap: Option<&str>, request: Request) -> Answer {
             Err(refusal) => refusal.into(),
         },
         Request::Job(command) => match jobs() {
-            Ok(jobs) => jobs.answer(command, |steps, request| work(db, steps, request)),
+            Ok(jobs) => jobs.answer(command, |steps, events, request| {
+                work(db, steps, events, request)
+            }),
             Err(refusal) => refusal.into(),
         },
-        request => work(db, &mut Steps::here(), request),
+        request => work(db, &mut Steps::here(), events, request),
     }
 }
 
-/// Does a command, its steps in `steps`.
-fn work(db: Option<&Path>, steps: &mut Steps, request: Request) -> Answer {
-    match answer(db, steps, request) {
+/// Counts the lines and bytes of `input`, a chunk at a time, emitting the
+/// lines so far each `every` lines.
+fn count(input: &mut dyn BufRead, events: &mut Events<'_>, every: u64) -> Result<Value, Refusal> {
+    let (mut lines, mut bytes) = (0u64, 0u64);
+    loop {
+        let chunk = input.fill_buf().map_err(|error| Refusal::BadRequest {
+            message: error.to_string(),
+        })?;
+        if chunk.is_empty() {
+            return Ok(json!({ "lines": lines, "bytes": bytes }));
+        }
+        let read = chunk.len();
+        for _ in chunk.iter().filter(|&&byte| byte == b'\n') {
+            lines += 1;
+            if every > 0 && lines % every == 0 {
+                events.emit(&json!({ "lines": lines }))?;
+            }
+        }
+        input.consume(read);
+        bytes += read as u64;
+    }
+}
+
+/// Does a command, its steps in `steps`, its events on `events`.
+fn work(db: Option<&Path>, steps: &mut Steps, events: &mut Events<'_>, request: Request) -> Answer {
+    match answer(db, steps, events, request) {
         Ok(json) => Answer::Done(json),
         Err(refusal) => refusal.into(),
     }
@@ -197,7 +253,12 @@ fn failed(error: rusqlite::Error) -> Refusal {
     }
 }
 
-fn answer(db: Option<&Path>, steps: &mut Steps, request: Request) -> Result<Value, Refusal> {
+fn answer(
+    db: Option<&Path>,
+    steps: &mut Steps,
+    events: &mut Events<'_>,
+    request: Request,
+) -> Result<Value, Refusal> {
     let mut store = Store::open("notes", db, STEPS)?;
     let connection = store.connection();
     Ok(match request {
@@ -227,17 +288,24 @@ fn answer(db: Option<&Path>, steps: &mut Steps, request: Request) -> Result<Valu
             drop(store);
             let mut ids = Vec::new();
             for step in 0..count {
-                let run = || import(db, step, step_ms);
+                // Emitted inside the step: a resumed job does not emit it again.
+                let mut run = || {
+                    let id = import(db, step, step_ms)?;
+                    events.emit(&json!({ "imported": id }))?;
+                    Ok(id)
+                };
                 ids.push(if once {
-                    steps.once(run)?
+                    steps.once(&mut run)?
                 } else {
-                    steps.step(run)?
+                    steps.step(&mut run)?
                 });
             }
             json!({ "imported": ids })
         }
         Request::DbExport => store.export()?,
-        Request::Job(_) => unreachable!("handle answers a job command"),
+        Request::NoteCount { .. } | Request::Job(_) => {
+            unreachable!("handle answers a stream and a job command")
+        }
     })
 }
 
@@ -265,7 +333,8 @@ fn import(db: Option<&Path>, step: u32, step_ms: u64) -> Result<i64, Refusal> {
 }
 
 fn api() -> Api {
-    Api::new(&Cli::command(), &["help", "serve", "job/run", "job/follow"])
+    Api::new(&Cli::command(), &["help", "serve", "job/run"])
+        .streams(&["/note/count", "/job/follow"])
 }
 
 fn print(answer: &impl Serialize) {
@@ -288,7 +357,27 @@ fn main() -> ExitCode {
     let (db, cap) = (cli.db.as_deref(), cli.jobs.as_deref());
     let transport = |path: &str, request: Request| match &cli.server {
         Some(server) => call(server, path, &request).unwrap_or_else(Answer::from),
-        None => handle(db, cap, request),
+        None => handle(
+            db,
+            cap,
+            request,
+            &mut io::empty(),
+            &mut Events::to(&mut io::sink()),
+        ),
+    };
+    // A stream prints its own lines and answers its exit code.
+    let streamed = |path: &str, request: Request| {
+        let code = match &cli.server {
+            Some(server) => {
+                stream::call::<_, Answer>(server, path, &request, io::stdin(), &mut io::stdout())
+            }
+            None => stream::here(
+                &mut io::stdin().lock(),
+                &mut io::stdout(),
+                |input, events| handle(db, cap, request, input, events),
+            ),
+        };
+        ExitCode::from(code)
     };
     let answer = match cli.command {
         Command::Note(NoteCommand::Add { text }) => transport(&path, Request::NoteAdd { text }),
@@ -309,13 +398,20 @@ fn main() -> ExitCode {
                 wait,
             },
         ),
+        Command::Note(NoteCommand::Count { every }) => {
+            return streamed(&path, Request::NoteCount { every });
+        }
         Command::Db(DbCommand::Export) => transport(&path, Request::DbExport),
-        Command::Job(command @ JobCommand::Run { .. }) => handle(db, cap, Request::Job(command)),
-        Command::Job(JobCommand::Follow { job }) => follow(
-            &job,
-            |path, command| transport(path, Request::Job(command)),
-            |event| print(&event),
+        Command::Job(command @ JobCommand::Run { .. }) => handle(
+            db,
+            cap,
+            Request::Job(command),
+            &mut io::empty(),
+            &mut Events::to(&mut io::sink()),
         ),
+        Command::Job(command @ JobCommand::Follow { .. }) => {
+            return streamed(&path, Request::Job(command));
+        }
         Command::Job(command) => transport(&path, Request::Job(command)),
         Command::Help { topic } => {
             assert_eq!(topic, "api");
@@ -344,8 +440,8 @@ fn main() -> ExitCode {
                 }
             }
             let (db, cap) = (cli.db.clone(), cli.jobs.clone());
-            server.run(&api(), move |request| {
-                handle(db.as_deref(), cap.as_deref(), request)
+            server.run_streams(&api(), move |request, input, events| {
+                handle(db.as_deref(), cap.as_deref(), request, input, events)
             });
             return ExitCode::SUCCESS;
         }

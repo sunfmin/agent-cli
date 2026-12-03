@@ -2,6 +2,8 @@
 //! as its binary: in its own process on its own store, and with `--server`
 //! against a served copy of itself. Every command run both ways answers the
 //! same JSON and exit code, and a job's runner is a process a test can kill.
+//! A stream prints the same bytes both ways, in bounded memory however long
+//! its stdin, and ends quietly when its reader closes it.
 
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -143,13 +145,14 @@ fn in_process_and_served_answer_the_same() {
         both(&["db", "export"]).0,
         json!({"version": 3, "tables": {
             "job": [],
+            "job_event": [],
             "job_step": [],
             "note": [
                 {"id": 1, "text": "first", "done": 0},
                 {"id": 2, "text": "second", "done": 0},
             ],
             "ran": [],
-            "runtime_config": [{"key": "jobs.version", "value": "1"}],
+            "runtime_config": [{"key": "jobs.version", "value": "2"}],
         }})
     );
 
@@ -174,10 +177,12 @@ fn help_api_lists_a_path_per_command_from_clap_s_tree() {
         "- `POST /note/add`: Adds a note.\n\
          - `POST /note/list`: Lists every note.\n\
          - `POST /note/import`: Imports notes, one step each: a job.\n\
+         - `POST /note/count`, a stream: Counts the lines and bytes of stdin: a stream.\n\
          - `POST /db/export`: Answers the whole store as JSON.\n\
          - `POST /job/list`: Lists every job, oldest first, each as `job show` answers it.\n\
          - `POST /job/show`: Answers a job's state: its command, status, steps done and runner.\n\
          - `POST /job/wait`: Waits for a job to end and answers what its command answered.\n\
+         - `POST /job/follow`, a stream: Prints a job's events as its command emits them, then its answer: a stream.\n\
          - `POST /job/cancel`: Cancels a job.\n\
          - `POST /job/resume`: Resumes a lost job from its last checkpoint.\n"
     );
@@ -221,6 +226,7 @@ fn a_server_refuses_what_is_not_a_command_with_its_status() {
     assert_eq!(post("/note/delete", "{}"), (404, json!("unknown_path")));
     assert_eq!(post("/job/run", "{}"), (404, json!("unknown_path")));
     assert_eq!(post("/note/list", "not json"), (400, json!("bad_request")));
+    assert_eq!(post("/note/count", "not json"), (400, json!("bad_request")));
     let mut get = ureq::get(format!("{}/note/list", server.url))
         .config()
         .http_status_as_error(false)
@@ -508,25 +514,196 @@ fn a_job_cancelled_answers_job_cancelled() {
     assert_eq!(refused["faults"][0]["code"], "job_ended");
 }
 
+/// Runs `notes` with `args` there, `input` its stdin: all it printed, and
+/// its exit code.
+fn streamed(via: &Via, args: &[&str], input: &[u8]) -> (String, u8) {
+    let mut args = args.to_vec();
+    match via {
+        Via::Local(db) => args.extend(["--db", db]),
+        Via::Served(served) => args.extend(["--server", &served.url]),
+    }
+    let mut child = Command::new(env!("CARGO_BIN_EXE_notes"))
+        .args(&args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    let output = child.wait_with_output().unwrap();
+    let code = u8::try_from(output.status.code().unwrap()).unwrap();
+    (String::from_utf8(output.stdout).unwrap(), code)
+}
+
 #[test]
-fn job_follow_prints_each_state_then_the_answer() {
-    let via = Via::local(&scratch("follow").join("notes.db"));
-    let db = match &via {
-        Via::Local(db) => db.clone(),
-        Via::Served(_) => unreachable!(),
+fn a_stream_prints_the_same_bytes_here_and_served() {
+    let dir = scratch("stream");
+    let here = Via::local(&dir.join("local").join("notes.db"));
+    let there = Via::Served(served(&dir.join("remote").join("notes.db"), &[]));
+    let both = |args: &[&str], input: &[u8]| {
+        let (here, there) = (streamed(&here, args, input), streamed(&there, args, input));
+        assert_eq!(here, there, "{args:?}");
+        here
     };
-    via.run(&["note", "import", "2", "--step-ms", "200"]);
-    let output = Command::new(env!("CARGO_BIN_EXE_notes"))
-        .args(["job", "follow", "1", "--db", &db])
+
+    assert_eq!(
+        both(&["note", "count", "--every", "2"], b"a\nb\nc\nd\ne\n"),
+        (
+            "{\"event\":{\"lines\":2}}\n{\"event\":{\"lines\":4}}\n{\"bytes\":10,\"lines\":5}\n"
+                .to_owned(),
+            0
+        )
+    );
+
+    // `job follow` streams the job's events from the store as they are kept,
+    // then its answer.
+    for via in [&here, &there] {
+        via.run(&["note", "import", "2", "--step-ms", "200"]);
+    }
+    assert_eq!(
+        both(&["job", "follow", "1"], b""),
+        (
+            "{\"event\":{\"imported\":1}}\n{\"event\":{\"imported\":2}}\n{\"imported\":[1,2]}\n"
+                .to_owned(),
+            0
+        )
+    );
+    let (refused, code) = both(&["job", "follow", "9"], b"");
+    assert_eq!(code, REFUSED);
+    let refused: Value = serde_json::from_str(&refused).unwrap();
+    assert_eq!(refused["faults"][0]["code"], "no_such_job");
+}
+
+/// How much of a stream's stdin [`a_large_stdin_streams_through_in_bounded_memory`]
+/// sends, in MiB: `NOTES_STREAM_MIB`, else 128, which a process that held
+/// it whole would show four times over the bound. 81920, more than the
+/// 64 GiB of the host it was measured on, held 4224 KiB here and 7296 KiB
+/// served.
+fn stream_mib() -> u64 {
+    std::env::var("NOTES_STREAM_MIB").map_or(128, |mib| mib.parse().unwrap())
+}
+
+/// The most memory a process of a stream may hold, in KiB: what one held
+/// with 1 GiB through it, ~5 MiB here and ~7 MiB served, with room.
+const STREAM_RSS_KIB: u64 = 32 * 1024;
+
+/// The resident memory of process `pid` now, in KiB.
+fn rss_kib(pid: u32) -> u64 {
+    let output = Command::new("ps")
+        .args(["-o", "rss=", "-p", &pid.to_string()])
         .output()
         .unwrap();
-    let lines: Vec<Value> = String::from_utf8(output.stdout)
+    String::from_utf8(output.stdout)
         .unwrap()
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    assert_eq!(lines.last(), Some(&json!({"imported": [1, 2]})));
-    let events = &lines[..lines.len() - 1];
-    assert_eq!(events.last().unwrap()["event"]["status"], "done");
-    assert!(events.iter().all(|line| line["event"]["job"] == "1"));
+        .trim()
+        .parse()
+        .unwrap_or(0)
+}
+
+/// Sends [`stream_mib`] MiB of 64-byte lines through `note count` there:
+/// the most memory its process, and the server's when served, held.
+fn count_through(via: &Via) -> u64 {
+    let mut args = vec!["note", "count"];
+    let (pids, place) = match via {
+        Via::Local(db) => (vec![], ["--db", db]),
+        Via::Served(served) => (vec![served.child.id()], ["--server", &served.url]),
+    };
+    args.extend(place);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_notes"))
+        .args(&args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mib = stream_mib();
+    let mut stdin = child.stdin.take().unwrap();
+    let feeding = thread::spawn(move || {
+        let block = [&[b'a'; 63][..], b"\n"].concat().repeat(16 * 1024);
+        for _ in 0..mib {
+            stdin.write_all(&block).unwrap();
+        }
+    });
+    let pids = [pids, vec![child.id()]].concat();
+    let mut peak = 0;
+    while child.try_wait().unwrap().is_none() {
+        peak = pids
+            .iter()
+            .map(|&pid| rss_kib(pid))
+            .max()
+            .unwrap()
+            .max(peak);
+        thread::sleep(Duration::from_millis(50));
+    }
+    feeding.join().unwrap();
+    let output = child.wait_with_output().unwrap();
+    let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        answer,
+        json!({"bytes": mib * 1024 * 1024, "lines": mib * 16 * 1024})
+    );
+    peak
+}
+
+#[test]
+fn a_large_stdin_streams_through_in_bounded_memory() {
+    let dir = scratch("large");
+    for via in [
+        Via::local(&dir.join("notes.db")),
+        Via::Served(served(&dir.join("served.db"), &[])),
+    ] {
+        let peak = count_through(&via);
+        println!("{} MiB through, {peak} KiB held at most", stream_mib());
+        assert!(
+            peak < STREAM_RSS_KIB,
+            "{} MiB through, {peak} KiB held",
+            stream_mib()
+        );
+    }
+}
+
+#[test]
+fn a_reader_closing_early_ends_quietly() {
+    let dir = scratch("closed");
+    let served = Via::Served(served(&dir.join("served.db"), &[]));
+    for via in [Via::local(&dir.join("notes.db")), served] {
+        let mut args = vec!["note", "count", "--every", "1"];
+        match &via {
+            Via::Local(db) => args.extend(["--db", db]),
+            Via::Served(served) => args.extend(["--server", &served.url]),
+        }
+        let mut child = Command::new(env!("CARGO_BIN_EXE_notes"))
+            .args(&args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // A stdin that never ends.
+        let mut stdin = child.stdin.take().unwrap();
+        thread::spawn(move || while stdin.write_all(b"line\n").is_ok() {});
+        let mut first = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut first)
+            .unwrap();
+        assert_eq!(first, "{\"event\":{\"lines\":1}}\n");
+        // The reader closed stdout, as `| head -1` does.
+        let start = Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "still running");
+            thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(status.code(), Some(i32::from(REFUSED)));
+        let mut stderr = String::new();
+        child
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_string(&mut stderr)
+            .unwrap();
+        assert_eq!(stderr, "");
+        // A server whose client left goes on answering.
+        assert_eq!(via.run(&["note", "list"]), (json!({"notes": []}), 0));
+    }
 }

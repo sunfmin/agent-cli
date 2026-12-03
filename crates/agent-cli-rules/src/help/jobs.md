@@ -3,7 +3,7 @@ A tool with `jobs` runs a long command as a job: a row of its database, run by a
 - Each command declares itself quick or a job, in its pure crate; its help says which.
 - A job command answers at once `{"job": "<id>", "status": "queued"}` with exit 0. With `--wait` it waits and answers the job's final `Answer`; `--timeout <seconds>` bounds the wait, and a timeout answers the job's state, `"timed_out": true`, under an exit code of its own: the runtime's `TIMED_OUT`, 3.
 - A job is a row of the tool's database, run by `<name> job run <id>` in its own process: spawned detached by the CLI, or by `serve`, with the same code.
-- Its subcommands: `job list`, `show`, `wait`, `follow`, `cancel`, `resume`. Served, `wait` is a long poll; `run` and `follow` are the binary's own, never sent to a server.
+- Its subcommands: `job list`, `show`, `wait`, `follow`, `cancel`, `resume`. Served, `wait` is a long poll; `run` is the binary's own, never sent to a server. `follow` is a stream ([streams](help:streams)): the job's events, kept in the database as its command emits them, then its answer.
 - The job tables are the runtime's, migrated after the tool's own steps, their version kept in the table `runtime_config`.
 
 ## Lost and resumed

@@ -22,4 +22,5 @@ ignore = [
 "docs/adr/0009-a-command-is-data-and-a-tool-chooses-its-capabilities.md" = "adr"
 "docs/adr/0010-the-skeleton-is-embedded-templates-and-the-gate-runs-its-gate.md" = "adr"
 "docs/adr/0011-only-a-release-build-outside-git-must-name-its-commit.md" = "adr"
+"docs/adr/0012-a-stream-s-bodies-flow-at-once-over-the-runtime-s-own-socket.md" = "adr"
 "skills/agent-cli/.skill-spec.md" = "skill"

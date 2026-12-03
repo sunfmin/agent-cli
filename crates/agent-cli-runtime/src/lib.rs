@@ -12,7 +12,13 @@
 //! - `jobs` (implies `db`): [`jobs::Jobs`], a long command queued as a row
 //!   of the store and run by a process of its own, `<name> job run <id>`,
 //!   with a lease, checkpointed steps, resume and a cap on how many run;
-//!   [`jobs::JobCommand`] is the `job` command a tool mounts.
+//!   [`jobs::JobCommand`] is the `job` command a tool mounts; a job's
+//!   events are rows of the store, which `job follow` streams.
+//! - `stream`: [`stream::Events`], the event sink a stream command's
+//!   `handle` takes beside its reader; [`stream::here`] runs one on stdin
+//!   and stdout, and with `serve` [`stream::call`] carries it to a server,
+//!   which [`serve::Server::run_streams`] answers chunked, byte for byte
+//!   what a local run prints. `jobs` brings it, for `job follow`.
 //!
 //! With no feature it is the [`Refusal`] table and the answer it makes.
 //! Everything it decides is in `agent-cli-runtime-pure`, which Flux checks;
@@ -30,6 +36,8 @@ pub mod db;
 pub mod jobs;
 #[cfg(feature = "serve")]
 pub mod serve;
+#[cfg(feature = "stream")]
+pub mod stream;
 
 /// What a command's answer derives, so that it is derived once, in the
 /// tool's pure crate, and a local run and a served one answer the same.
