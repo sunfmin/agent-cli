@@ -364,7 +364,7 @@ fn capabilities(with: &[String], faults: &mut Vec<Fault>) -> Vec<Capability> {
 /// Every file of the skeleton, filled for `tool` pinned to `pins`, each as
 /// its template writes it, unheaded.
 fn files(tool: &Name, chosen: &[Capability], release: bool, pins: &Pins) -> Vec<File> {
-    let mut names: Vec<&str> = chosen.iter().map(|(capability, _)| *capability).collect();
+    let names: Vec<&str> = chosen.iter().map(|(capability, _)| *capability).collect();
     let with = record::written(&names);
     let with = with.trim_start_matches('[').trim_end_matches(']');
     let snake = tool.snake();
@@ -383,9 +383,7 @@ fn files(tool: &Name, chosen: &[Capability], release: bool, pins: &Pins) -> Vec<
         ("{{tap}}", pins.tap.as_deref().unwrap_or(NO_TAP)),
     ];
     // A section may also be kept by the tool's release: `{{#release}}`.
-    if release {
-        names.push(RELEASE);
-    }
+    let on = |name: &str| (release && name == RELEASE) || names.contains(&name);
     let mut files = Vec::new();
     for (path, template, mode) in TEMPLATES {
         if mode == Mode::Released && !release {
@@ -393,7 +391,7 @@ fn files(tool: &Name, chosen: &[Capability], release: bool, pins: &Pins) -> Vec<
         }
         files.push(File {
             path: fill(path, &values),
-            contents: fill(&sections(template, &names), &values),
+            contents: fill(&sections(template, &on), &values),
             executable: matches!(mode, Mode::Executable | Mode::Released),
             seed: mode == Mode::Seed,
         });
@@ -452,14 +450,14 @@ impl Tree for Written<'_> {
 
 /// `template` with each section the tool's choice drops left out, and
 /// every marker line.
-fn sections(template: &str, chosen: &[&str]) -> String {
+fn sections(template: &str, on: &impl Fn(&str) -> bool) -> String {
     let mut kept = String::new();
     // How many sections are open, and how many were when the outermost
     // dropped one opened: none, while every open section is kept.
     let mut depth: usize = 0;
     let mut dropped_at: Option<usize> = None;
     for line in template.split_inclusive('\n') {
-        match marker(line, chosen) {
+        match marker(line, on) {
             Line::Open { kept: shown } => {
                 depth = depth.saturating_add(1);
                 if dropped_at.is_none() && !shown {
@@ -494,9 +492,9 @@ enum Line {
     Text,
 }
 
-/// What `line` is to its template's sections, for a tool that chose
-/// `chosen`.
-fn marker(line: &str, chosen: &[&str]) -> Line {
+/// What `line` is to its template's sections, `on` saying whether a name
+/// (a capability, or `release`) is chosen.
+fn marker(line: &str, on: &impl Fn(&str) -> bool) -> Line {
     let Some((_, inner)) = line.trim_end().rsplit_once("{{") else {
         return Line::Text;
     };
@@ -505,29 +503,17 @@ fn marker(line: &str, chosen: &[&str]) -> Line {
     };
     if let Some(names) = inner.strip_prefix('#') {
         Line::Open {
-            kept: any_chosen(names, chosen),
+            kept: names.split('|').any(on),
         }
     } else if let Some(names) = inner.strip_prefix('^') {
         Line::Open {
-            kept: !any_chosen(names, chosen),
+            kept: !names.split('|').any(on),
         }
     } else if inner.starts_with('/') {
         Line::Close
     } else {
         Line::Text
     }
-}
-
-/// Whether any capability of `names`, `|`-separated, is chosen.
-fn any_chosen(names: &str, chosen: &[&str]) -> bool {
-    for name in names.split('|') {
-        for capability in chosen {
-            if *capability == name {
-                return true;
-            }
-        }
-    }
-    false
 }
 
 /// `template` with each placeholder replaced by its value.

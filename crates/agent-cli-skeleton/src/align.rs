@@ -240,10 +240,10 @@ pub fn align(tree: &impl Tree, add: Option<&str>) -> Result<Plan, Vec<Fault>> {
 /// `path`.
 fn touches(path: &str, tool: &Tool, now: &[Capability]) -> bool {
     let values = [("{{name}}", tool.name.as_str())];
-    let names =
-        |chosen: &[Capability]| -> Vec<&str> { chosen.iter().map(|(name, _)| *name).collect() };
+    let then = |name: &str| tool.chosen.iter().any(|(chosen, _)| *chosen == name);
+    let after = |name: &str| now.iter().any(|(chosen, _)| *chosen == name);
     TEMPLATES.iter().any(|(template_path, template, _)| {
         crate::fill(template_path, &values) == path
-            && sections(template, &names(&tool.chosen)) != sections(template, &names(now))
+            && sections(template, &then) != sections(template, &after)
     })
 }
