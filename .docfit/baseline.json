@@ -1,7 +1,4 @@
 {
-  "README.md": {
-    "paragraph": 830
-  },
   "docs/adr/0004-check-is-stricter-than-an-answer.md": {
     "pointers": [
       "examples/plans.rs"
