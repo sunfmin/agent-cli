@@ -1,0 +1,7 @@
+{
+  "tree": "1671bc3eb5ac0da1901ac8cfe9df212f894daf7a+d1fba762150c532c",
+  "picker": "codex:01a23c92-dec5-71e1-a1ec-ec5472b8886d:default",
+  "author": "claude-code:fc7087cd-8ba7-5179-b31e-975dee820e3b:opus",
+  "none": "The buildable candidates change behavior already asserted by the tests, including CLI exit and output handling, malformed version stamps, migration boundaries, empty path fallbacks, refusal details, and HTTP route matching.",
+  "added_lines": 356
+}
