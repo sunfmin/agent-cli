@@ -241,12 +241,12 @@ Every tool has the core; a database, a server, jobs and streams are capabilities
 
 - What every tool would otherwise write again (opening and migrating the database, the HTTP transport and server, the job runner, the NDJSON stream) is one library, `agent-cli-runtime`, in the agent-cli repository, with the features `db`, `serve`, `jobs`, `stream`.
 - A tool depends on it from git, pinned to a commit, as on agent-help, with only the features it chose. An upgrade of the runtime is a bump of that commit.
-- Its `db`, `serve` and `jobs` are built: `agent_cli_runtime::db::Store` opens, migrates and exports the store; `serve::Server` serves `handle`, `serve::call` is the client, `serve::Api` lists the paths for `help api`; `jobs::Jobs` queues, waits for, cancels, resumes and runs jobs, and `jobs::JobCommand` is the `job` command. What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`, which the tool's help registers beside its own. `cargo doc -p agent-cli-runtime` says how; its `tests/bin/notes.rs` is a tool wired to it.
+- Its `db`, `serve`, `jobs` and `stream` are built: `agent_cli_runtime::db::Store` opens, migrates and exports the store; `serve::Server` serves `handle`, `serve::call` is the client, `serve::Api` lists the paths for `help api`; `jobs::Jobs` queues, waits for, cancels, resumes, runs and follows jobs, and `jobs::JobCommand` is the `job` command; `stream::Events` is a stream's event sink, `stream::here` runs a stream on stdin and stdout, `stream::call` carries it to a server, and `Server::run_streams` serves it. The runtime's `jobs` feature brings `stream`, for `job follow`. What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`, which the tool's help registers beside its own. `cargo doc -p agent-cli-runtime` says how; its `tests/bin/notes.rs` is a tool wired to it.
 - A tool's repository holds only its own code: its `Request` and `Answer`, its `handle`, its list of migrations, its commands. Never a copy of the runtime: code copied into each tool and edited there cannot be brought back to one home.
 
 #### Not built yet
 
-`agent-cli new` writes the core skeleton and records `--with` in `agent-cli.toml`, but writes no capability's code yet, nor the fits, the README or the release: each is a finding of its answer. `agent-cli add`, `doctor`, `next` and `upgrade`, and the runtime's `stream`, are rules this manual states before agent-cli has them: `agent-cli --help` lists what it answers today. Until each exists, follow its rule by hand, as these topics say.
+`agent-cli new` writes the core skeleton and records `--with` in `agent-cli.toml`, but writes no capability's code yet, nor the fits, the README or the release: each is a finding of its answer. `agent-cli add`, `doctor`, `next` and `upgrade` are rules this manual states before agent-cli has them: `agent-cli --help` lists what it answers today. Until each exists, follow its rule by hand, as these topics say.
 
 ### `agent-cli help database`
 
@@ -297,7 +297,7 @@ A tool with `jobs` runs a long command as a job: a row of its database, run by a
 - Each command declares itself quick or a job, in its pure crate; its help says which.
 - A job command answers at once `{"job": "<id>", "status": "queued"}` with exit 0. With `--wait` it waits and answers the job's final `Answer`; `--timeout <seconds>` bounds the wait, and a timeout answers the job's state, `"timed_out": true`, under an exit code of its own: the runtime's `TIMED_OUT`, 3.
 - A job is a row of the tool's database, run by `<name> job run <id>` in its own process: spawned detached by the CLI, or by `serve`, with the same code.
-- Its subcommands: `job list`, `show`, `wait`, `follow`, `cancel`, `resume`. Served, `wait` is a long poll; `run` and `follow` are the binary's own, never sent to a server.
+- Its subcommands: `job list`, `show`, `wait`, `follow`, `cancel`, `resume`. Served, `wait` is a long poll; `run` is the binary's own, never sent to a server. `follow` is a stream ([streams](help:streams)): the job's events, kept in the database as its command emits them, then its answer.
 - The job tables are the runtime's, migrated after the tool's own steps, their version kept in the table `runtime_config`.
 
 #### Lost and resumed
@@ -318,9 +318,11 @@ A tool with `stream` has commands whose output is a stream: one JSON event per l
 
 - Each command declares itself a stream or not; its help says which.
 - A stream command's stdout is NDJSON: one `{"event": …}` per line, then its `Answer` as the last line. The exit code is derived from that last line, as any command's is from its answer ([output](help:output)).
-- Its `handle` also takes a reader and an event sink. Locally the reader is stdin and the sink is stdout.
-- Remotely, the client sends stdin as a chunked request body and the server answers a chunked body: both NDJSON, byte for byte what the CLI prints locally.
-- `job follow` streams a job's events by reading them from the database ([jobs](help:jobs)).
+- Its `handle` also takes a reader and an event sink. Locally the reader is stdin and the sink is stdout. The reader is fed a chunk at a time, never `read_to_end`, so a stdin of any length streams through in bounded memory.
+- An event that cannot be written, its reader gone (`| head -1`, a client that left), refuses `closed`: the command stops there and the process ends quietly, nothing on stderr.
+- Remotely, the client sends a chunked request body, the `Request` as its first line and then stdin as it is read, and the server answers a chunked body, status 200, each line as it is emitted: both NDJSON, the answer byte for byte what the CLI prints locally. Both bodies flow at once, so the client is the runtime's own socket, not `ureq`, which sends a whole body before it reads.
+- `<name> help api` marks each stream's path.
+- `job follow` streams a job's events by reading them from the database ([jobs](help:jobs)): the runner keeps each event its command emits as a row.
 - No SSE, no WebSocket. A browser client, once one exists, gets an SSE encoding derived from the same events.
 
 ### `agent-cli help alignment`

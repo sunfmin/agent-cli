@@ -34,7 +34,8 @@ pub(crate) const VERSION: &str = "jobs.version";
 const CAP: &str = "jobs.cap";
 /// The runtime's own migration steps, run after the tool's on every open.
 /// Only ever appended.
-pub(crate) const STEPS: &[&str] = &["CREATE TABLE job (
+pub(crate) const STEPS: &[&str] = &[
+    "CREATE TABLE job (
         id INTEGER PRIMARY KEY,
         command TEXT NOT NULL,
         request TEXT NOT NULL,

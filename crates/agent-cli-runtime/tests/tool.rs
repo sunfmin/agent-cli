@@ -622,7 +622,12 @@ fn count_through(via: &Via) -> u64 {
     let pids = [pids, vec![child.id()]].concat();
     let mut peak = 0;
     while child.try_wait().unwrap().is_none() {
-        peak = pids.iter().map(|&pid| rss_kib(pid)).max().unwrap().max(peak);
+        peak = pids
+            .iter()
+            .map(|&pid| rss_kib(pid))
+            .max()
+            .unwrap()
+            .max(peak);
         thread::sleep(Duration::from_millis(50));
     }
     feeding.join().unwrap();
@@ -643,6 +648,7 @@ fn a_large_stdin_streams_through_in_bounded_memory() {
         Via::Served(served(&dir.join("served.db"), &[])),
     ] {
         let peak = count_through(&via);
+        println!("{} MiB through, {peak} KiB held at most", stream_mib());
         assert!(
             peak < STREAM_RSS_KIB,
             "{} MiB through, {peak} KiB held",
@@ -687,7 +693,12 @@ fn a_reader_closing_early_ends_quietly() {
         };
         assert_eq!(status.code(), Some(i32::from(REFUSED)));
         let mut stderr = String::new();
-        child.stderr.take().unwrap().read_to_string(&mut stderr).unwrap();
+        child
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_string(&mut stderr)
+            .unwrap();
         assert_eq!(stderr, "");
         // A server whose client left goes on answering.
         assert_eq!(via.run(&["note", "list"]), (json!({"notes": []}), 0));

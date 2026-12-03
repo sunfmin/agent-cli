@@ -357,7 +357,13 @@ fn main() -> ExitCode {
     let (db, cap) = (cli.db.as_deref(), cli.jobs.as_deref());
     let transport = |path: &str, request: Request| match &cli.server {
         Some(server) => call(server, path, &request).unwrap_or_else(Answer::from),
-        None => handle(db, cap, request, &mut io::empty(), &mut Events::to(&mut io::sink())),
+        None => handle(
+            db,
+            cap,
+            request,
+            &mut io::empty(),
+            &mut Events::to(&mut io::sink()),
+        ),
     };
     // A stream prints its own lines and answers its exit code.
     let streamed = |path: &str, request: Request| {
@@ -365,9 +371,11 @@ fn main() -> ExitCode {
             Some(server) => {
                 stream::call::<_, Answer>(server, path, &request, io::stdin(), &mut io::stdout())
             }
-            None => stream::here(&mut io::stdin().lock(), &mut io::stdout(), |input, events| {
-                handle(db, cap, request, input, events)
-            }),
+            None => stream::here(
+                &mut io::stdin().lock(),
+                &mut io::stdout(),
+                |input, events| handle(db, cap, request, input, events),
+            ),
         };
         ExitCode::from(code)
     };

@@ -123,8 +123,8 @@ mod http {
         let answered = authority(server)
             .ok_or_else(|| unreachable("not an http:// URL".to_owned()))
             .and_then(|authority| {
-                let socket =
-                    TcpStream::connect(authority).map_err(|error| unreachable(error.to_string()))?;
+                let socket = TcpStream::connect(authority)
+                    .map_err(|error| unreachable(error.to_string()))?;
                 let sending = socket
                     .try_clone()
                     .map_err(|error| unreachable(error.to_string()))?;
@@ -232,7 +232,9 @@ mod http {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => return Err(bad(status, error.to_string())),
             };
-            let printed = output.write_all(&buffer[..read]).and_then(|()| output.flush());
+            let printed = output
+                .write_all(&buffer[..read])
+                .and_then(|()| output.flush());
             if printed.is_err() {
                 return Ok(None);
             }
@@ -333,8 +335,7 @@ mod http {
     pub(crate) fn serve<Q, A>(
         mut request: tiny_http::Request,
         handle: &dyn Fn(Q, &mut dyn BufRead, &mut Events<'_>) -> A,
-    ) -> Result<(), (tiny_http::Request, Refusal)>
-    where
+    ) where
         Q: DeserializeOwned,
         A: Serialize + Outcome,
     {
@@ -347,7 +348,7 @@ mod http {
                 let refusal = Refusal::BadRequest {
                     message: error.to_string(),
                 };
-                return Err((request, refusal));
+                return crate::serve::respond::<A>(request, Err(refusal));
             }
         };
         let content_type =
@@ -365,7 +366,6 @@ mod http {
         });
         // A client that left has no one to end the body for.
         let _ = output.finish();
-        Ok(())
     }
 
     /// The bytes up to the first newline of `body`, read a byte at a time

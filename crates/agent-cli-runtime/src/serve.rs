@@ -169,13 +169,14 @@ impl Server {
                 let stream = route(request.method().as_str(), request.url(), &paths).is_ok()
                     && streams.iter().any(|stream| stream == request.url());
                 if stream {
-                    if let Err((request, refusal)) = crate::stream::serve(request, &*handle) {
-                        respond::<A>(request, Err(refusal));
-                    }
-                    return;
+                    return crate::stream::serve(request, &*handle);
                 }
                 answer(request, &paths, &|query| {
-                    handle(query, &mut std::io::empty(), &mut Events::to(&mut std::io::sink()))
+                    handle(
+                        query,
+                        &mut std::io::empty(),
+                        &mut Events::to(&mut std::io::sink()),
+                    )
                 });
             });
         }
@@ -193,7 +194,10 @@ fn answer<Q: DeserializeOwned, A: Serialize + Outcome>(
 }
 
 /// Answers `request` with `answered`, as JSON, under its status.
-fn respond<A: Serialize + Outcome>(request: tiny_http::Request, answered: Result<A, Refusal>) {
+pub(crate) fn respond<A: Serialize + Outcome>(
+    request: tiny_http::Request,
+    answered: Result<A, Refusal>,
+) {
     let (status, body) = match answered {
         Ok(answer) => (answer.http_status(), serde_json::to_string(&answer)),
         Err(refusal) => {
