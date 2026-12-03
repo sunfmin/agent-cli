@@ -30,20 +30,19 @@ fn main() {
         }
     }
     let release = std::env::var("AGENT_CLI_RELEASE").ok();
+    // Without a version tag (a clone made with --no-tags), the short hash.
     let describe = git(&[
-        "describe", "--tags", "--long", "--dirty", "--match", "v[0-9]*",
+        "describe", "--tags", "--long", "--dirty", "--always", "--match", "v[0-9]*",
     ]);
-    // Without a version tag (a clone made with --no-tags): the commit count and hash.
     let commits = git(&["rev-list", "--count", "HEAD"]);
-    let commit = git(&["describe", "--always", "--dirty", "--match", "v[0-9]*"]);
-    let found = version::Git {
-        describe: describe.as_deref(),
-        commits: commits.as_deref(),
-        commit: commit.as_deref(),
-    };
     let cargo_version = std::env::var("CARGO_PKG_VERSION").unwrap();
     println!(
         "cargo:rustc-env=AGENT_CLI_VERSION={}",
-        version::stamp(release.as_deref(), &found, &cargo_version)
+        version::stamp(
+            release.as_deref(),
+            describe.as_deref(),
+            commits.as_deref(),
+            &cargo_version
+        )
     );
 }
