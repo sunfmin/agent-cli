@@ -1,7 +1,8 @@
-A tool is one cargo workspace in Rust: pure crates decide, one effect crate acts.
+A tool is one cargo workspace in Rust: pure crates decide, one effect crate acts, a thin binary carries the command to it.
 
 - **Pure crates**, as many as the domain has parts. No I/O. Clock, environment and randomness arrive as arguments. `publish = false`.
-- **One effect crate**, the binary. It reads the world, asks the pure crates what to do, and does it. `main.rs` is one line calling `main(args) -> ExitCode`.
+- **One effect crate**, a library holding `handle(Request) -> Answer` ([handle](help:handle)). It reads the world, asks the pure crates what to do, and does it.
+- **One binary crate**: parse, `Request`, the transport, `Answer`, print, exit code; its cargo features choose the build ([serve](help:serve)). `main.rs` is one line calling `main(args) -> ExitCode`.
 
 ## Pure and effect
 
@@ -19,6 +20,6 @@ A tool is one cargo workspace in Rust: pure crates decide, one effect crate acts
 
 ## Dependencies
 
-Dependencies stay few: `clap` (derive, env), `agent-help`, `anyhow`, `serde`, `serde_json`.
+Dependencies stay few: `clap` (derive, env), `agent-help`, `anyhow`, `serde`, `serde_json`, and, for a tool that chose a capability, `agent-cli-runtime` with that capability's feature ([capabilities](help:capabilities)), which brings `rusqlite`, `tiny_http` and `ureq`. No async runtime.
 
 Reach other systems through their own CLIs, one module per command, the only place that builds its command line. No SDKs, no tokens handled. That module is a real seam, filled twice, by the command and by its stand-in on `PATH`, so it needs no trait: a trait or generic with one filler is indirection, not a seam.

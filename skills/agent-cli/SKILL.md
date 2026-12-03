@@ -47,16 +47,17 @@ Six beliefs, from which every other rule follows.
 1. **Decide purely, act thinly.** A decision is a function of its arguments and can be proved. An action touches the world and can only be tested. Keep them apart and make the second one small.
 2. **A rule is a type, not a habit.** What a checker can refuse, nobody has to remember.
 3. **One home per fact.** Everything else is derived from it or tested against it.
-4. **The process holds nothing.** Truth lives in the world. Read it again each run.
+4. **The process holds nothing.** Truth lives in the world (files, other CLIs, the tool's own database) and is read again each request, never cached in memory.
 5. **Answer; never ask, never help yourself.** Install nothing, log nobody in, prompt for nothing. Refuse, and give the line that fixes it.
 6. **The reader is literal.** It does not guess, read source, or see colour.
 
 ### `agent-cli help crates`
 
-A tool is one cargo workspace in Rust: pure crates decide, one effect crate acts.
+A tool is one cargo workspace in Rust: pure crates decide, one effect crate acts, a thin binary carries the command to it.
 
 - **Pure crates**, as many as the domain has parts. No I/O. Clock, environment and randomness arrive as arguments. `publish = false`.
-- **One effect crate**, the binary. It reads the world, asks the pure crates what to do, and does it. `main.rs` is one line calling `main(args) -> ExitCode`.
+- **One effect crate**, a library holding `handle(Request) -> Answer` ([handle](help:handle)). It reads the world, asks the pure crates what to do, and does it.
+- **One binary crate**: parse, `Request`, the transport, `Answer`, print, exit code; its cargo features choose the build ([serve](help:serve)). `main.rs` is one line calling `main(args) -> ExitCode`.
 
 #### Pure and effect
 
@@ -74,7 +75,7 @@ A tool is one cargo workspace in Rust: pure crates decide, one effect crate acts
 
 #### Dependencies
 
-Dependencies stay few: `clap` (derive, env), `agent-help`, `anyhow`, `serde`, `serde_json`.
+Dependencies stay few: `clap` (derive, env), `agent-help`, `anyhow`, `serde`, `serde_json`, and, for a tool that chose a capability, `agent-cli-runtime` with that capability's feature ([capabilities](help:capabilities)), which brings `rusqlite`, `tiny_http` and `ureq`. No async runtime.
 
 Reach other systems through their own CLIs, one module per command, the only place that builds its command line. No SDKs, no tokens handled. That module is a real seam, filled twice, by the command and by its stand-in on `PATH`, so it needs no trait: a trait or generic with one filler is indirection, not a seam.
 
@@ -114,11 +115,12 @@ No exemptions. Never add `#[flux::trusted]`, `#[flux::ignore]` or their equivale
 
 ### `agent-cli help output`
 
-Every command prints exactly one JSON object on stdout: that is the output contract.
+Every command prints exactly one JSON object on stdout, or a stream command one per line, the last its answer: that is the output contract.
 
 - A failure is `{"error": "…"}` and a non-zero exit. Warnings go to stderr.
 - An expected outcome is an answer with exit 0, not an error.
 - An error names every fault at once, each with the line that fixes it.
+- A stream command prints one `{"event": …}` per line before its answer, and its exit code is derived from that last line ([streams](help:streams)).
 - Any exception to these is named in the top-level help.
 
 #### Refusals
@@ -128,6 +130,7 @@ Every command prints exactly one JSON object on stdout: that is the output contr
 - A refused command changes nothing.
 - Collect every fault before answering; stop early only where past a fault nothing more can be known (a broken byte stream).
 - A command whose job is to fail a hook (a `check`) may exit non-zero on its finding: give it its own exit code, distinct from refusals, keep the refusal's shape, and name it in the top-level help. Exit codes are constants, placed in help by a placeholder.
+- The exit code, and for a served command the HTTP status, is derived from the refusal in the pure crate, never chosen where it is printed ([handle](help:handle)).
 
 ### `agent-cli help manual`
 
@@ -165,18 +168,137 @@ A tool whose help is not on agent-help yet (a hand-written `about`, `long_about`
 
 ### `agent-cli help state`
 
-The process holds nothing: the truth lives in the world, and each run reads it again.
+The process holds nothing: the truth lives in the world (files, other CLIs, the tool's own database), and each request reads it again, never from memory.
 
-- No daemon state, no cache that is the truth, no file only this tool understands.
+- No daemon state, no cache that is the truth, no file only this tool understands. The one exception is the tool's own database, its schema declared in code and exported as JSON by a command ([database](help:database)).
 - Every write is idempotent: run twice, same world.
 - Kill it anywhere and the next run finishes the job from what it reads.
 
 #### Writes
 
-- A write is whole: to a temp file beside the target, flushed, renamed over it, so a kill leaves the old file or the new.
+- A write is whole: to a temp file beside the target, flushed, renamed over it, so a kill leaves the old file or the new. A write to the tool's own database is one transaction instead.
 - Writes that may run at once take an exclusive lock on a file of its own (the rename replaces the target's inode); a read needs none. Without a lock, the help says to run one at a time.
 - Writing what is already there changes nothing, version included, and answers `"changed": false`.
 - A write answers `changed` and takes `--dry-run`, which decides from its arguments alone, reading no credential or environment, so it runs and is tested without them. A tool that only reads needs no dry run.
+
+### `agent-cli help handle`
+
+A command is data: clap parses it into a `Request`, one function `handle` answers it with an `Answer`, and the CLI only carries them.
+
+- `Request` and `Answer` are serde types in a pure crate. The `Answer` is the JSON the command prints ([output](help:output)); a refusal is an `Answer` too.
+- Every command runs through one function, `handle(Request) -> Answer`, in an effect library crate: the crate that reads the world, asks the pure crates, and acts.
+- The binary is: parse, `Request`, a transport, `Answer`, print, exit code. The transport is in-process (a call to `handle`) or HTTP to a server's `handle` ([serve](help:serve)); nothing else differs.
+- The HTTP API's bodies are `Request` and `Answer` themselves: there is no second schema of the API to keep in step.
+- The exit code and the HTTP status are both derived from the refusal, in the pure crate that holds the refusal codes, so a local run and a remote call answer the same: same JSON, same exit code.
+
+#### Which machine it reads
+
+- `handle` reads only the machine it runs on. Run locally, that is the caller's; served, the server's.
+- A command that needs the caller's machine (its files, its CLIs, its environment) has the client read it and put what it read in the `Request`, as the effect crate passes what it read to a pure crate. `handle` then decides from the `Request`, wherever it runs.
+- Each command's help says which side it reads: the caller's machine, through the `Request`, or the machine `handle` runs on.
+
+### `agent-cli help capabilities`
+
+Every tool has the core; a database, a server, jobs and streams are capabilities it chooses, and a tool that does not need one does not take it.
+
+- **The core**, in every tool: the pure crates, `handle` ([handle](help:handle)), the help, the gate, the fits (slimfit, truefit, docfit), the release.
+- **The capabilities**: `db` ([database](help:database)), `serve` ([serve](help:serve)), `jobs` ([jobs](help:jobs)), `stream` ([streams](help:streams)). `jobs` implies `db`.
+- They are chosen at `agent-cli new --with <capability>,…` and one is added later with `agent-cli add <capability>`. The tool records its choice, and the version of the skeleton it was made from, in `agent-cli.toml` at its root.
+- The rules of the database, the builds, HTTP and listening hold only for a tool with `db` or `serve`; a core tool has none of them.
+
+#### The runtime
+
+- What every tool would otherwise write again (opening and migrating the database, the HTTP transport and server, the job runner, the NDJSON stream) is one library, `agent-cli-runtime`, in the agent-cli repository, with the features `db`, `serve`, `jobs`, `stream`.
+- A tool depends on it from git, pinned to a commit, as on agent-help, with only the features it chose. An upgrade of the runtime is a bump of that commit.
+- A tool's repository holds only its own code: its `Request` and `Answer`, its `handle`, its list of migrations, its commands. Never a copy of the runtime: code copied into each tool and edited there cannot be brought back to one home.
+
+#### Not built yet
+
+`agent-cli new`, `add`, `doctor`, `next` and `upgrade`, and `agent-cli-runtime`, are rules this manual states before agent-cli has them: `agent-cli --help` lists what it answers today. Until each exists, follow its rule by hand: write the skeleton's files, `agent-cli.toml` included, as these topics say.
+
+### `agent-cli help database`
+
+A tool with `db` keeps its own data in one SQLite database that belongs to `handle`, not to a server, so a local run and a served one read and write the same way.
+
+- SQLite through `rusqlite`, its `bundled` feature, at the one version the runtime pins; the journal in WAL mode.
+- A write is one transaction: the database's data is never written by temp file and rename ([state](help:state)), and a kill leaves the transaction whole or not begun.
+- The default path is in the XDG data directory, `$XDG_DATA_HOME/<name>/<name>.db` (`~/.local/share` when unset); `--db <path>` or the environment variable `<NAME>_DB` overrides it.
+- `handle` reads it again on each request, holding nothing between them.
+
+#### Migrations
+
+- Opening the database migrates it, idempotently. Its version is SQLite's `user_version`; the steps are an ordered list in a pure crate, step `n` taking the store from version `n - 1` to `n`, each step and its `user_version` written in one transaction.
+- A store at a version newer than the binary knows is refused: `store_newer`, its fix to upgrade the tool. It is never written by an older binary.
+- Steps are only appended: a released step is never edited, since stores already past it will not run it again.
+
+#### Export
+
+The schema is declared in code, and a `db` command answers the whole store as JSON (`<name> db export`), so the database is never a file only this tool understands.
+
+### `agent-cli help serve`
+
+A tool with `serve` builds as one, two or three binaries of one name: local, server and client, chosen by cargo features of its one binary crate.
+
+#### Builds
+
+- `local`, the default: `handle` and the database in the process.
+- `serve`: adds `<name> serve`; needs `local`, since it serves the `handle` in the process.
+- `remote`: an HTTP client to a server's `handle`, chosen by `--server <url>` or the environment variable `<NAME>_SERVER`.
+- The builds: all-in-one, `local,serve,remote`; a server, `serve`; a client, `--no-default-features --features remote`, which has no `rusqlite` and no `handle` crate in it.
+- Each build's binary has the tool's one name. A release ships the all-in-one build ([release](help:release)).
+
+#### HTTP
+
+- HTTP/1.1 and JSON. Each command has one path, derived from clap's command tree: `POST /<command>/<subcommand>`. The request body is the `Request`, the response body the `Answer`, and the status is derived from the refusal as the exit code is ([handle](help:handle)).
+- `tiny_http` serves and `ureq` calls: no async runtime, no `tokio`. A request is served by `std::thread`.
+- `<name> help api`, made from the same help, lists every path with its command's line, so the API has no document of its own.
+
+#### Listening
+
+- `serve` listens on `127.0.0.1` by default, without auth.
+- A listen address that is not loopback is refused until the tool's own decision record decides its auth: the refusal names that fix. No tool serves another machine without one.
+
+### `agent-cli help jobs`
+
+A tool with `jobs` runs a long command as a job: a row of its database, run by a process of its own, answered at once and followed later.
+
+- Each command declares itself quick or a job, in its pure crate; its help says which.
+- A job command answers at once `{"job": "<id>", "status": "queued"}` with exit 0. With `--wait` it waits and answers the job's final `Answer`; `--timeout <seconds>` bounds the wait, and a timeout answers the job's state under an exit code of its own.
+- A job is a row of the tool's database, run by `<name> job run <id>` in its own process: spawned detached by the CLI, or by `serve`, with the same code.
+- Its subcommands: `job list`, `show`, `wait`, `follow`, `cancel`, `resume`.
+
+#### Lost and resumed
+
+- The runner beats a lease in the job's row. A job past its lease is lost, and any command that reads it answers so: none has to be running to notice.
+- A job is written in idempotent steps, each checkpointed in the database, so `job resume <id>` continues from the last one done.
+- A step that cannot be repeated (a payment, a message sent) fails the job if it was lost there, with the fix: run it again.
+- `serve` resumes its own lost jobs when it starts.
+
+#### How many run
+
+- At most N jobs run at once: by default half the cores, set by a flag or environment variable and kept in the database's config. The rest queue.
+- Each runner, as it ends, takes the next queued job. There is no daemon: the queue is the database, and the runners are processes and `std::thread`, never an async runtime.
+
+### `agent-cli help streams`
+
+A tool with `stream` has commands whose output is a stream: one JSON event per line, the last line its answer.
+
+- Each command declares itself a stream or not; its help says which.
+- A stream command's stdout is NDJSON: one `{"event": …}` per line, then its `Answer` as the last line. The exit code is derived from that last line, as any command's is from its answer ([output](help:output)).
+- Its `handle` also takes a reader and an event sink. Locally the reader is stdin and the sink is stdout.
+- Remotely, the client sends stdin as a chunked request body and the server answers a chunked body: both NDJSON, byte for byte what the CLI prints locally.
+- `job follow` streams a job's events by reading them from the database ([jobs](help:jobs)).
+- No SSE, no WebSocket. A browser client, once one exists, gets an SSE encoding derived from the same events.
+
+### `agent-cli help alignment`
+
+A tool is kept aligned with these rules by agent-cli itself: it reads a tool's repository and answers how it has drifted, each drift with its fix.
+
+- `agent-cli doctor` reads any tool's repository and answers its drift from the current rules, each finding with its fix.
+- A deliberate departure is declared in the tool's `agent-cli.toml`: the rule, and the decision record that decides it. A declared departure is no drift. One only written in a decision record's prose is drift: prose cannot be checked.
+- `agent-cli next --all` answers the same drift as tasks, in the form factorium's idle runs file (as `slimfit`, `truefit` and `docfit next --all` do). agent-cli never files an issue itself.
+- `agent-cli add <capability>` adds one capability ([capabilities](help:capabilities)).
+- `agent-cli upgrade`, with `--dry-run` to only say what it would do, rewrites the skeleton's files, each headed "generated by agent-cli, do not edit": `verify.sh`, `packaging/`, the CI workflow, the runtime's pinned commit. What the tool's own files need, it only reports.
 
 ### `agent-cli help every-tool`
 
@@ -244,6 +366,7 @@ In a private repository, that is only the machine the change is made on. It runs
 
 A release is a pushed version tag: `packaging/release.sh` builds all five platforms on a Mac, and the tap's release workflow signs and publishes the macOS binary.
 
+- A release ships the all-in-one build: every capability the tool chose, local, server and client in one binary ([serve](help:serve)).
 - Pushing tag `v<version>` marks a release. The tag must equal `Cargo.toml`'s version.
 - `packaging/release.sh build`, run on a Mac at the tag's commit, builds all five platforms on stable: the macOS universal binary (arm64 and x86_64) natively, Linux (arm64, x86_64; musl) with `cargo-zigbuild`, Windows (x86_64; msvc) with `cargo-xwin`. It refuses before building when a tool or target is missing, and names the line that installs it. It signs nothing and needs no secret.
 - The macOS universal binary is signed, notarized and published only by `sunfmin/homebrew-tap`'s release workflow. The repo publishes the Linux and Windows archives unsigned beside it: Linux in the same Homebrew formula, Windows through `sunfmin/scoop-bucket`.
@@ -271,5 +394,8 @@ Check each of these before a tool ships.
 - [ ] `agent_help::check` passes in a test, and help names nothing the reader cannot open
 - [ ] Every error carries the line that fixes it
 - [ ] Killing it mid-run and running it again loses nothing
+- [ ] Every command is a `Request` answered by `handle`; run locally and through `serve`, it answers the same JSON and exit code
+- [ ] Each command's help says which machine it reads, and, with `jobs` or `stream`, whether it is a job or a stream
+- [ ] `agent-cli doctor` finds no drift, or each departure is declared in `agent-cli.toml`
 - [ ] `packaging/release.sh build`, run on a Mac at the tag's commit, builds all five platforms, and the tap's release workflow publishes them
 - [ ] The installed `--version` equals the tag
