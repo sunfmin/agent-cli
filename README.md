@@ -6,6 +6,18 @@ A Claude Code skill: how to design and build command-line tools in Rust whose fi
 npx skills add sunfmin/agent-cli -g
 ```
 
+The binary, for macOS and Linux, and for Windows:
+
+```
+brew install sunfmin/tap/agent-cli
+scoop bucket add sunfmin https://github.com/sunfmin/scoop-bucket
+scoop install agent-cli
+```
+
+factorium cuts each release (`factorium.toml`'s `[cut]`) with
+`packaging/release.sh`, as `agent-cli help release` says; `packaging/release.sh
+doctor` names what a Mac lacks to build all five platforms.
+
 The rules are the help of the binary `agent-cli` (`crates/agent-cli`): `agent-cli --help` lists them, `agent-cli help all` prints them whole, each topic's Markdown in `crates/agent-cli-rules/src/help/`. The skill, [`skills/agent-cli/SKILL.md`](skills/agent-cli/SKILL.md), is generated from it; after changing the help, rewrite it:
 
 ```

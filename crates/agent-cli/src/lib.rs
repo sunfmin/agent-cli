@@ -3,6 +3,10 @@
 
 use std::{ffi::OsString, process::ExitCode};
 
+// build.rs runs it to stamp the version; compiled here too, for its tests.
+#[cfg_attr(not(test), allow(dead_code))]
+mod version;
+
 use agent_help::Help;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, error::ErrorKind};
 
@@ -14,6 +18,7 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, error::ErrorKind}
 #[derive(Parser)]
 #[command(
     name = "agent-cli",
+    version = env!("AGENT_CLI_VERSION"),
     verbatim_doc_comment,
     disable_help_subcommand = true
 )]
@@ -62,7 +67,15 @@ fn answer(help: &Help, args: impl IntoIterator<Item = OsString>) -> Result<Strin
     let matches = match command.try_get_matches_from(args) {
         Ok(matches) => matches,
         // `--help` and `-h`, at any depth: clap answers from the manual.
-        Err(error) if error.kind() == ErrorKind::DisplayHelp => return Ok(error.to_string()),
+        // `--version` and `-V`: `agent-cli <version>`, as build.rs stamped it.
+        Err(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
+            ) =>
+        {
+            return Ok(error.to_string());
+        }
         Err(error) => return Err(error.to_string().trim_end().to_owned()),
     };
     let cli = Cli::from_arg_matches(&matches).map_err(|error| error.to_string())?;
