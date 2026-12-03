@@ -313,6 +313,12 @@ fn a_job_waited_answers_what_its_command_answers_quick() {
     let dir = scratch("quick");
     let quick = Via::local(&dir.join("quick.db"));
     a_job_answers_what_its_command_answers_quick(&Via::local(&dir.join("local.db")), &quick);
+}
+
+#[test]
+fn a_served_job_waited_answers_what_its_command_answers_quick() {
+    let dir = scratch("served-quick");
+    let quick = Via::local(&dir.join("quick.db"));
     let served = Via::Served(served(&dir.join("served.db"), &[]));
     a_job_answers_what_its_command_answers_quick(&served, &quick);
 }
@@ -347,7 +353,7 @@ fn ran(via: &Via) -> Vec<Value> {
 /// again.
 #[cfg(unix)]
 fn a_killed_runner_s_job_resumes_from_its_last_checkpoint(via: &Via) {
-    let (queued, _) = via.run(&["note", "import", "3", "--step-ms", "600"]);
+    let (queued, _) = via.run(&["note", "import", "3", "--step-ms", "300"]);
     let job = queued["job"].as_str().unwrap();
     kill_in_its_second_step(via, job);
     let lost = via.until(job, |state| state["status"] == "lost");
@@ -377,9 +383,14 @@ fn a_killed_runner_s_job_resumes_from_its_last_checkpoint(via: &Via) {
 #[test]
 #[cfg(unix)]
 fn a_killed_runner_s_job_is_lost_and_resumed() {
-    let dir = scratch("lost");
-    a_killed_runner_s_job_resumes_from_its_last_checkpoint(&Via::local(&dir.join("local.db")));
-    let served = Via::Served(served(&dir.join("served.db"), &[]));
+    let db = scratch("lost").join("notes.db");
+    a_killed_runner_s_job_resumes_from_its_last_checkpoint(&Via::local(&db));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_killed_served_runner_s_job_is_lost_and_resumed() {
+    let served = Via::Served(served(&scratch("served-lost").join("notes.db"), &[]));
     a_killed_runner_s_job_resumes_from_its_last_checkpoint(&served);
 }
 
@@ -387,7 +398,7 @@ fn a_killed_runner_s_job_is_lost_and_resumed() {
 #[cfg(unix)]
 fn a_job_lost_in_a_step_that_cannot_be_repeated_fails_there() {
     let via = Via::local(&scratch("once").join("notes.db"));
-    let (queued, _) = via.run(&["note", "import", "3", "--step-ms", "600", "--once"]);
+    let (queued, _) = via.run(&["note", "import", "3", "--step-ms", "300", "--once"]);
     let job = queued["job"].as_str().unwrap();
     kill_in_its_second_step(&via, job);
     via.until(job, |state| state["status"] == "lost");
@@ -406,7 +417,7 @@ fn a_job_lost_in_a_step_that_cannot_be_repeated_fails_there() {
 fn serve_resumes_its_lost_jobs_when_it_starts() {
     let db = scratch("restart").join("notes.db");
     let local = Via::local(&db);
-    let (queued, _) = local.run(&["note", "import", "2", "--step-ms", "600"]);
+    let (queued, _) = local.run(&["note", "import", "2", "--step-ms", "300"]);
     let job = queued["job"].as_str().unwrap();
     kill_in_its_second_step(&local, job);
     local.until(job, |state| state["status"] == "lost");
@@ -450,9 +461,16 @@ fn a_second_job_waits_for_the_first(via: &Via, cap: &[&str]) {
 
 #[test]
 fn with_the_cap_at_one_a_second_job_waits_for_the_first() {
-    let dir = scratch("cap");
-    a_second_job_waits_for_the_first(&Via::local(&dir.join("local.db")), &["--jobs", "1"]);
-    let served = Via::Served(served(&dir.join("served.db"), &["--jobs", "1"]));
+    let db = scratch("cap").join("notes.db");
+    a_second_job_waits_for_the_first(&Via::local(&db), &["--jobs", "1"]);
+}
+
+#[test]
+fn with_a_served_cap_at_one_a_second_job_waits_for_the_first() {
+    let served = Via::Served(served(
+        &scratch("served-cap").join("notes.db"),
+        &["--jobs", "1"],
+    ));
     a_second_job_waits_for_the_first(&served, &[]);
 }
 
