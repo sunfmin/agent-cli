@@ -1,0 +1,10 @@
+{
+  "tree": "07a75dd262e5d1c7cc206eaeaad303f0f496b4e1+d1fba762150c532c",
+  "lines": 918,
+  "serves": "agent-cli#12",
+  "considered": "reusing new's write() for upgrade (it stages a whole new dir; upgrade replaces files in place); a separate pure crate for drift (the skeleton's templates and render are what drift and align read); toml/toml_edit for agent-cli.toml (a dependency Flux cannot check, for three keys and departures)",
+  "reviewer": "codex:01a23cf0-a164-72a3-9f85-ab27fe48666d:default",
+  "author": "claude-code:df320a4d-0eef-588b-a4f4-e8a9df22849a:opus",
+  "cut": "In crates/agent-cli/src/lib.rs, share one clap argument group for add and upgrade and one count helper for doctor and next that takes rule or task keys before JSON conversion. In crates/agent-cli-skeleton/src/record.rs, split the top-level lines from the tables once, compute where missing keys go, and emit the rewritten lines in one pass to remove the added flag and duplicate insertion loop. In crates/agent-cli-skeleton/src/drift.rs, share the missing and stale skeleton finding construction while keeping their distinct messages. These cuts are based on the supplied diff because workspace access was unavailable.",
+  "answer": "Made all three: a flattened Rewrite args struct for add and upgrade; one counts() over rule codes or task kinds; record::rewrite reads the top lines once, puts missing keys before the first key, one pass without the added flag (written as loops: Flux panics projecting filter/map chains); one Missing|Stale arm in drift::skeleton. The rest is the four commands, their tests and the skeleton's header, which the issue asks for."
+}

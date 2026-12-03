@@ -17,8 +17,9 @@ steps = ["packaging/release.sh cut $FACTORIUM_VERSION"]
 formula = "sunfmin/tap/agent-cli"
 limit = 2700
 
-# What finds debt, not regressions: each fit files its tasks as issues here.
+# What finds debt, not regressions: each fit files its tasks as issues here,
+# and agent-cli, built from this tree, its drift from its own rules.
 [idle]
-tasks = "slimfit --version && truefit --version && docfit --version && slimfit next --all --sample 5 && truefit next --all && docfit next --all"
+tasks = "slimfit --version && truefit --version && docfit --version && slimfit next --all --sample 5 && truefit next --all && docfit next --all && cargo build --quiet -p agent-cli && target/debug/agent-cli next --all"
 every = 86400
 limit = 3600

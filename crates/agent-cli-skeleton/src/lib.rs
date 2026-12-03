@@ -15,9 +15,14 @@
 extern crate flux_alloc;
 extern crate flux_core;
 
+pub mod align;
+pub mod drift;
+pub mod generated;
+pub mod record;
+
 /// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
 /// raised whenever a template changes what a new tool gets.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// The longest name a tool may have.
 pub const MAX_NAME: usize = 40;
@@ -85,6 +90,12 @@ pub enum Refusal {
     NotEmpty,
     /// The target is a file, not a directory.
     NotADirectory,
+    /// `add` and `upgrade` found no `agent-cli.toml` recording a `skeleton`: they rewrite only what `agent-cli new` wrote, and `agent-cli doctor` answers what a tool made by hand lacks.
+    NoSkeleton,
+    /// `agent-cli.toml` records a skeleton newer than this agent-cli's, {const:SKELETON}: upgrade agent-cli first.
+    NewerSkeleton,
+    /// Neither `agent-cli.toml`'s `name` nor the workspace's first member, `crates/<name>`, names the tool.
+    NoName,
 }
 
 impl Refusal {
@@ -124,6 +135,39 @@ pub struct File {
 pub struct Plan {
     pub files: Vec<File>,
     pub findings: Vec<Finding>,
+}
+
+/// The tool's repository, as the effect crate reads it: paths are relative
+/// to its root and use `/`.
+pub trait Tree {
+    /// The file at `path`, if it is one and holds UTF-8.
+    fn read(&self, path: &str) -> Option<String>;
+    /// The names of what the directory `dir` holds, none if it is no
+    /// directory.
+    fn entries(&self, dir: &str) -> Vec<String>;
+}
+
+/// What a tool's files are pinned to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pins {
+    /// The agent-cli commit its agent-help and agent-cli-runtime are at.
+    pub agent_cli: String,
+    /// The Flux revision of its spec crates.
+    pub flux: String,
+    /// The nightly its `gate.sh` runs.
+    pub toolchain: String,
+}
+
+impl Pins {
+    /// What this binary pins a tool to: the commit it was built from, this
+    /// workspace's Flux and nightly.
+    pub fn current() -> Pins {
+        Pins {
+            agent_cli: String::from(AGENT_CLI_COMMIT),
+            flux: String::from(env!("AGENT_CLI_FLUX_REV")),
+            toolchain: String::from(env!("AGENT_CLI_TOOLCHAIN")),
+        }
+    }
 }
 
 /// What the effect crate found where the tool is to go.
@@ -221,10 +265,12 @@ pub fn plan(
         }),
     }
     match tool {
-        Some(tool) if faults.is_empty() => Ok(Plan {
-            files: files(&tool, &chosen, release),
-            findings: findings(&chosen, release),
-        }),
+        Some(tool) if faults.is_empty() => {
+            let files = headed(files(&tool, &chosen, release, &Pins::current()));
+            let mut findings = drift::of_new(&Written(&files));
+            findings.extend(patterns(&chosen));
+            Ok(Plan { files, findings })
+        }
         _ => Err(faults),
     }
 }
@@ -257,17 +303,12 @@ fn capabilities(with: &[String], faults: &mut Vec<Fault>) -> Vec<Capability> {
     chosen
 }
 
-/// Every file of the skeleton, filled for `tool`.
-fn files(tool: &Name, chosen: &[Capability], release: bool) -> Vec<File> {
-    let mut with = String::new();
-    for (capability, _) in chosen {
-        if !with.is_empty() {
-            with.push_str(", ");
-        }
-        with.push('"');
-        with.push_str(capability);
-        with.push('"');
-    }
+/// Every file of the skeleton, filled for `tool` pinned to `pins`, each as
+/// its template writes it, unheaded.
+fn files(tool: &Name, chosen: &[Capability], release: bool, pins: &Pins) -> Vec<File> {
+    let names: Vec<&str> = chosen.iter().map(|(capability, _)| *capability).collect();
+    let with = record::written(&names);
+    let with = with.trim_start_matches('[').trim_end_matches(']');
     let snake = tool.snake();
     let skeleton = VERSION.to_string();
     let env = agent_cli_runtime_pure::env_name(tool.0, "");
@@ -275,12 +316,12 @@ fn files(tool: &Name, chosen: &[Capability], release: bool) -> Vec<File> {
         ("{{name}}", tool.0),
         ("{{crate}}", snake.as_str()),
         ("{{env}}", env.as_str()),
-        ("{{with}}", with.as_str()),
+        ("{{with}}", with),
         ("{{release}}", if release { "true" } else { "false" }),
         ("{{skeleton}}", skeleton.as_str()),
-        ("{{agent_cli}}", AGENT_CLI_COMMIT),
-        ("{{flux}}", env!("AGENT_CLI_FLUX_REV")),
-        ("{{toolchain}}", env!("AGENT_CLI_TOOLCHAIN")),
+        ("{{agent_cli}}", pins.agent_cli.as_str()),
+        ("{{flux}}", pins.flux.as_str()),
+        ("{{toolchain}}", pins.toolchain.as_str()),
     ];
     let mut files = Vec::new();
     for (path, template, executable) in TEMPLATES {
@@ -291,6 +332,52 @@ fn files(tool: &Name, chosen: &[Capability], release: bool) -> Vec<File> {
         });
     }
     files
+}
+
+/// `files` as written: each headed as the skeleton's, but the record.
+fn headed(files: Vec<File>) -> Vec<File> {
+    files
+        .into_iter()
+        .map(|file| File {
+            contents: if file.path == record::PATH {
+                file.contents
+            } else {
+                generated::headed(&file.path, &file.contents)
+            },
+            ..file
+        })
+        .collect()
+}
+
+/// The files `new` plans, read as the tree they will be.
+struct Written<'a>(&'a [File]);
+
+impl Tree for Written<'_> {
+    fn read(&self, path: &str) -> Option<String> {
+        self.0
+            .iter()
+            .find(|file| file.path == path)
+            .map(|file| file.contents.clone())
+    }
+
+    fn entries(&self, dir: &str) -> Vec<String> {
+        let mut entries: Vec<String> = Vec::new();
+        for file in self.0 {
+            let rest = match dir {
+                "" => Some(file.path.as_str()),
+                _ => file
+                    .path
+                    .strip_prefix(dir)
+                    .and_then(|rest| rest.strip_prefix('/')),
+            };
+            if let Some((entry, _)) = rest.map(|rest| rest.split_once('/').unwrap_or((rest, "")))
+                && !entries.iter().any(|seen| seen == entry)
+            {
+                entries.push(String::from(entry));
+            }
+        }
+        entries
+    }
 }
 
 /// `template` with each section the tool's choice drops left out, and
@@ -382,31 +469,15 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
     filled
 }
 
-/// What the new tool lacks that this skeleton does not write yet, and each
-/// capability's pattern, which is not the tool's own.
-fn findings(chosen: &[Capability], release: bool) -> Vec<Finding> {
-    let mut findings = vec![Finding {
-        finding: String::from(
-            "the fits (slimfit, truefit, docfit) are not in gate.sh, and there is no README or skill yet",
-        ),
-        fix: String::from(
-            "add each fit to gate.sh with its own init, and write the README and skills/<tool>/SKILL.md as `agent-cli help manual` says",
-        ),
-    }];
+/// Each chosen capability's pattern, which is not the tool's own.
+fn patterns(chosen: &[Capability]) -> Vec<Finding> {
+    let mut findings = Vec::new();
     for (capability, topic) in chosen {
         findings.push(Finding {
             finding: format!(
                 "`{capability}` is wired to agent-cli-runtime around a pattern, not the tool's own code"
             ),
             fix: format!("replace the pattern with the tool's own as `agent-cli help {topic}` says"),
-        });
-    }
-    if release {
-        findings.push(Finding {
-            finding: String::from("the release (packaging/, the CI workflow) is not written yet"),
-            fix: String::from(
-                "write it as `agent-cli help release` says, or make the tool with --no-release",
-            ),
         });
     }
     findings
