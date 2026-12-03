@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**`check` only finds what answers find, plus nothing**: then nothing ever requires the text, and a gap stays silent — the failure ruff's `OptionsMetadata` has for fields without `#[option]`.",
+  "source": "docs/adr/0004-check-is-stricter-than-an-answer.md:10",
+  "why": "a rejected option of its ADR: the code promises the opposite, registered from the decision's own sentence"
+}

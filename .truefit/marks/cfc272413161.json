@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The manual grows with every argument, a global one once per command.",
+  "source": "docs/adr/0005-the-manual-repeats-each-command-s-usage-and-arguments.md:12",
+  "why": "a consequence the ADR accepts (the manual's size), not a promise any check could hold"
+}

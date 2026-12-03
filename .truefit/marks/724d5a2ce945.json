@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**The index without the tool's usage and arguments**: shorter, but the global arguments would then be shown only under each command, and the tool's own answer would differ from the head of the whole manual for no reader's gain.",
+  "source": "docs/adr/0007-help-answers-the-index-and-help-all-the-whole-manual.md:10",
+  "why": "a rejected option of its ADR: the code promises the opposite, registered from the decision's own sentence"
+}

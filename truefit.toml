@@ -1,0 +1,54 @@
+# What truefit holds here: each promise docs/adr/*.md makes, tied to the test
+# that keeps it (`truefit --help`, "truefit promise").
+[promises]
+sources = ["CLAUDE.md", "docs/adr/*.md"]
+# nextest prints `<binary> <test>`; truefit matches a name after `::`.
+tests = "cargo nextest list --workspace --message-format oneline | sed 's/ /::/'"
+
+[[promise]]
+name = "missing-help-does-not-compile"
+says = "a code added to the enum is in the manual, and one with no doc comment or `#[help]` is a compile error naming it"
+source = "docs/adr/0001-a-table-is-an-enum-and-missing-help-does-not-compile.md:3"
+check = ["test every_variant_is_an_entry_in_declaration_order_named_in_snake_case, compile_errors"]
+
+[[promise]]
+name = "help-at-any-depth"
+says = "`--help` works at any depth, even when required arguments are missing"
+source = "docs/adr/0003-a-command-s-group-is-its-help-heading.md:5"
+check = ["test clap_answers_every_help_flag_from_the_manual"]
+
+[[promise]]
+name = "check-is-stricter-than-an-answer"
+says = "It finds every fault an answer finds"
+source = "docs/adr/0004-check-is-stricter-than-an-answer.md:3"
+check = ["test a_command_without_text_is_a_fault_hidden_or_not, every_fault_is_named_at_once, clap_refuses_a_broken_manual_naming_every_fault"]
+
+[[promise]]
+name = "the-example-checks-its-manual"
+says = "`examples/plans.rs` does, as `the_manual_is_whole`"
+source = "docs/adr/0004-check-is-stricter-than-an-answer.md:14"
+check = ["test the_manual_is_whole"]
+
+[[promise]]
+name = "the-manual-repeats-each-command-s-answer"
+says = "each command's place in it is that command's answer one heading level down, its usage and arguments included"
+source = "docs/adr/0005-the-manual-repeats-each-command-s-usage-and-arguments.md:3"
+check = ["test a_command_s_place_in_the_manual_is_its_answer_one_level_down, a_command_s_answer_lists_its_usage_then_its_arguments_positional_first"]
+
+[[promise]]
+name = "a-global-argument-under-every-command"
+says = "A global argument is listed under every command it reaches, in the manual too."
+source = "docs/adr/0005-the-manual-repeats-each-command-s-usage-and-arguments.md:3"
+check = ["test a_global_argument_is_listed_on_every_command_it_reaches, the_manual_lists_the_tool_s_arguments_and_each_command_s"]
+
+[[promise]]
+name = "headings-nest-where-placed"
+says = "so the manual's outline is one tree"
+source = "docs/adr/0006-a-text-is-written-as-a-page-and-its-headings-nest-where-it-is-placed.md:3"
+check = ["test a_command_alone_keeps_its_sections_as_written, a_topic_alone_keeps_its_sections_as_written, in_the_manual_each_heading_nests_under_its_command_or_topic_with_its_usage"]
+
+[[promise]]
+name = "help-all-answers-the-whole-manual"
+says = "`Help::topic_help(\"all\")` answers the whole manual"
+source = "docs/adr/0007-help-answers-the-index-and-help-all-the-whole-manual.md:5"
+check = ["test help_all_answers_the_whole_manual, a_topic_named_all_is_a_fault, a_topic_that_does_not_open_with_a_sentence_is_a_fault_naming_it"]

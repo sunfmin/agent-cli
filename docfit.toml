@@ -1,0 +1,15 @@
+ignore = ["crates/agent-help/tests/**"]
+
+# This repo's documents, each under its kind (`docfit check --help`).
+[documents]
+"GLOSSARY.md" = "glossary"
+"README.md" = "readme"
+"docs/adr/0001-a-table-is-an-enum-and-missing-help-does-not-compile.md" = "adr"
+"docs/adr/0002-a-tool-names-its-binary-once.md" = "adr"
+"docs/adr/0003-a-command-s-group-is-its-help-heading.md" = "adr"
+"docs/adr/0004-check-is-stricter-than-an-answer.md" = "adr"
+"docs/adr/0005-the-manual-repeats-each-command-s-usage-and-arguments.md" = "adr"
+"docs/adr/0006-a-text-is-written-as-a-page-and-its-headings-nest-where-it-is-placed.md" = "adr"
+"docs/adr/0007-help-answers-the-index-and-help-all-the-whole-manual.md" = "adr"
+"skills/agent-cli/.skill-spec.md" = "skill"
+"skills/agent-cli/SKILL.md" = "skill"

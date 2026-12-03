@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**`all` as a name each tool handles in its own `help` command**: every tool would repeat it, and could spell it differently.",
+  "source": "docs/adr/0007-help-answers-the-index-and-help-all-the-whole-manual.md:12",
+  "why": "a rejected option of its ADR: the code promises the opposite, registered from the decision's own sentence"
+}

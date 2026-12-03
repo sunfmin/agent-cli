@@ -38,6 +38,5 @@ the newest the tap has: `brew install sunfmin/tap/flux-toolchain`. It brings
 the `cargo-flux`, `fixpoint` and `z3` it was built with, and nothing here pins
 or builds any of them; the Flux crates in `Cargo.toml` are at the revision
 `brew info sunfmin/tap/flux-toolchain` names),
-clippy and nextest, on the nightly `gate.sh` names; the fleet works the
-backlog as
-[`docs/agents/afkconvoy.md`](docs/agents/afkconvoy.md) says.
+clippy, slimfit, truefit and docfit, on the nightly `gate.sh` names. factorium
+works the backlog and runs `./gate.sh` as its fast gate (`factorium.toml`).

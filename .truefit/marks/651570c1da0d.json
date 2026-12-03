@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**Commands' text only in the manual, their arguments only in their own answer**: a shorter manual, but an agent that read it must still run `<command> --help` once per command to learn its flags, and the manual is no longer everything the tool's help says.",
+  "source": "docs/adr/0005-the-manual-repeats-each-command-s-usage-and-arguments.md:7",
+  "why": "a rejected option of its ADR: the code promises the opposite, registered from the decision's own sentence"
+}

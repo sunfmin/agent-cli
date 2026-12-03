@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "`Help::topic_help(\"all\")` answers the whole manual, so every tool shares the name with no code of its own, and `check` fails on a topic named `all`, which that name would hide, and on a topic that does not open with a sentence, whose line would be empty.",
+  "source": "docs/adr/0007-help-answers-the-index-and-help-all-the-whole-manual.md:5"
+}

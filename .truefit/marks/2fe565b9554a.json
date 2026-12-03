@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "`--help` is answered by clap itself: `Help::clap()` returns the tool's command with `override_help` set on every command, the tool's to the whole manual (to the index since ADR 0007) and each subcommand's to its own text, so `--help` works at any depth, even when required arguments are missing.",
+  "source": "docs/adr/0003-a-command-s-group-is-its-help-heading.md:5"
+}

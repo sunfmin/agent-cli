@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "A tool's manual is whole only if it runs `check` in a test; `examples/plans.rs` does, as `the_manual_is_whole`.",
+  "source": "docs/adr/0004-check-is-stricter-than-an-answer.md:14"
+}
