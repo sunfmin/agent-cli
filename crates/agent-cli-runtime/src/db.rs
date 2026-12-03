@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use rusqlite::{Connection, TransactionBehavior, types::ValueRef};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, types::ValueRef};
 use serde_json::{Map, Value};
 
 use crate::{Places, Refusal, env_name, next_step, store_path};
@@ -28,7 +28,9 @@ impl Store {
     /// its version in one transaction, so a kill leaves it at one version or
     /// the next and the next open goes on. A store already at the last
     /// step's version is not written; one past it is refused,
-    /// `store_newer`. Steps are only ever appended.
+    /// `store_newer`. Steps are only ever appended. With `jobs`, the
+    /// runtime's own steps, its job tables, are migrated the same way after
+    /// the tool's, their version kept in the table `runtime_config`.
     pub fn open(name: &str, db: Option<&Path>, steps: &[&str]) -> Result<Store, Refusal> {
         let path = Store::path(name, db)?;
         if let Some(directory) = path.parent() {
@@ -39,7 +41,13 @@ impl Store {
         connection
             .query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))
             .map_err(failed)?;
-        migrate(&mut connection, steps)?;
+        migrate(&mut connection, steps, Kept::UserVersion)?;
+        #[cfg(feature = "jobs")]
+        migrate(
+            &mut connection,
+            crate::jobs::STEPS,
+            Kept::Config(crate::jobs::VERSION),
+        )?;
         Ok(Store { connection })
     }
 
@@ -116,22 +124,68 @@ impl Store {
     }
 }
 
+/// Where a list of steps keeps the store's version of it.
+#[derive(Clone, Copy)]
+enum Kept {
+    /// SQLite's `user_version`: the tool's own steps.
+    UserVersion,
+    /// The row of `runtime_config` with this key: the runtime's.
+    #[cfg_attr(not(feature = "jobs"), allow(dead_code))]
+    Config(&'static str),
+}
+
+impl Kept {
+    fn read(self, connection: &Connection) -> Result<i64, Refusal> {
+        match self {
+            Kept::UserVersion => version(connection),
+            Kept::Config(key) => {
+                connection
+                    .execute_batch(
+                        "CREATE TABLE IF NOT EXISTS runtime_config \
+                         (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+                    )
+                    .map_err(failed)?;
+                let value: Option<String> = connection
+                    .query_row(
+                        "SELECT value FROM runtime_config WHERE key = ?1",
+                        [key],
+                        |row| row.get(0),
+                    )
+                    .optional()
+                    .map_err(failed)?;
+                Ok(value.and_then(|value| value.parse().ok()).unwrap_or(0))
+            }
+        }
+    }
+
+    fn write(self, connection: &Connection, version: i64) -> Result<(), Refusal> {
+        match self {
+            Kept::UserVersion => connection.pragma_update(None, "user_version", version),
+            Kept::Config(key) => connection
+                .execute(
+                    "INSERT OR REPLACE INTO runtime_config (key, value) VALUES (?1, ?2)",
+                    (key, version.to_string()),
+                )
+                .map(|_| ()),
+        }
+        .map_err(failed)
+    }
+}
+
 /// Runs the steps the store has not, one transaction each, reading its
 /// version again inside each, so two processes opening it at once run each
 /// step once.
-fn migrate(connection: &mut Connection, steps: &[&str]) -> Result<(), Refusal> {
+fn migrate(connection: &mut Connection, steps: &[&str], kept: Kept) -> Result<(), Refusal> {
     loop {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(failed)?;
-        let version = version(&transaction)?;
+        let version = kept.read(&transaction)?;
         let Some(step) = next_step(version, steps.len())? else {
             return Ok(());
         };
         transaction.execute_batch(steps[step]).map_err(failed)?;
-        transaction
-            .pragma_update(None, "user_version", version + 1)
-            .map_err(failed)?;
+        kept.write(&transaction, version + 1)?;
         transaction.commit().map_err(failed)?;
     }
 }
@@ -160,7 +214,7 @@ fn json(value: ValueRef<'_>) -> Value {
 }
 
 /// SQLite's or the file system's failure, as the runtime's refusal.
-fn failed(error: impl std::fmt::Display) -> Refusal {
+pub(crate) fn failed(error: impl std::fmt::Display) -> Refusal {
     Refusal::Store {
         message: error.to_string(),
     }

@@ -28,9 +28,11 @@ fn export_writes_each_kind_of_value_as_json() {
             [],
         )
         .unwrap();
+    let export = store.export().unwrap();
+    assert_eq!(export["version"], 1);
     assert_eq!(
-        store.export().unwrap(),
-        json!({"version": 1, "tables": {"a\"b": [{"n": 1, "r": 1.5, "t": "x", "b": "00ff", "z": null}]}})
+        export["tables"]["a\"b"],
+        json!([{"n": 1, "r": 1.5, "t": "x", "b": "00ff", "z": null}])
     );
 }
 

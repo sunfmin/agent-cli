@@ -19,15 +19,12 @@ pub struct Api {
 
 impl Api {
     /// The API of the tool whose clap command is `command`: every command
-    /// that has no subcommands, under each top-level command except those
-    /// named in `local`, which the binary answers itself (`help`, `serve`).
+    /// that has no subcommands, except those under the paths named in
+    /// `local`, which the binary answers itself: `help`, `serve`, and with
+    /// jobs `job/run` and `job/follow`.
     pub fn new(command: &Command, local: &[&str]) -> Api {
         let mut commands = Vec::new();
-        for command in command.get_subcommands() {
-            if !local.contains(&command.get_name()) {
-                walk(command, &mut vec![command.get_name()], &mut commands);
-            }
-        }
+        walk(command, &mut Vec::new(), local, &mut commands);
         Api { commands }
     }
 
@@ -58,17 +55,27 @@ impl Api {
     }
 }
 
-/// Adds `command`, named by `names` from the top, or each command under it.
-fn walk<'a>(command: &'a Command, names: &mut Vec<&'a str>, commands: &mut Vec<(String, String)>) {
+/// Adds `command`, named by `names` from the top, or each command under it,
+/// but none under a path in `local`.
+fn walk<'a>(
+    command: &'a Command,
+    names: &mut Vec<&'a str>,
+    local: &[&str],
+    commands: &mut Vec<(String, String)>,
+) {
+    let path = path_of(names);
+    if local.contains(&path.trim_start_matches('/')) {
+        return;
+    }
     if !command.has_subcommands() {
         let about = command.get_about().map(ToString::to_string);
         let line = about.as_deref().and_then(|about| about.lines().next());
-        commands.push((path_of(names), line.unwrap_or_default().to_owned()));
+        commands.push((path, line.unwrap_or_default().to_owned()));
         return;
     }
     for sub in command.get_subcommands() {
         names.push(sub.get_name());
-        walk(sub, names, commands);
+        walk(sub, names, local, commands);
         names.pop();
     }
 }
