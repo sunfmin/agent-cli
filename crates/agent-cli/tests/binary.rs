@@ -163,7 +163,7 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
             .lines()
             .filter(|line| !line.starts_with('#'))
             .collect::<Vec<_>>(),
-        ["skeleton = 1", "with = []", "release = true"]
+        ["skeleton = 2", "with = []", "release = true"]
     );
     let main = fs::read_to_string(dir.join("crates/demo/src/main.rs")).unwrap();
     assert_eq!(main.lines().count(), 3, "{main}");
@@ -320,13 +320,28 @@ fn a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40() {
 }
 
 /// The skeleton's Rust is as rustfmt writes it for any name, the shortest
-/// and the longest: its gate's `cargo fmt --check` holds whatever the name.
+/// and the longest, and any capabilities: its gate's `cargo fmt --check`
+/// holds whatever the tool is.
 #[test]
 fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
-    for name in ["a".to_owned(), format!("{}c", "ab-".repeat(13))] {
-        let dir = scratch(&format!("fmt-{}", name.len()));
-        let (answer, code) = run_json(&["new", &name, "--dir", dir.to_str().unwrap()]);
-        assert_eq!(code, 0, "{answer}");
+    let capabilities = ["db", "serve", "jobs", "stream"];
+    let names = ["a".to_owned(), format!("{}c", "ab-".repeat(13))];
+    for (name, chosen) in names
+        .iter()
+        .flat_map(|name| (0..16).map(move |chosen: usize| (name, chosen)))
+    {
+        let with: Vec<&str> = (0..4)
+            .filter(|bit| chosen & (1 << bit) != 0)
+            .map(|bit| capabilities[bit])
+            .collect();
+        let with = with.join(",");
+        let dir = scratch(&format!("fmt-{}-{chosen}", name.len()));
+        let mut args = vec!["new", name, "--dir", dir.to_str().unwrap()];
+        if !with.is_empty() {
+            args.extend(["--with", &with]);
+        }
+        let (answer, code) = run_json(&args);
+        assert_eq!(code, 0, "{with}: {answer}");
         let rust: Vec<&str> = answer["written"]
             .as_array()
             .unwrap()
@@ -341,7 +356,7 @@ fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
             .expect("rustfmt runs");
         assert!(
             output.status.success(),
-            "{name}:\n{}",
+            "{name} --with {with}:\n{}",
             String::from_utf8_lossy(&output.stdout)
         );
         fs::remove_dir_all(&dir).unwrap();

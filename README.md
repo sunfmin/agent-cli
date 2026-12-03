@@ -63,4 +63,4 @@ step. factorium works the backlog and runs it as its fast gate
 [`sunfmin/tap/flux-toolchain`](https://github.com/sunfmin/flux-toolchain), the
 newest the tap has: `brew install sunfmin/tap/flux-toolchain`.
 
-Last, `./gate.sh` writes the bare sample, `agent-cli new demo`, into a temp dir and runs its own `./gate.sh`: a broken template cannot land.
+Last, `./gate.sh` writes the bare sample, `agent-cli new demo`, and the full one, `--with db,serve,jobs,stream`, into a temp dir and runs each one's own `./gate.sh`: a broken template cannot land.

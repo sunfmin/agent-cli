@@ -1,8 +1,10 @@
 # How factorium gates this repo: gate.sh is the one definition of "may land".
 [gate]
 fast = "./gate.sh"
-# About twice what `./gate.sh` took from an empty target on a quiet host.
-fast_limit = 30
+# About twice what `./gate.sh` took from an empty target on a quiet host:
+# 51.5s with target/sample empty, 28.4s with it warm, the full sample's gate
+# (--with db,serve,jobs,stream) among its steps.
+fast_limit = 100
 # Records a command rewrites whole: on a merge conflict take either side and
 # run it again.
 regenerated = [".slimfit/baseline.json", ".docfit/baseline.json"]

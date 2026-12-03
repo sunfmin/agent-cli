@@ -1,14 +1,231 @@
 //! `{{name}}`'s effect crate: `handle` answers every command. It reads the
 //! world, asks `{{crate}}_core` what to do, and does it; the binary calls it
-//! in-process.
+//! in-process, and with `serve` a server calls it for a client.
+// {{#db}}
+//!
+//! It keeps the tool's store with `agent_cli_runtime::db::Store`, migrated
+//! by `{{crate}}_core::STEPS` each time it opens it.
+// {{/db}}
+// {{#jobs}}
+//!
+//! `fill` is a job: `handle` queues it, and the runner the runtime spawns,
+//! `{{name}} job run <id>`, runs it in checkpointed steps.
+// {{/jobs}}
+// {{#stream}}
+//!
+//! `count` is a stream: it reads its input a chunk at a time and emits an
+//! event as it goes.
+// {{/stream}}
 
+// {{#stream|jobs}}
+use std::io::BufRead;
+// {{/stream|jobs}}
+// {{#db}}
+use std::path::PathBuf;
+// {{/db}}
+// {{#db|stream}}
+
+use agent_cli_runtime::Refusal;
+// {{#db}}
+use agent_cli_runtime::db::Store;
+// {{/db}}
+// {{#jobs}}
+use agent_cli_runtime::jobs::{JobCommand, Jobs, Steps};
+// {{/jobs}}
+// {{#stream|jobs}}
+use agent_cli_runtime::stream::Events;
+// {{/stream|jobs}}
+
+// Apart from the imports above, so its place does not hang on the name.
+// {{/db|stream}}
 use {{crate}}_core::{Answer, Request};
+// {{#db}}
+use {{crate}}_core::{BINARY, Finding, STEPS};
+// {{/db}}
+// {{#db}}
+
+/// What the process that runs `handle` was given, on its own machine: where
+/// its store is (`--db`; else `{{name}}`'s environment or XDG data
+/// directory, as the runtime finds it).
+#[derive(Clone, Debug, Default)]
+pub struct Process {
+    /// `--db`.
+    pub db: Option<PathBuf>,
+    // {{#jobs}}
+    /// `--jobs`: how many jobs may run at once.
+    pub jobs: Option<String>,
+    // {{/jobs}}
+}
+// {{/db}}
 
 /// Answers `request`: the one function every command runs through.
+// {{#stream|jobs}}
+/// A stream command reads `input` and emits on `events`; the others do
+/// neither.
+// {{/stream|jobs}}
+// {{^db}}
+// {{^stream}}
 pub fn handle(request: Request) -> Answer {
+// {{/stream}}
+// {{#stream}}
+pub fn handle(request: Request, input: &mut dyn BufRead, events: &mut Events<'_>) -> Answer {
+// {{/stream}}
+// {{/db}}
+// {{#db}}
+// {{^stream|jobs}}
+pub fn handle(process: &Process, request: Request) -> Answer {
+// {{/stream|jobs}}
+// {{#stream|jobs}}
+pub fn handle(
+    process: &Process,
+    request: Request,
+    input: &mut dyn BufRead,
+    events: &mut Events<'_>,
+) -> Answer {
+// {{/stream|jobs}}
+// {{/db}}
+    // {{#jobs}}
+    // {{^stream}}
+    // Only a stream command reads its input, and `job follow` reads none.
+    let _ = input;
+    // {{/stream}}
+    // {{/jobs}}
     match request {
+        // {{^db}}
         Request::Doctor => Answer::Doctor {
             findings: Vec::new(),
         },
+        // {{/db}}
+        // {{#db}}
+        Request::Doctor => doctor(process),
+        Request::DbExport => export(process).unwrap_or_else(Answer::from),
+        // {{/db}}
+        // {{#jobs}}
+        Request::Fill { wait } => match jobs(process) {
+            Ok(jobs) => jobs.submit("/fill", &request, wait),
+            Err(refusal) => refusal.into(),
+        },
+        Request::Job(JobCommand::Follow { job }) => match jobs(process) {
+            Ok(jobs) => jobs.follow(&job, events),
+            Err(refusal) => refusal.into(),
+        },
+        Request::Job(command) => match jobs(process) {
+            Ok(jobs) => jobs.answer(command, |steps, events, request| match request {
+                Request::Fill { .. } => fill(process, steps, events).unwrap_or_else(Answer::from),
+                _ => Answer::from(Refusal::BadRequest {
+                    message: String::from("only `fill` runs as a job"),
+                }),
+            }),
+            Err(refusal) => refusal.into(),
+        },
+        // {{/jobs}}
+        // {{#stream}}
+        Request::Count { every } => count(input, events, every).unwrap_or_else(Answer::from),
+        // {{/stream}}
     }
 }
+// {{#db}}
+
+/// `doctor`: opens the store, migrating it, and reads its table; what
+/// stops it is a finding.
+fn doctor(process: &Process) -> Answer {
+    let read = Store::open(BINARY, process.db.as_deref(), STEPS).and_then(|mut store| {
+        store
+            .connection()
+            .query_row("SELECT count(*) FROM entry", [], |row| row.get::<_, i64>(0))
+            .map_err(failed)
+    });
+    let findings = match read {
+        Ok(_) => Vec::new(),
+        Err(refusal) => vec![Finding {
+            finding: refusal.message(),
+            fix: refusal.fix(),
+        }],
+    };
+    Answer::Doctor { findings }
+}
+
+/// `db export`: the whole store, as JSON.
+fn export(process: &Process) -> Result<Answer, Refusal> {
+    let export = Store::open(BINARY, process.db.as_deref(), STEPS)?.export()?;
+    Ok(Answer::Exported {
+        version: export["version"].clone(),
+        tables: export["tables"].clone(),
+    })
+}
+
+/// What SQLite refused, as the runtime's refusal.
+fn failed(error: rusqlite::Error) -> Refusal {
+    Refusal::Store {
+        message: error.to_string(),
+    }
+}
+// {{/db}}
+// {{#jobs}}
+
+/// The tool's jobs, in its store.
+fn jobs(process: &Process) -> Result<Jobs, Refusal> {
+    Jobs::new(
+        BINARY,
+        process.db.as_deref(),
+        STEPS,
+        process.jobs.as_deref(),
+    )
+}
+
+/// Resumes every lost job from its last checkpoint, as `serve` does when it
+/// starts: the ids it resumed.
+pub fn resume_lost(process: &Process) -> Result<Vec<String>, Refusal> {
+    jobs(process)?.resume_lost()
+}
+
+/// `fill`, a job of two steps, each checkpointed: each adds an entry unless
+/// it is there and emits its id. A step may run again after a kill, so each
+/// leaves the store as one run would.
+fn fill(process: &Process, steps: &mut Steps, events: &mut Events<'_>) -> Result<Answer, Refusal> {
+    let mut filled = Vec::new();
+    for text in ["one", "two"] {
+        filled.push(steps.step(|| {
+            let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
+            let connection = store.connection();
+            connection
+                .execute("INSERT OR IGNORE INTO entry (text) VALUES (?1)", [text])
+                .map_err(failed)?;
+            let id: i64 = connection
+                .query_row("SELECT id FROM entry WHERE text = ?1", [text], |row| {
+                    row.get(0)
+                })
+                .map_err(failed)?;
+            // Emitted inside the step: a resumed job does not emit it again.
+            events.emit(&serde_json::json!({ "entry": id }))?;
+            Ok(id)
+        })?);
+    }
+    Ok(Answer::Filled { filled })
+}
+// {{/jobs}}
+// {{#stream}}
+
+/// `count`: the lines and bytes of `input`, read a chunk at a time, an
+/// event `{"lines": <n>}` each `every` lines.
+fn count(input: &mut dyn BufRead, events: &mut Events<'_>, every: u64) -> Result<Answer, Refusal> {
+    let (mut lines, mut bytes) = (0u64, 0u64);
+    loop {
+        let chunk = input.fill_buf().map_err(|error| Refusal::BadRequest {
+            message: error.to_string(),
+        })?;
+        if chunk.is_empty() {
+            return Ok(Answer::Counted { lines, bytes });
+        }
+        let read = chunk.len();
+        for _ in chunk.iter().filter(|&&byte| byte == b'\n') {
+            lines += 1;
+            if every > 0 && lines % every == 0 {
+                events.emit(&serde_json::json!({ "lines": lines }))?;
+            }
+        }
+        input.consume(read);
+        bytes += read as u64;
+    }
+}
+// {{/stream}}

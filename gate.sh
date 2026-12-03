@@ -45,18 +45,26 @@ truefit contract
 # factorium`).
 slimfit check
 
-# The skeleton `agent-cli new` writes, with no capability, passes its own
-# gate as written, so a broken template cannot land. Its agent-help is this
-# tree's: the commit the skeleton pins it to is not on GitHub until it lands,
-# and cargo fetches a pinned commit even when it is patched.
-sample=$(mktemp -d)
-trap 'rm -rf "$sample"' EXIT
+# The skeleton `agent-cli new` writes passes its own gate as written, so a
+# broken template cannot land: the bare sample, with no capability, and the
+# full one, with all four, whose gate also runs its tests against a server,
+# from its client build and from its all-in-one build. Their agent-help and
+# agent-cli-runtime are this tree's: the commit the skeleton pins them to is
+# not on GitHub until it lands, and cargo fetches a pinned commit even when
+# it is patched.
+samples=$(mktemp -d)
+trap 'rm -rf "$samples"' EXIT
 cargo build --quiet -p agent-cli
-target/debug/agent-cli new demo --dir "$sample/demo" >/dev/null
-pinned='^agent-help = { git = "https://github.com/sunfmin/agent-cli", rev = "[0-9a-f]*" }$'
-grep -q "$pinned" "$sample/demo/Cargo.toml" || {
-    echo "gate: the skeleton's Cargo.toml no longer pins agent-help as $pinned: say here how the sample takes this tree's agent-help" >&2
-    exit 1
-}
-sed -i.pinned "s|$pinned|agent-help = { path = \"$PWD/crates/agent-help\" }|" "$sample/demo/Cargo.toml"
-CARGO_TARGET_DIR="$PWD/target/sample" "$sample/demo/gate.sh"
+pinned='^\([a-z-]*\) = { git = "https://github.com/sunfmin/agent-cli", rev = "[0-9a-f]*" }$'
+for with in "" db,serve,jobs,stream; do
+    sample="$samples/demo${with:+-full}"
+    target/debug/agent-cli new demo --dir "$sample" ${with:+--with "$with"} >/dev/null
+    expected=agent-help${with:+,agent-cli-runtime}
+    found=$(sed -n "s|$pinned|\1|p" "$sample/Cargo.toml" | paste -sd, -)
+    if [ "$found" != "$expected" ]; then
+        echo "gate: the sample's Cargo.toml pins $found, not $expected, as $pinned: say here how the sample takes this tree's crates" >&2
+        exit 1
+    fi
+    sed -i.pinned "s|$pinned|\1 = { path = \"$PWD/crates/\1\" }|" "$sample/Cargo.toml"
+    CARGO_TARGET_DIR="$PWD/target/sample" "$sample/gate.sh"
+done

@@ -1,7 +1,14 @@
 //! How a new tool's files look: the skeleton `agent-cli new` writes, each
 //! file an embedded template under `templates/` (verify.sh is this repo's
-//! own), filled with the tool's name and what it is pinned to. Pure: the
-//! effect crate reads the target directory and writes what [`plan`] answers.
+//! own), filled with the tool's name and what it is pinned to, and holding
+//! the code of each capability it chose. Pure: the effect crate reads the
+//! target directory and writes what [`plan`] answers.
+//!
+//! A template holds every capability's code in sections, each kept or
+//! dropped whole: a line ending in `{{#db}}` opens one kept when the tool
+//! chose `db`, `{{^db}}` one kept when it did not, and `{{/db}}` closes it.
+//! A section may name several, `{{#stream|jobs}}`, kept when it chose any;
+//! sections nest, and the marker lines are never written.
 
 // Flux's refinements of the standard library: without them a slice has no
 // length Flux knows of. Both are empty outside Flux.
@@ -10,7 +17,7 @@ extern crate flux_core;
 
 /// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
 /// raised whenever a template changes what a new tool gets.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// The longest name a tool may have.
 pub const MAX_NAME: usize = 40;
@@ -134,7 +141,7 @@ pub enum Target {
 
 /// Each capability a tool may choose beyond the core, in the order
 /// `agent-cli.toml` lists them: its name, as `--with` writes it, and the
-/// topic of agent-cli's manual that says how to add it.
+/// topic of agent-cli's manual that says how to make it the tool's own.
 const CAPABILITIES: [Capability; 4] = [
     ("db", "database"),
     ("serve", "serve"),
@@ -263,9 +270,11 @@ fn files(tool: &Name, chosen: &[Capability], release: bool) -> Vec<File> {
     }
     let snake = tool.snake();
     let skeleton = VERSION.to_string();
+    let env = agent_cli_runtime_pure::env_name(tool.0, "");
     let values = [
         ("{{name}}", tool.0),
         ("{{crate}}", snake.as_str()),
+        ("{{env}}", env.as_str()),
         ("{{with}}", with.as_str()),
         ("{{release}}", if release { "true" } else { "false" }),
         ("{{skeleton}}", skeleton.as_str()),
@@ -277,11 +286,91 @@ fn files(tool: &Name, chosen: &[Capability], release: bool) -> Vec<File> {
     for (path, template, executable) in TEMPLATES {
         files.push(File {
             path: fill(path, &values),
-            contents: fill(template, &values),
+            contents: fill(&sections(template, chosen), &values),
             executable,
         });
     }
     files
+}
+
+/// `template` with each section the tool's choice drops left out, and
+/// every marker line.
+fn sections(template: &str, chosen: &[Capability]) -> String {
+    let mut kept = String::new();
+    // How many sections are open, and how many were when the outermost
+    // dropped one opened: none, while every open section is kept.
+    let mut depth: usize = 0;
+    let mut dropped_at: Option<usize> = None;
+    for line in template.split_inclusive('\n') {
+        match marker(line, chosen) {
+            Line::Open { kept: shown } => {
+                depth = depth.saturating_add(1);
+                if dropped_at.is_none() && !shown {
+                    dropped_at = Some(depth);
+                }
+            }
+            Line::Close => {
+                if dropped_at == Some(depth) {
+                    dropped_at = None;
+                }
+                depth = depth.saturating_sub(1);
+            }
+            Line::Text => {
+                if dropped_at.is_none() {
+                    kept.push_str(line);
+                }
+            }
+        }
+    }
+    kept
+}
+
+/// What a line of a template is to its sections.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Line {
+    /// It opens a section, `{{#names}}` (kept when one of `names` is
+    /// chosen) or `{{^names}}` (when none is): whether it is kept.
+    Open { kept: bool },
+    /// It closes the innermost section, `{{/names}}`.
+    Close,
+    /// Any other line.
+    Text,
+}
+
+/// What `line` is to its template's sections, for a tool that chose
+/// `chosen`.
+fn marker(line: &str, chosen: &[Capability]) -> Line {
+    let Some((_, inner)) = line.trim_end().rsplit_once("{{") else {
+        return Line::Text;
+    };
+    let Some(inner) = inner.strip_suffix("}}") else {
+        return Line::Text;
+    };
+    if let Some(names) = inner.strip_prefix('#') {
+        Line::Open {
+            kept: any_chosen(names, chosen),
+        }
+    } else if let Some(names) = inner.strip_prefix('^') {
+        Line::Open {
+            kept: !any_chosen(names, chosen),
+        }
+    } else if inner.starts_with('/') {
+        Line::Close
+    } else {
+        Line::Text
+    }
+}
+
+/// Whether any capability of `names`, `|`-separated, is chosen.
+fn any_chosen(names: &str, chosen: &[Capability]) -> bool {
+    for name in names.split('|') {
+        for (capability, _) in chosen {
+            if *capability == name {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// `template` with each placeholder replaced by its value.
@@ -293,7 +382,8 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
     filled
 }
 
-/// What the new tool lacks that this skeleton does not write yet.
+/// What the new tool lacks that this skeleton does not write yet, and each
+/// capability's pattern, which is not the tool's own.
 fn findings(chosen: &[Capability], release: bool) -> Vec<Finding> {
     let mut findings = vec![Finding {
         finding: String::from(
@@ -306,9 +396,9 @@ fn findings(chosen: &[Capability], release: bool) -> Vec<Finding> {
     for (capability, topic) in chosen {
         findings.push(Finding {
             finding: format!(
-                "`{capability}` is recorded in agent-cli.toml, but its code is not written yet"
+                "`{capability}` is wired to agent-cli-runtime around a pattern, not the tool's own code"
             ),
-            fix: format!("write it as `agent-cli help {topic}` says"),
+            fix: format!("replace the pattern with the tool's own as `agent-cli help {topic}` says"),
         });
     }
     if release {
@@ -320,4 +410,41 @@ fn findings(chosen: &[Capability], release: bool) -> Vec<Finding> {
         });
     }
     findings
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CAPABILITIES, TEMPLATES};
+
+    /// A section opened by a line ending in `{{#names}}` or `{{^names}}` is
+    /// closed by one ending in `{{/names}}`, the same names, each a
+    /// capability: a section left open or misnamed would drop code no test
+    /// of one sample shows.
+    #[test]
+    fn every_section_names_capabilities_and_closes() {
+        for (path, template, _) in TEMPLATES {
+            let mut open = Vec::new();
+            for (number, line) in template.lines().enumerate() {
+                let at = format!("{path}:{}", number + 1);
+                let Some((_, marker)) = line.trim_end().rsplit_once("{{") else {
+                    continue;
+                };
+                let Some(marker) = marker.strip_suffix("}}") else {
+                    continue;
+                };
+                if let Some(names) = marker.strip_prefix('#').or(marker.strip_prefix('^')) {
+                    for name in names.split('|') {
+                        let known = CAPABILITIES
+                            .iter()
+                            .any(|(capability, _)| *capability == name);
+                        assert!(known, "{at}: `{name}` is no capability");
+                    }
+                    open.push(names);
+                } else if let Some(names) = marker.strip_prefix('/') {
+                    assert_eq!(open.pop(), Some(names), "{at}: closes what is not open");
+                }
+            }
+            assert!(open.is_empty(), "{path}: {open:?} never closed");
+        }
+    }
 }

@@ -7,10 +7,25 @@ publish.workspace = true
 
 [dependencies]
 agent-help.workspace = true
+# {{#db|serve|stream}}
+# {{^jobs}}
+# The runtime's refusals and answers, with no store: the client build has
+# this crate too.
+agent-cli-runtime.workspace = true
+# {{/jobs}}
+# {{/db|serve|stream}}
+# {{#jobs}}
+# The runtime's refusals and answers and the `job` command, with no store:
+# the client build has this crate too.
+agent-cli-runtime = { workspace = true, features = ["job-command"] }
+# {{/jobs}}
 flux-alloc.workspace = true
 flux-core.workspace = true
 flux-rs.workspace = true
 serde.workspace = true
+# {{#db}}
+serde_json.workspace = true
+# {{/db}}
 
 # `cargo flux` (through ../../verify.sh) checks every function of this crate,
 # and ../../gate.sh fails unless none is trusted or ignored.

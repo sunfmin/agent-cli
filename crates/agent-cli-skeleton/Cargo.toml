@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+agent-cli-runtime-pure = { path = "../agent-cli-runtime-pure" }
 agent-help = { path = "../agent-help" }
 flux-alloc.workspace = true
 flux-core.workspace = true

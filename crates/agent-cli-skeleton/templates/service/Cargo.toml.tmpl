@@ -7,3 +7,29 @@ publish.workspace = true
 
 [dependencies]
 {{name}}-core = { path = "../{{name}}-core" }
+# {{#stream|jobs}}
+serde_json.workspace = true
+# {{/stream|jobs}}
+# {{#db|stream}}
+
+# Its store, its jobs and its streams: the client build has none of them.
+[dependencies.agent-cli-runtime]
+workspace = true
+features = [
+    # {{#db}}
+    "db",
+    # {{/db}}
+    # {{#jobs}}
+    "jobs",
+    # {{/jobs}}
+    # {{#stream}}
+    "stream",
+    # {{/stream}}
+]
+# {{/db|stream}}
+# {{#db}}
+
+[dependencies.rusqlite]
+# The runtime's, at its version: `handle` writes the tool's tables with it.
+version = "=0.42.0"
+# {{/db}}
