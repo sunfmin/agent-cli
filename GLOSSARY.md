@@ -57,8 +57,32 @@ A crate that decides and does no I/O; Flux checks every function of it.
 _Avoid_: core, lib
 
 **Effect crate**:
-The one crate that reads the world, asks the pure crates, and acts: the binary.
+The one crate that reads the world, asks the pure crates, and acts: a library holding `handle`, which the binary calls in-process or a server serves.
 _Avoid_: shell, runtime
+
+**Handle**:
+`handle(Request) -> Answer`, the one function every command of a tool runs through; the binary only parses, carries and prints.
+_Avoid_: dispatcher, controller
+
+**Request**:
+A command as data: what clap parsed, as a serde type in a pure crate, and the body of its HTTP call.
+_Avoid_: payload, params
+
+**Answer**:
+What a command answers, the JSON object it prints and the body of its HTTP response; its exit code and HTTP status are derived from it.
+_Avoid_: response, result
+
+**Capability**:
+One of `db`, `serve`, `jobs`, `stream`: what a tool chooses beyond the core, recorded in the tool's agent-cli.toml.
+_Avoid_: plugin, module, extension
+
+**Job**:
+A command run as a row of the tool's database by a process of its own, in checkpointed steps, under a lease.
+_Avoid_: task, background process
+
+**Drift**:
+Where a tool's repository departs from the current rules without declaring it in the tool's agent-cli.toml.
+_Avoid_: lint, violation
 
 **Output contract**:
 Every command prints exactly one JSON object on stdout; a failure is `{"error": "…"}` and a non-zero exit.

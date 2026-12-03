@@ -19,4 +19,5 @@ ignore = [
 "docs/adr/0006-a-text-is-written-as-a-page-and-its-headings-nest-where-it-is-placed.md" = "adr"
 "docs/adr/0007-help-answers-the-index-and-help-all-the-whole-manual.md" = "adr"
 "docs/adr/0008-the-rules-are-agent-cli-s-help-and-its-skill-is-generated.md" = "adr"
+"docs/adr/0009-a-command-is-data-and-a-tool-chooses-its-capabilities.md" = "adr"
 "skills/agent-cli/.skill-spec.md" = "skill"
