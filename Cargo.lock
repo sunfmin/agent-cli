@@ -29,6 +29,7 @@ version = "0.1.0"
 dependencies = [
  "agent-cli-runtime",
  "agent-cli-runtime-pure",
+ "chunked_transfer",
  "clap",
  "rusqlite",
  "serde",

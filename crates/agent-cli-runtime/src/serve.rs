@@ -1,13 +1,17 @@
 //! A tool's `handle` over HTTP (`agent-cli help serve`): [`Server`] serves
 //! it, [`call`] carries a `Request` to it, [`Api`] names its paths. The
 //! bodies are the tool's `Request` and `Answer` themselves, as JSON, and the
-//! status is the answer's ([`Outcome::http_status`]).
+//! status is the answer's ([`Outcome::http_status`]). With `stream`, a
+//! stream command's path is served by [`Server::run_streams`] and called by
+//! [`crate::stream::call`].
 
 use std::{net::SocketAddr, sync::Arc, thread};
 
 use clap::{ArgMatches, Command};
 use serde::{Serialize, de::DeserializeOwned};
 
+#[cfg(feature = "stream")]
+use crate::stream::Events;
 use crate::{Outcome, Refusal, Refused, api_item, listen, path_of, route};
 
 /// The tool's HTTP API: one path per command of its clap tree.
@@ -15,17 +19,35 @@ pub struct Api {
     /// Each command's path and the first line of its help, in the tree's
     /// order.
     commands: Vec<(String, String)>,
+    /// The paths of the stream commands.
+    streams: Vec<String>,
 }
 
 impl Api {
     /// The API of the tool whose clap command is `command`: every command
     /// that has no subcommands, except those under the paths named in
     /// `local`, which the binary answers itself: `help`, `serve`, and with
-    /// jobs `job/run` and `job/follow`.
+    /// jobs `job/run`.
     pub fn new(command: &Command, local: &[&str]) -> Api {
         let mut commands = Vec::new();
         walk(command, &mut Vec::new(), local, &mut commands);
-        Api { commands }
+        Api {
+            commands,
+            streams: Vec::new(),
+        }
+    }
+
+    /// The same API, the commands at `paths` streams (`/note/count`; with
+    /// jobs `/job/follow`): [`Server::run_streams`] serves them as such and
+    /// `help api` says so.
+    pub fn streams(mut self, paths: &[&str]) -> Api {
+        self.streams = paths.iter().map(|path| (*path).to_owned()).collect();
+        self
+    }
+
+    /// Whether the command at `path` is a stream.
+    pub fn is_stream(&self, path: &str) -> bool {
+        self.streams.iter().any(|stream| stream == path)
     }
 
     /// Every command's path.
@@ -38,7 +60,7 @@ impl Api {
     pub fn markdown(&self) -> String {
         let mut markdown = String::new();
         for (path, line) in &self.commands {
-            markdown.push_str(&api_item(path, line));
+            markdown.push_str(&api_item(path, line, self.is_stream(path)));
         }
         markdown
     }
@@ -123,6 +145,41 @@ impl Server {
             thread::spawn(move || answer(request, &paths, &*handle));
         }
     }
+
+    /// Answers as [`Server::run`] does, `handle` a stream tool's, which
+    /// also takes a reader and an event sink: a stream command, one of
+    /// `api`'s [`Api::streams`], reads the request's body after its first
+    /// line, the `Request`, and answers its events and its answer as a
+    /// chunked body, status 200, as each is emitted; any other command
+    /// reads nothing and its events go nowhere.
+    #[cfg(feature = "stream")]
+    pub fn run_streams<Q, A, H>(self, api: &Api, handle: H)
+    where
+        Q: DeserializeOwned,
+        A: Serialize + Outcome,
+        H: Fn(Q, &mut dyn std::io::BufRead, &mut Events<'_>) -> A + Send + Sync + 'static,
+    {
+        let handle = Arc::new(handle);
+        let paths = Arc::new(api.paths());
+        let streams = Arc::new(api.streams.clone());
+        for request in self.http.incoming_requests() {
+            let (handle, paths) = (Arc::clone(&handle), Arc::clone(&paths));
+            let streams = Arc::clone(&streams);
+            thread::spawn(move || {
+                let stream = route(request.method().as_str(), request.url(), &paths).is_ok()
+                    && streams.iter().any(|stream| stream == request.url());
+                if stream {
+                    if let Err((request, refusal)) = crate::stream::serve(request, &*handle) {
+                        respond::<A>(request, Err(refusal));
+                    }
+                    return;
+                }
+                answer(request, &paths, &|query| {
+                    handle(query, &mut std::io::empty(), &mut Events::to(&mut std::io::sink()))
+                });
+            });
+        }
+    }
 }
 
 /// Answers one request.
@@ -131,7 +188,13 @@ fn answer<Q: DeserializeOwned, A: Serialize + Outcome>(
     paths: &[String],
     handle: &dyn Fn(Q) -> A,
 ) {
-    let (status, body) = match served(&mut request, paths, handle) {
+    let answered = served(&mut request, paths, handle);
+    respond(request, answered);
+}
+
+/// Answers `request` with `answered`, as JSON, under its status.
+fn respond<A: Serialize + Outcome>(request: tiny_http::Request, answered: Result<A, Refusal>) {
+    let (status, body) = match answered {
         Ok(answer) => (answer.http_status(), serde_json::to_string(&answer)),
         Err(refusal) => {
             let refused = Refused::from(refusal);
