@@ -20,7 +20,10 @@ pub const MAX_NAME: usize = 40;
 pub const AGENT_CLI_COMMIT: &str = env!("AGENT_CLI_COMMIT");
 
 /// Each file of the skeleton: where it goes (a template itself), its
-/// template's file under `templates/`, and whether it is executable.
+/// template's file under `templates/`, and whether it is executable. A
+/// template that is a manifest is `Cargo.toml.tmpl`: cargo, fetching this
+/// repo as a git dependency, parses every file named `Cargo.toml` in it
+/// (../../tests/manifests.sh holds that none is a template).
 macro_rules! templates {
     ($(($path:literal, $template:literal, $executable:literal)),* $(,)?) => {
         [$(($path, include_str!(concat!("../templates/", $template)), $executable)),*]
