@@ -21,4 +21,5 @@ ignore = [
 "docs/adr/0008-the-rules-are-agent-cli-s-help-and-its-skill-is-generated.md" = "adr"
 "docs/adr/0009-a-command-is-data-and-a-tool-chooses-its-capabilities.md" = "adr"
 "docs/adr/0010-the-skeleton-is-embedded-templates-and-the-gate-runs-its-gate.md" = "adr"
+"docs/adr/0011-only-a-release-build-outside-git-must-name-its-commit.md" = "adr"
 "skills/agent-cli/.skill-spec.md" = "skill"
