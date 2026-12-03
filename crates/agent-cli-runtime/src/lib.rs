@@ -57,10 +57,11 @@ pub struct Refused {
 
 impl From<Refusal> for Refused {
     fn from(refusal: Refusal) -> Refused {
+        let (message, fix) = refusal.said();
         let fault = Fault {
             code: refusal.code().to_owned(),
-            message: refusal.message(),
-            fix: refusal.fix(),
+            message,
+            fix,
         };
         Refused {
             error: fault.message.clone(),

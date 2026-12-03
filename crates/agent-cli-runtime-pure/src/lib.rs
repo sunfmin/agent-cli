@@ -58,60 +58,59 @@ impl Refusal {
 
     /// What was refused, in one sentence.
     pub fn message(&self) -> String {
-        match self {
-            Refusal::StoreNewer { store, known } => format!(
-                "the store is at version {store}, and this binary knows versions 0 to {known}"
-            ),
-            Refusal::NoStorePath { env } => format!(
-                "no --db, no {env}, no XDG_DATA_HOME and no home directory say where the store is"
-            ),
-            Refusal::Store { message } => format!("the store: {message}"),
-            Refusal::BadListen { listen } => {
-                format!("{listen} is not an IP address and a port")
-            }
-            Refusal::ListenFailed { listen, message } => {
-                format!("{listen} could not be listened on: {message}")
-            }
-            Refusal::NotLoopback { listen } => format!("{listen} is not a loopback address"),
-            Refusal::UnknownPath { method, path } => {
-                format!("no command answers {method} {path}")
-            }
-            Refusal::BadRequest { message } => {
-                format!("the request is not one this tool reads: {message}")
-            }
-            Refusal::Unreachable { server, message } => {
-                format!("the server {server} could not be reached: {message}")
-            }
-            Refusal::BadAnswer { status, message } => format!(
-                "the server answered HTTP {status} with something that is not this tool's answer: {message}"
-            ),
-        }
+        self.said().0
     }
 
     /// The one thing to do about it.
     pub fn fix(&self) -> String {
-        match self {
-            Refusal::StoreNewer { .. } => {
-                "upgrade the tool to the version that wrote the store, then run the command again"
-                    .to_owned()
-            }
-            Refusal::NoStorePath { env } => format!("pass --db <path>, or set {env}"),
-            Refusal::Store { .. } => {
-                "check that the store's path is a file this user can write, then run the command again"
-                    .to_owned()
-            }
-            Refusal::BadListen { .. } => "listen on an IP address and a port, such as 127.0.0.1:7878".to_owned(),
-            Refusal::ListenFailed { .. } => {
-                "listen on a port no other process holds, or on port 0 for a free one".to_owned()
-            }
-            Refusal::NotLoopback { .. } => "listen on 127.0.0.1; serving another machine needs the tool's own decision record on its auth first".to_owned(),
-            Refusal::UnknownPath { .. } => format!(
-                "{METHOD} to one of the paths `<name> help api` lists"
+        self.said().1
+    }
+
+    /// Its message and its fix, side by side.
+    pub fn said(&self) -> (String, String) {
+        let (message, fix) = match self {
+            Refusal::StoreNewer { store, known } => (
+                format!("the store is at version {store}, and this binary knows versions 0 to {known}"),
+                "upgrade the tool to the version that wrote the store, then run the command again".to_owned(),
             ),
-            Refusal::BadRequest { .. } => "send the request the tool's own client sends: run the same command with --server".to_owned(),
-            Refusal::Unreachable { .. } => "start the server with `<name> serve`, or check --server".to_owned(),
-            Refusal::BadAnswer { .. } => "point --server at a server of this tool, at the same version as this binary".to_owned(),
-        }
+            Refusal::NoStorePath { env } => (
+                format!("no --db, no {env}, no XDG_DATA_HOME and no home directory say where the store is"),
+                format!("pass --db <path>, or set {env}"),
+            ),
+            Refusal::Store { message } => (
+                format!("the store: {message}"),
+                "check that the store's path is a file this user can write, then run the command again".to_owned(),
+            ),
+            Refusal::BadListen { listen } => (
+                format!("{listen} is not an IP address and a port"),
+                "listen on an IP address and a port, such as 127.0.0.1:7878".to_owned(),
+            ),
+            Refusal::ListenFailed { listen, message } => (
+                format!("{listen} could not be listened on: {message}"),
+                "listen on a port no other process holds, or on port 0 for a free one".to_owned(),
+            ),
+            Refusal::NotLoopback { listen } => (
+                format!("{listen} is not a loopback address"),
+                "listen on 127.0.0.1; serving another machine needs the tool's own decision record on its auth first".to_owned(),
+            ),
+            Refusal::UnknownPath { method, path } => (
+                format!("no command answers {method} {path}"),
+                format!("{METHOD} to one of the paths `<name> help api` lists"),
+            ),
+            Refusal::BadRequest { message } => (
+                format!("the request is not one this tool reads: {message}"),
+                "send the request the tool's own client sends: run the same command with --server".to_owned(),
+            ),
+            Refusal::Unreachable { server, message } => (
+                format!("the server {server} could not be reached: {message}"),
+                "start the server with `<name> serve`, or check --server".to_owned(),
+            ),
+            Refusal::BadAnswer { status, message } => (
+                format!("the server answered HTTP {status} with something that is not this tool's answer: {message}"),
+                "point --server at a server of this tool, at the same version as this binary".to_owned(),
+            ),
+        };
+        (message, fix)
     }
 
     /// The HTTP status a server answers this refusal with.
@@ -136,17 +135,7 @@ pub fn status_of(code: &str) -> u16 {
 /// The environment variable of tool `name` that holds `what`: `my-tool` and
 /// `DB` make `MY_TOOL_DB`.
 pub fn env_name(name: &str, what: &str) -> String {
-    let mut env = String::new();
-    for c in name.chars() {
-        if c == '-' {
-            env.push('_');
-        } else {
-            env.push(c.to_ascii_uppercase());
-        }
-    }
-    env.push('_');
-    env.push_str(what);
-    env
+    format!("{}_{what}", name.replace('-', "_").to_ascii_uppercase())
 }
 
 /// What may say where a tool's store is, first one given first; an empty
@@ -167,10 +156,7 @@ pub struct Places<'a> {
 /// `$XDG_DATA_HOME/<name>/<name>.db`, `~/.local/share` standing for an unset
 /// `XDG_DATA_HOME`.
 pub fn store_path(name: &str, places: Places<'_>) -> Result<PathBuf, Refusal> {
-    if let Some(db) = given(places.db) {
-        return Ok(db.to_path_buf());
-    }
-    if let Some(db) = given(places.env_db) {
+    if let Some(db) = given(places.db).or(given(places.env_db)) {
         return Ok(db.to_path_buf());
     }
     let data = if let Some(data) = given(places.xdg_data_home) {

@@ -76,7 +76,6 @@ fn walk<'a>(command: &'a Command, names: &mut Vec<&'a str>, commands: &mut Vec<(
 /// A tool's server, listening.
 pub struct Server {
     http: tiny_http::Server,
-    address: SocketAddr,
 }
 
 impl Server {
@@ -88,13 +87,15 @@ impl Server {
             listen: listen_on.to_owned(),
             message: error.to_string(),
         })?;
-        let address = http.server_addr().to_ip().unwrap_or(address);
-        Ok(Server { http, address })
+        Ok(Server { http })
     }
 
     /// The address it listens on, its port chosen.
     pub fn address(&self) -> SocketAddr {
-        self.address
+        self.http
+            .server_addr()
+            .to_ip()
+            .expect("bound to an IP address")
     }
 
     /// Answers each request with `handle`, on a thread of its own, until the

@@ -71,10 +71,7 @@ impl Store {
     /// {"<table>": [{"<column>": <value>}, …]}}`, tables by name, rows in
     /// the order SQLite scans them. A blob is its bytes in lowercase hex.
     pub fn export(&self) -> Result<Value, Refusal> {
-        let version: i64 = self
-            .connection
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .map_err(failed)?;
+        let version = version(&self.connection)?;
         let mut tables = Map::new();
         for name in self.tables()? {
             tables.insert(name.clone(), Value::Array(self.rows(&name)?));
@@ -127,9 +124,7 @@ fn migrate(connection: &mut Connection, steps: &[&str]) -> Result<(), Refusal> {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(failed)?;
-        let version: i64 = transaction
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .map_err(failed)?;
+        let version = version(&transaction)?;
         let Some(step) = next_step(version, steps.len())? else {
             return Ok(());
         };
@@ -139,6 +134,13 @@ fn migrate(connection: &mut Connection, steps: &[&str]) -> Result<(), Refusal> {
             .map_err(failed)?;
         transaction.commit().map_err(failed)?;
     }
+}
+
+/// The store's version, SQLite's `user_version`.
+fn version(connection: &Connection) -> Result<i64, Refusal> {
+    connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(failed)
 }
 
 /// A value of SQLite's as JSON.
