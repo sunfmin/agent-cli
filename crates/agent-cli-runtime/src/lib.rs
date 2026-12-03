@@ -1,0 +1,81 @@
+//! What every agent-cli tool would otherwise write again, as one library a
+//! tool depends on from git, pinned to a commit, with only the features it
+//! chose (`agent-cli help capabilities`):
+//!
+//! - `db`: [`db::Store`], the tool's SQLite store: found at `--db`,
+//!   `<NAME>_DB` or the XDG data directory, migrated by the tool's ordered
+//!   steps on open, refused when newer than the binary, exported as JSON.
+//! - `serve`: [`serve::Server`], which serves the tool's `handle` over HTTP,
+//!   one `POST` path per command of its clap tree, and [`serve::call`], the
+//!   client that carries a `Request` to it and its `Answer` back;
+//!   [`serve::Api`] lists those paths, for `<name> help api`.
+//!
+//! With no feature it is the [`Refusal`] table and the answer it makes.
+//! Everything it decides is in `agent-cli-runtime-pure`, which Flux checks;
+//! this crate reads the world, asks it, and acts.
+//!
+//! `tests/tool.rs` is a tool wired to it, run in-process and against a
+//! served copy of itself.
+
+pub use agent_cli_runtime_pure::*;
+use serde::{Deserialize, Serialize};
+
+#[cfg(feature = "db")]
+pub mod db;
+#[cfg(feature = "serve")]
+pub mod serve;
+
+/// What a command's answer derives, so that it is derived once, in the
+/// tool's pure crate, and a local run and a served one answer the same.
+pub trait Outcome {
+    /// The process's exit code: 0 for an answer, non-zero for a refusal.
+    fn exit_code(&self) -> u8;
+    /// The status a server answers it with.
+    fn http_status(&self) -> u16;
+}
+
+/// One fault of a refusal, as the output contract prints it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fault {
+    /// The refusal's code, e.g. `store_newer`.
+    pub code: String,
+    /// What was refused.
+    pub message: String,
+    /// The one thing to do about it.
+    pub fix: String,
+}
+
+/// A refused answer as the output contract prints it:
+/// `{"error": "<summary>", "faults": [{"code", "message", "fix"}]}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refused {
+    /// The summary.
+    pub error: String,
+    /// Every fault, each with its fix.
+    pub faults: Vec<Fault>,
+}
+
+impl From<Refusal> for Refused {
+    fn from(refusal: Refusal) -> Refused {
+        let fault = Fault {
+            code: refusal.code().to_owned(),
+            message: refusal.message(),
+            fix: refusal.fix(),
+        };
+        Refused {
+            error: fault.message.clone(),
+            faults: vec![fault],
+        }
+    }
+}
+
+impl Outcome for Refused {
+    fn exit_code(&self) -> u8 {
+        REFUSED
+    }
+
+    /// The status of its first fault's code ([`status_of`]).
+    fn http_status(&self) -> u16 {
+        status_of(self.faults.first().map_or("", |fault| fault.code.as_str()))
+    }
+}
