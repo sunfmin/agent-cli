@@ -15,6 +15,10 @@ export PATH RUSTUP_TOOLCHAIN
 
 cargo fmt --all --check
 
+# Every tracked Cargo.toml is a workspace member's manifest: cargo parses
+# every file so named in a git dependency, a template too.
+sh tests/manifests.sh
+
 # What verify.sh does with the toolchain, with a stand-in brew and cargo-flux.
 sh tests/verify.sh
 

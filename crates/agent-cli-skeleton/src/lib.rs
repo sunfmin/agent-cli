@@ -20,7 +20,10 @@ pub const MAX_NAME: usize = 40;
 pub const AGENT_CLI_COMMIT: &str = env!("AGENT_CLI_COMMIT");
 
 /// Each file of the skeleton: where it goes (a template itself), its
-/// template's file under `templates/`, and whether it is executable.
+/// template's file under `templates/`, and whether it is executable. A
+/// template that is a manifest is `Cargo.toml.tmpl`: cargo, fetching this
+/// repo as a git dependency, parses every file named `Cargo.toml` in it
+/// (../../tests/manifests.sh holds that none is a template).
 macro_rules! templates {
     ($(($path:literal, $template:literal, $executable:literal)),* $(,)?) => {
         [$(($path, include_str!(concat!("../templates/", $template)), $executable)),*]
@@ -29,16 +32,20 @@ macro_rules! templates {
 
 const TEMPLATES: [(&str, &str, bool); 13] = templates![
     (".gitignore", "gitignore", false),
-    ("Cargo.toml", "Cargo.toml", false),
+    ("Cargo.toml", "Cargo.toml.tmpl", false),
     ("agent-cli.toml", "agent-cli.toml", false),
     ("gate.sh", "gate.sh", true),
     // This repo's own, not a template.
     ("verify.sh", "../../../verify.sh", true),
-    ("crates/{{name}}-core/Cargo.toml", "core/Cargo.toml", false),
+    (
+        "crates/{{name}}-core/Cargo.toml",
+        "core/Cargo.toml.tmpl",
+        false
+    ),
     ("crates/{{name}}-core/src/lib.rs", "core/src/lib.rs", false),
     (
         "crates/{{name}}-service/Cargo.toml",
-        "service/Cargo.toml",
+        "service/Cargo.toml.tmpl",
         false
     ),
     (
@@ -46,7 +53,11 @@ const TEMPLATES: [(&str, &str, bool); 13] = templates![
         "service/src/lib.rs",
         false
     ),
-    ("crates/{{name}}/Cargo.toml", "binary/Cargo.toml", false),
+    (
+        "crates/{{name}}/Cargo.toml",
+        "binary/Cargo.toml.tmpl",
+        false
+    ),
     ("crates/{{name}}/src/lib.rs", "binary/src/lib.rs", false),
     ("crates/{{name}}/src/main.rs", "binary/src/main.rs", false),
     (
