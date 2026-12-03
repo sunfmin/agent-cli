@@ -1,0 +1,10 @@
+{
+  "tree": "9cc10b5131ff2f598ca3b2bbac0808aae9a84492+d1fba762150c532c",
+  "lines": 85,
+  "serves": "agent-cli#2",
+  "considered": "agent-help's examples/plans.rs as the binary (an example ships nothing); one struct per topic (folded into one topics! list); a skill subcommand (the issue gives the binary only its help)",
+  "reviewer": "codex:01a23c7c-bfd7-71b0-83e9-96c9eb33dcf1:default",
+  "author": "claude-code:c5f26b9b-9537-5d96-9635-940d24f88f27:opus",
+  "cut": "In crates/agent-cli-rules/src/lib.rs, move the test-only skill formatter and REWRITE constant into crates/agent-cli/tests/skill.rs and fold NAME_AND_DESCRIPTION into the front-matter template. Move crates/agent-cli/tests/binary.rs into that same test target so the skill check can reuse its run helper while keeping the existing rewrite command.",
+  "answer": "Done: the formatter, REWRITE and the front matter moved into the test, one template; skill.rs merged into tests/binary.rs, which shares run(). The rewrite command is now --test binary (README and the generated front matter say so). What remains is the pure crate's topic list and the effect crate's clap tree and answer, plus the binary's tests."
+}

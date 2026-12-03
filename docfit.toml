@@ -1,4 +1,11 @@
-ignore = ["crates/agent-help/tests/**"]
+# ignore: test fixtures; the rules, agent-cli's help, which are code (its
+# topics' Markdown); and skills/agent-cli/SKILL.md, generated from that help
+# and held to the binary by crates/agent-cli/tests/binary.rs.
+ignore = [
+    "crates/agent-help/tests/**",
+    "crates/agent-cli-rules/src/help/**",
+    "skills/agent-cli/SKILL.md",
+]
 
 # This repo's documents, each under its kind (`docfit check --help`).
 [documents]
@@ -11,5 +18,5 @@ ignore = ["crates/agent-help/tests/**"]
 "docs/adr/0005-the-manual-repeats-each-command-s-usage-and-arguments.md" = "adr"
 "docs/adr/0006-a-text-is-written-as-a-page-and-its-headings-nest-where-it-is-placed.md" = "adr"
 "docs/adr/0007-help-answers-the-index-and-help-all-the-whole-manual.md" = "adr"
+"docs/adr/0008-the-rules-are-agent-cli-s-help-and-its-skill-is-generated.md" = "adr"
 "skills/agent-cli/.skill-spec.md" = "skill"
-"skills/agent-cli/SKILL.md" = "skill"

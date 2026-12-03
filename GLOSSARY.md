@@ -43,3 +43,23 @@ _Avoid_: category, section
 **Placeholder**:
 `{table:<name>}` or `{const:<NAME>}` written inside a help, standing for a table or a value the tool registered, so a fact is written once.
 _Avoid_: variable, macro, template
+
+**Rule**:
+How every CLI is built here, one part of it per topic of `agent-cli`'s manual, its one hand-written home.
+_Avoid_: guideline, convention
+
+**Skill**:
+`skills/agent-cli/SKILL.md`: a front matter, then `agent-cli help all`, generated and never edited by hand.
+_Avoid_: guide, doc
+
+**Pure crate**:
+A crate that decides and does no I/O; Flux checks every function of it.
+_Avoid_: core, lib
+
+**Effect crate**:
+The one crate that reads the world, asks the pure crates, and acts: the binary.
+_Avoid_: shell, runtime
+
+**Output contract**:
+Every command prints exactly one JSON object on stdout; a failure is `{"error": "…"}` and a non-zero exit.
+_Avoid_: output format, protocol

@@ -6,7 +6,11 @@ A Claude Code skill: how to design and build command-line tools in Rust whose fi
 npx skills add sunfmin/agent-cli -g
 ```
 
-The skill is [`skills/agent-cli/SKILL.md`](skills/agent-cli/SKILL.md).
+The rules are the help of the binary `agent-cli` (`crates/agent-cli`): `agent-cli --help` lists them, `agent-cli help all` prints them whole, each topic's Markdown in `crates/agent-cli-rules/src/help/`. The skill, [`skills/agent-cli/SKILL.md`](skills/agent-cli/SKILL.md), is generated from it; after changing the help, rewrite it:
+
+```
+AGENT_CLI_SKILL=write cargo test -p agent-cli --test binary
+```
 
 ## agent-help
 

@@ -52,3 +52,9 @@ name = "help-all-answers-the-whole-manual"
 says = "`Help::topic_help(\"all\")` answers the whole manual"
 source = "docs/adr/0007-help-answers-the-index-and-help-all-the-whole-manual.md:5"
 check = ["test help_all_answers_the_whole_manual, a_topic_named_all_is_a_fault, a_topic_that_does_not_open_with_a_sentence_is_a_fault_naming_it"]
+
+[[promise]]
+name = "the-skill-is-generated-from-the-help"
+says = "A test of the binary fails when the committed file differs, naming the command that rewrites it"
+source = "docs/adr/0008-the-rules-are-agent-cli-s-help-and-its-skill-is-generated.md:5"
+check = ["test the_skill_is_what_the_binary_writes"]
