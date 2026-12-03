@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "The rules of how a CLI is built here were a hand-written `skills/agent-cli/SKILL.md`. The owner asked for a tool instead (Felix, 2026-12-03, control-center session): \"我想做一个创建 CLI 工具的命令行工具 … 目的是让 AI 只通过这一个工具，就知道按照我的方式怎么创建一个 CLI 工具。\"",
+  "source": "docs/adr/0008-the-rules-are-agent-cli-s-help-and-its-skill-is-generated.md:3"
+}

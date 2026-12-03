@@ -60,6 +60,12 @@ source = "docs/adr/0008-the-rules-are-agent-cli-s-help-and-its-skill-is-generate
 check = ["test the_skill_is_what_the_binary_writes"]
 
 [[promise]]
+name = "the-skill-is-the-whole-manual"
+says = "Its skill is the whole manual, not the few lines every other tool's skill is: the one place agent-cli departs from its own manual rule, named in its help."
+source = "docs/adr/0008-the-rules-are-agent-cli-s-help-and-its-skill-is-generated.md:16"
+check = ["test the_skill_is_what_the_binary_writes"]
+
+[[promise]]
 name = "the-skeleton-is-formatted-for-any-name"
 says = "The skeleton's Rust is formatted as rustfmt writes it whatever the name's length"
 source = "docs/adr/0010-the-skeleton-is-embedded-templates-and-the-gate-runs-its-gate.md:9"

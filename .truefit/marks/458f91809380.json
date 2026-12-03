@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "**`doctor --file-issues` calling factorium**: factorium is the only one that files; drift goes out as `next --all`, through idle.",
+  "source": "docs/adr/0009-a-command-is-data-and-a-tool-chooses-its-capabilities.md:14"
+}

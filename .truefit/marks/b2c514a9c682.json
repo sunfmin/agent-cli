@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "Its skill is the whole manual, not the few lines every other tool's skill is: the one place agent-cli departs from its own manual rule, named in its help.",
+  "source": "docs/adr/0008-the-rules-are-agent-cli-s-help-and-its-skill-is-generated.md:16"
+}
