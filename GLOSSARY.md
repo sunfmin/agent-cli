@@ -112,6 +112,14 @@ _Avoid_: output format, protocol
 The files `agent-cli new` writes for a new tool: its workspace, gate and agent-cli.toml, each from an embedded template, versioned as a whole.
 _Avoid_: scaffold, boilerplate, template (a template is one file of it)
 
+**Section**:
+A part of a template kept or dropped whole by the capabilities a tool chose, between a line ending in `{{#db}}` (or `{{^db}}`, kept when it is not chosen) and one ending in `{{/db}}`.
+_Avoid_: block, conditional, if
+
+**Pattern**:
+A capability's code in the skeleton that is not the tool's own, such as `db`'s table `entry`: wired as the tool's own would be, and replaced by it.
+_Avoid_: sample, example, demo
+
 **Sample**:
-The skeleton written with no capability as `agent-cli new demo`, whose own gate this repo's gate runs.
+The skeleton as `agent-cli new demo` writes it, whose own gate this repo's gate runs: the bare sample, with no capability, and the full sample, `--with db,serve,jobs,stream`.
 _Avoid_: example, fixture

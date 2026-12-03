@@ -26,7 +26,7 @@ agent-cli [COMMAND]
 
 Writes a new tool's skeleton: a cargo workspace whose `./gate.sh` is green as written.
 
-Run it once per tool, before any of its code. It reads only whether `--dir` exists and what it holds, and writes the skeleton there: `crates/<name>-core`, a pure crate Flux checks, holding the `Request`, the `Answer`, an exit code bounded by its constructor and the refusal codes; `crates/<name>-service`, holding `handle`; `crates/<name>`, the binary, with one command, `doctor`, its help on agent-help pinned to the agent-cli commit this binary was built from, and a test of the real binary; `gate.sh`, `verify.sh`, and `agent-cli.toml`, recording `--with`, `--no-release` and the skeleton's version, 1. Run the tool's `./gate.sh` next, then add its commands by the pattern of `doctor`.
+Run it once per tool, before any of its code. It reads only whether `--dir` exists and what it holds, and writes the skeleton there: `crates/<name>-core`, a pure crate Flux checks, holding the `Request`, the `Answer`, an exit code bounded by its constructor and the refusal codes; `crates/<name>-service`, holding `handle`; `crates/<name>`, the binary, with one command, `doctor`, its help on agent-help pinned to the agent-cli commit this binary was built from, and a test of the real binary; `gate.sh`, `verify.sh`, and `agent-cli.toml`, recording `--with`, `--no-release` and the skeleton's version, 2. Run the tool's `./gate.sh` next, then add its commands by the pattern of `doctor`, and of each capability's pattern.
 
 It answers `{"written": ["<dir>/Cargo.toml", …], "findings": [{"finding": "…", "fix": "…"}]}`: every file it wrote, and what the new tool still lacks, each with its fix. It asks nothing: every choice is an argument. With `--dry-run` it writes nothing and answers the same.
 
@@ -37,7 +37,7 @@ It may refuse, naming every fault at once, writing nothing, and exiting 1 with `
 - `not_empty`: The target directory exists and holds something: `new` writes only into a directory that is missing or empty, so it never overwrites anything.
 - `not_a_directory`: The target is a file, not a directory.
 
-`--with` records the capabilities in `agent-cli.toml`, but does not write their code yet: each is a finding naming the topic to follow. A kill midway leaves `--dir` as it was: the files are written beside it, then moved there whole.
+`--with` writes each capability's code on agent-cli-runtime, pinned to the same commit, around a pattern to replace, each a finding naming the topic to follow: `db`, the migration steps of one table, `entry`, `db export` and a `doctor` that reads it; `serve`, `serve`, `help api` and the binary's features `local`, `serve` and `remote`, whose client build, `--no-default-features --features remote`, has no store, and a gate that runs the tests against a server from it and from the all-in-one build; `jobs`, `fill`, a job of two checkpointed steps, and `job`; `stream`, `count`, which reads stdin. A kill midway leaves `--dir` as it was: the files are written beside it, then moved there whole.
 
 ##### Usage
 
@@ -241,12 +241,12 @@ Every tool has the core; a database, a server, jobs and streams are capabilities
 
 - What every tool would otherwise write again (opening and migrating the database, the HTTP transport and server, the job runner, the NDJSON stream) is one library, `agent-cli-runtime`, in the agent-cli repository, with the features `db`, `serve`, `jobs`, `stream`.
 - A tool depends on it from git, pinned to a commit, as on agent-help, with only the features it chose. An upgrade of the runtime is a bump of that commit.
-- Its `db`, `serve`, `jobs` and `stream` are built: `agent_cli_runtime::db::Store` opens, migrates and exports the store; `serve::Server` serves `handle`, `serve::call` is the client, `serve::Api` lists the paths for `help api`; `jobs::Jobs` queues, waits for, cancels, resumes, runs and follows jobs, and `jobs::JobCommand` is the `job` command; `stream::Events` is a stream's event sink, `stream::here` runs a stream on stdin and stdout, `stream::call` carries it to a server, and `Server::run_streams` serves it. The runtime's `jobs` feature brings `stream`, for `job follow`. What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`, which the tool's help registers beside its own. `cargo doc -p agent-cli-runtime` says how; its `tests/bin/notes.rs` is a tool wired to it.
+- Its `db`, `serve`, `jobs` and `stream` are built, and `job-command`, the `job` command and its answers alone, for a client build, which has no store: `agent_cli_runtime::db::Store` opens, migrates and exports the store; `serve::Server` serves `handle`, `serve::call` is the client, `serve::Api` lists the paths for `help api`; `jobs::Jobs` queues, waits for, cancels, resumes, runs and follows jobs, and `jobs::JobCommand` is the `job` command; `stream::Events` is a stream's event sink, `stream::here` runs a stream on stdin and stdout, `stream::call` carries it to a server, and `Server::run_streams` serves it. The runtime's `jobs` feature brings `stream`, for `job follow`. What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`, which the tool's help registers beside its own. `cargo doc -p agent-cli-runtime` says how; its `tests/bin/notes.rs` is a tool wired to it.
 - A tool's repository holds only its own code: its `Request` and `Answer`, its `handle`, its list of migrations, its commands. Never a copy of the runtime: code copied into each tool and edited there cannot be brought back to one home.
 
 #### Not built yet
 
-`agent-cli new` writes the core skeleton and records `--with` in `agent-cli.toml`, but writes no capability's code yet, nor the fits, the README or the release: each is a finding of its answer. `agent-cli add`, `doctor`, `next` and `upgrade` are rules this manual states before agent-cli has them: `agent-cli --help` lists what it answers today. Until each exists, follow its rule by hand, as these topics say.
+`agent-cli new` writes the core skeleton and each capability `--with` names, wired to the runtime around a pattern to replace, but not the fits, the README or the release: each is a finding of its answer. `agent-cli add`, `doctor`, `next` and `upgrade` are rules this manual states before agent-cli has them: `agent-cli --help` lists what it answers today. Until each exists, follow its rule by hand, as these topics say.
 
 ### `agent-cli help database`
 

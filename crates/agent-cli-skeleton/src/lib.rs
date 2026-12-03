@@ -297,52 +297,67 @@ fn files(tool: &Name, chosen: &[Capability], release: bool) -> Vec<File> {
 /// every marker line.
 fn sections(template: &str, chosen: &[Capability]) -> String {
     let mut kept = String::new();
-    // Whether each section open now is kept, innermost last, and how many
-    // of them are not.
-    let mut open: Vec<bool> = Vec::new();
-    let mut dropped: usize = 0;
+    // How many sections are open, and how many were when the outermost
+    // dropped one opened: none, while every open section is kept.
+    let mut depth: usize = 0;
+    let mut dropped_at: Option<usize> = None;
     for line in template.split_inclusive('\n') {
-        match marker(line) {
-            Some(Marker::Open(names, wanted)) => {
-                let keep = dropped == 0 && any_chosen(names, chosen) == wanted;
-                if !keep {
-                    dropped = dropped.saturating_add(1);
-                }
-                open.push(keep);
-            }
-            Some(Marker::Close) => {
-                if open.pop() == Some(false) {
-                    dropped = dropped.saturating_sub(1);
+        match marker(line, chosen) {
+            Line::Open { kept: shown } => {
+                depth = depth.saturating_add(1);
+                if dropped_at.is_none() && !shown {
+                    dropped_at = Some(depth);
                 }
             }
-            None if dropped == 0 => kept.push_str(line),
-            None => {}
+            Line::Close => {
+                if dropped_at == Some(depth) {
+                    dropped_at = None;
+                }
+                depth = depth.saturating_sub(1);
+            }
+            Line::Text => {
+                if dropped_at.is_none() {
+                    kept.push_str(line);
+                }
+            }
         }
     }
     kept
 }
 
-/// A line that opens or closes a section.
-enum Marker<'a> {
-    /// `{{#names}}` (kept when one of `names` is chosen: `true`) or
-    /// `{{^names}}` (when none is: `false`).
-    Open(&'a str, bool),
-    /// `{{/names}}`.
+/// What a line of a template is to its sections.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Line {
+    /// It opens a section, `{{#names}}` (kept when one of `names` is
+    /// chosen) or `{{^names}}` (when none is): whether it is kept.
+    Open { kept: bool },
+    /// It closes the innermost section, `{{/names}}`.
     Close,
+    /// Any other line.
+    Text,
 }
 
-/// The marker `line` ends in, if any.
-fn marker(line: &str) -> Option<Marker<'_>> {
-    let (_, inner) = line.trim_end().rsplit_once("{{")?;
-    let inner = inner.strip_suffix("}}")?;
+/// What `line` is to its template's sections, for a tool that chose
+/// `chosen`.
+fn marker(line: &str, chosen: &[Capability]) -> Line {
+    let Some((_, inner)) = line.trim_end().rsplit_once("{{") else {
+        return Line::Text;
+    };
+    let Some(inner) = inner.strip_suffix("}}") else {
+        return Line::Text;
+    };
     if let Some(names) = inner.strip_prefix('#') {
-        Some(Marker::Open(names, true))
+        Line::Open {
+            kept: any_chosen(names, chosen),
+        }
     } else if let Some(names) = inner.strip_prefix('^') {
-        Some(Marker::Open(names, false))
+        Line::Open {
+            kept: !any_chosen(names, chosen),
+        }
     } else if inner.starts_with('/') {
-        Some(Marker::Close)
+        Line::Close
     } else {
-        None
+        Line::Text
     }
 }
 
@@ -368,7 +383,7 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
 }
 
 /// What the new tool lacks that this skeleton does not write yet, and each
-/// capability's sample, which is not the tool's own.
+/// capability's pattern, which is not the tool's own.
 fn findings(chosen: &[Capability], release: bool) -> Vec<Finding> {
     let mut findings = vec![Finding {
         finding: String::from(
@@ -381,9 +396,9 @@ fn findings(chosen: &[Capability], release: bool) -> Vec<Finding> {
     for (capability, topic) in chosen {
         findings.push(Finding {
             finding: format!(
-                "`{capability}` is wired to agent-cli-runtime around a sample, not the tool's own code"
+                "`{capability}` is wired to agent-cli-runtime around a pattern, not the tool's own code"
             ),
-            fix: format!("replace the sample with the tool's own as `agent-cli help {topic}` says"),
+            fix: format!("replace the pattern with the tool's own as `agent-cli help {topic}` says"),
         });
     }
     if release {
