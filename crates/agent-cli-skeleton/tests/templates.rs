@@ -1,26 +1,29 @@
-//! No template is a file cargo takes for a manifest: cargo reads every
-//! `Cargo.toml` in a git dependency's checkout to find its packages, so a
-//! template named `Cargo.toml` prints errors in every tool that depends on
-//! agent-help by git.
+//! Cargo reads every `Cargo.toml` in a git dependency's checkout to find the
+//! package, so a template named `Cargo.toml` makes every cargo command in a
+//! tool that takes agent-help from git print `error:`.
 
-use std::{fs, path::Path};
+use std::path::Path;
+
+fn manifests(dir: &Path, found: &mut Vec<String>) {
+    for entry in std::fs::read_dir(dir).expect("read templates") {
+        let path = entry.expect("read templates").path();
+        if path.is_dir() {
+            manifests(&path, found);
+        } else if path.file_name().is_some_and(|name| name == "Cargo.toml") {
+            found.push(path.display().to_string());
+        }
+    }
+}
 
 #[test]
 fn no_template_is_named_cargo_toml() {
-    let mut manifests = Vec::new();
-    let mut dirs = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("templates")];
-    while let Some(dir) = dirs.pop() {
-        for entry in fs::read_dir(&dir).expect("templates/ is readable") {
-            let path = entry.expect("a directory entry").path();
-            if path.is_dir() {
-                dirs.push(path);
-            } else if path.file_name().is_some_and(|name| name == "Cargo.toml") {
-                manifests.push(path);
-            }
-        }
-    }
+    let mut found = Vec::new();
+    manifests(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("templates"),
+        &mut found,
+    );
     assert!(
-        manifests.is_empty(),
-        "templates named Cargo.toml, which cargo reads as manifests in a git dependency; name them Cargo.toml.tmpl: {manifests:?}"
+        found.is_empty(),
+        "cargo reads these as manifests in a git checkout; name them Cargo.toml.tmpl: {found:?}"
     );
 }
