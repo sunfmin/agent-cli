@@ -1,0 +1,5 @@
+# How factorium gates this repo: gate.sh is the one definition of "may land".
+# The limit is the 1800 s the afkconvoy config gave the same gate.
+[gate]
+fast = "./gate.sh"
+fast_limit = 1800
