@@ -4,3 +4,11 @@ Every command prints exactly one JSON object on stdout: that is the output contr
 - An expected outcome is an answer with exit 0, not an error.
 - An error names every fault at once, each with the line that fixes it.
 - Any exception to these is named in the top-level help.
+
+## Refusals
+
+- Every refusal is a variant of one enum in a pure crate, its table of refusal codes: its code is the variant's name, its help the variant's doc comment, and it carries what its fix needs.
+- The answer names the fix as a key, not inside prose: `{"error": "<summary>", "faults": [{"code", "message", "fix"}]}`. `doctor` answers `findings`, each `{"finding", "fix"}`.
+- A refused command changes nothing.
+- Collect every fault before answering; stop early only where past a fault nothing more can be known (a broken byte stream).
+- A command whose job is to fail a hook (a `check`) may exit non-zero on its finding: give it its own exit code, distinct from refusals, keep the refusal's shape, and name it in the top-level help. Exit codes are constants, placed in help by a placeholder.
