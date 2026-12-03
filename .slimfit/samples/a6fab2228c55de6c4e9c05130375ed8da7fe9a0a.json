@@ -1,0 +1,49 @@
+{
+  "tip": "a6fab2228c55de6c4e9c05130375ed8da7fe9a0a",
+  "from": "b8f9894cea41287e2ff8ebc87f434bf9b0fc0a2b",
+  "pool": 190,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:381:5: replace tasks -> Vec<Task> with vec![Default::default()]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/generated.rs:39:5: replace state -> (State, String) with (Default::default(), String::new())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/record.rs:47:21: replace == with != in parse",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:277:17: replace < with > in skeleton",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:52:9: replace Rule::named -> Option<Rule> with Some(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:240:5: replace plan -> Result<Plan, Vec<Fault>> with Ok(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/record.rs:97:5: replace written -> String with String::new()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli/src/lib.rs:181:5: replace answer -> Result<Answer, Value> with Ok(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:102:9: delete field release from struct Record expression in doctor",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:52:9: replace Rule::named -> Option<Rule> with None",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

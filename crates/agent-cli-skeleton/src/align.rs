@@ -244,3 +244,30 @@ fn touches(path: &str, tool: &Tool, now: &[Capability]) -> bool {
             && sections(template, &tool.chosen) != sections(template, now)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::align;
+    use crate::{File, Target, Written, generated, plan};
+
+    /// A tool of this skeleton whose file lost only its header made that
+    /// file its own: `upgrade` does not write it back, whatever it holds.
+    #[test]
+    fn a_current_skeleton_s_file_without_its_header_is_the_tool_s_own() {
+        let made = plan("demo", &[], true, "demo", Target::Missing).unwrap();
+        let files: Vec<File> = made
+            .files
+            .into_iter()
+            .map(|file| match file.path.as_str() {
+                "gate.sh" => File {
+                    contents: generated::state(&file.contents).1,
+                    ..file
+                },
+                _ => file,
+            })
+            .collect();
+        let plan = align(&Written(&files), None).unwrap();
+        let written: Vec<&str> = plan.files.iter().map(|f| f.path.as_str()).collect();
+        assert!(written.is_empty(), "{written:?}");
+    }
+}
