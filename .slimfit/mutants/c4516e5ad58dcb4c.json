@@ -1,0 +1,28 @@
+{
+  "tree": "3f295e56fa5fe910bf1214b6fd38bdf120ed032f+6d118397c56cb96a",
+  "picker": "codex:01a24161-4210-7420-a285-6aefa0c873fc:default",
+  "author": "claude-code:cdf2dae9-d93e-5b14-9639-5363bc80f0ec:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:494:45: replace || with && in capabilities",
+        "why": "The sample and formatting cases supply serve explicitly, so they may miss operators failing to bring serve on its own.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:495:42: replace || with && in capabilities",
+        "why": "An operators-only request should bring SQLite, a default the explicit-store sample and formatting cases leave untested.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:497:48: delete ! in capabilities",
+        "why": "Check that adding operators to a Postgres tool preserves Postgres as its sole store.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 254
+}
