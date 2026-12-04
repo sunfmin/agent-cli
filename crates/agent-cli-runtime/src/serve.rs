@@ -10,18 +10,31 @@
 //! stream command's path is served by [`Server::run_streams`] and called by
 //! [`crate::stream::call`].
 
-use std::{net::SocketAddr, sync::Arc, thread};
+use std::{
+    collections::hash_map::RandomState,
+    hash::{BuildHasher, Hasher},
+    io::Write,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
 
 use clap::{ArgMatches, Command};
 use schemars::{JsonSchema, generate::SchemaSettings};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
+use signal_hook::consts::SIGTERM;
 
 #[cfg(feature = "stream")]
 use crate::stream::Events;
 use crate::{
-    Entry, JSON, METHOD, MULTIPART, NDJSON, OCTETS, Outcome, REQUEST_MAX, REQUEST_PART, Refusal,
-    Refused, api_item, code_schema, file, listen, multipart, path_of, route,
+    Entry, FORWARDED_FOR, HEALTHZ, JSON, METHOD, MULTIPART, NDJSON, Network, OCTETS, Outcome,
+    READYZ, REQUEST_ID, REQUEST_MAX, REQUEST_PART, Refusal, Refused, api_item, client_ip,
+    code_schema, file, listen, multipart, path_of, route,
 };
 
 /// The tool's HTTP API: one path per command of its clap tree.
@@ -295,16 +308,58 @@ impl Headers<'_> {
         Some(header.value.as_str())
     }
 
+    /// Every value of the header `name`, its case ignored, joined by
+    /// commas, as a list header such as `X-Forwarded-For` reads.
+    fn all(&self, name: &str) -> Option<String> {
+        let values: Vec<&str> = self
+            .0
+            .iter()
+            .filter(|header| header.field.as_str().as_str().eq_ignore_ascii_case(name))
+            .map(|header| header.value.as_str())
+            .collect();
+        (!values.is_empty()).then(|| values.join(","))
+    }
+
     /// The token of `Authorization: Bearer <token>`.
     pub fn bearer(&self) -> Option<&str> {
         self.get("Authorization")?.strip_prefix("Bearer ")
     }
 }
 
+/// What `handle` takes of a request beside its `Request`: who calls, as the
+/// tool's [`Authenticator`] says, from where, and the request's id.
+#[derive(Clone, Debug)]
+pub struct Call<I> {
+    /// The caller's identity, the authenticator's answer.
+    pub identity: I,
+    /// The client's address: the peer's, or, when the peer is one of the
+    /// server's trusted proxies ([`Server::trusting`]), the one its
+    /// `X-Forwarded-For` names.
+    pub client: IpAddr,
+    /// The request's id: its `X-Request-Id`, or one the server made up. Its
+    /// log line and its answer's `X-Request-Id` carry it.
+    pub request_id: String,
+}
+
+/// How long a server sent SIGTERM waits for the requests it is answering
+/// before it returns, unless [`Server::drain_within`] says: under the 30 s
+/// a container is given to stop before it is killed.
+pub const DRAIN: Duration = Duration::from_secs(20);
+
+/// How often a server looks whether it was sent SIGTERM while no request
+/// comes.
+const POLL: Duration = Duration::from_millis(50);
+
+/// What answers whether a server is ready: `Ok` when its store answers.
+type Ready = dyn Fn() -> Result<(), Refusal> + Send + Sync;
+
 /// A tool's server, listening, `Au` its authenticator.
 pub struct Server<Au = Loopback> {
     http: tiny_http::Server,
     auth: Arc<Au>,
+    trusted: Vec<Network>,
+    ready: Arc<Ready>,
+    drain: Duration,
 }
 
 impl Server {
@@ -314,17 +369,18 @@ impl Server {
         Server::listening(listen_on, false, Loopback)
     }
 
-    /// Answers each request with `handle`, on a thread of its own, until the
-    /// process ends: a `POST` to one of `api`'s paths whose body is a
-    /// `Request` is answered with the `Answer` and its status; anything else
-    /// with the refusal (`unknown_path`, `bad_request`).
+    /// Answers each request with `handle`, on a thread of its own, until it
+    /// is sent SIGTERM ([`Server::run_as`]): a `POST` to one of `api`'s
+    /// paths whose body is a `Request` is answered with the `Answer` and its
+    /// status; anything else with the refusal (`unknown_path`,
+    /// `bad_request`).
     pub fn run<Q, A, H>(self, api: &Api, handle: H)
     where
         Q: DeserializeOwned,
         A: Serialize + Outcome,
         H: Fn(Q) -> A + Send + Sync + 'static,
     {
-        self.run_as(api, move |_: &(), query| handle(query));
+        self.run_as(api, move |_: &Call<()>, query| handle(query));
     }
 
     /// Answers as [`Server::run`] does, `handle` a stream tool's, which
@@ -340,7 +396,7 @@ impl Server {
         A: Serialize + Outcome,
         H: Fn(Q, &mut dyn std::io::BufRead, &mut Events<'_>) -> A + Send + Sync + 'static,
     {
-        self.run_streams_as(api, move |_: &(), query, input, events| {
+        self.run_streams_as(api, move |_: &Call<()>, query, input, events| {
             handle(query, input, events)
         });
     }
@@ -364,7 +420,43 @@ impl<Au: Authenticator> Server<Au> {
         Ok(Server {
             http,
             auth: Arc::new(auth),
+            trusted: Vec::new(),
+            ready: Arc::new(|| Ok(())),
+            drain: DRAIN,
         })
+    }
+
+    /// The same server, `proxies` its trusted proxies, each an address or
+    /// a network (`10.0.0.0/8`): a request from one has its client's
+    /// address read from `X-Forwarded-For` ([`Call::client`]); from any
+    /// other address the header is ignored. `bad_proxy` names one that is
+    /// neither.
+    pub fn trusting<P: AsRef<str>>(
+        mut self,
+        proxies: impl IntoIterator<Item = P>,
+    ) -> Result<Server<Au>, Refusal> {
+        for proxy in proxies {
+            self.trusted.push(Network::parse(proxy.as_ref())?);
+        }
+        Ok(self)
+    }
+
+    /// The same server, ready, as `GET /readyz` answers, only while `ready`
+    /// answers `Ok`, such as while its store opens; its refusal's message
+    /// is `not_ready`'s. Without it, a server is ready until it drains.
+    pub fn ready_when(
+        mut self,
+        ready: impl Fn() -> Result<(), Refusal> + Send + Sync + 'static,
+    ) -> Server<Au> {
+        self.ready = Arc::new(ready);
+        self
+    }
+
+    /// The same server, waiting at most `bound` for the requests it is
+    /// answering once it is sent SIGTERM ([`DRAIN`] unless it says).
+    pub fn drain_within(mut self, bound: Duration) -> Server<Au> {
+        self.drain = bound;
+        self
     }
 
     /// The address it listens on, its port chosen.
@@ -375,61 +467,219 @@ impl<Au: Authenticator> Server<Au> {
             .expect("bound to an IP address")
     }
 
-    /// Answers as [`Server::run`] does, `handle` taking the caller's
-    /// identity beside the `Request`; a caller the authenticator refuses is
-    /// answered its refusal, and `handle` is not called.
+    /// Answers as [`Server::run`] does, `handle` taking the [`Call`], the
+    /// caller's identity among it, beside the `Request`; a caller the
+    /// authenticator refuses is answered its refusal, and `handle` is not
+    /// called. `GET /healthz` and `GET /readyz` are answered for a load
+    /// balancer, never authenticated. Every answer carries the request's
+    /// id in `X-Request-Id`, and every command's request is logged, one
+    /// JSON line on stderr. Sent SIGTERM, it takes no new connection,
+    /// answers `/readyz` `not_ready`, and returns once every request it is
+    /// answering is answered, or its drain's bound has passed.
     pub fn run_as<Q, A, H>(self, api: &Api, handle: H)
     where
         Q: DeserializeOwned,
         A: Serialize + Outcome,
-        H: Fn(&Au::Identity, Q) -> A + Send + Sync + 'static,
+        H: Fn(&Call<Au::Identity>, Q) -> A + Send + Sync + 'static,
     {
-        let (handle, api) = (Arc::new(handle), Arc::new(api.clone()));
-        for request in self.http.incoming_requests() {
-            let (handle, api) = (Arc::clone(&handle), Arc::clone(&api));
-            let auth = Arc::clone(&self.auth);
-            thread::spawn(move || answer(request, &api, &*auth, &*handle));
-        }
+        let api = api.clone();
+        self.each(move |auth, mut request, seen| {
+            let answered = served(&mut request, &api, auth, seen, &handle);
+            respond(request, answered, &seen.request_id)
+        });
     }
 
     /// Answers as [`Server::run_streams`] does, `handle` taking the
-    /// caller's identity as [`Server::run_as`]'s does.
+    /// [`Call`] as [`Server::run_as`]'s does.
     #[cfg(feature = "stream")]
     pub fn run_streams_as<Q, A, H>(self, api: &Api, handle: H)
     where
         Q: DeserializeOwned,
         A: Serialize + Outcome,
-        H: Fn(&Au::Identity, Q, &mut dyn std::io::BufRead, &mut Events<'_>) -> A
+        H: Fn(&Call<Au::Identity>, Q, &mut dyn std::io::BufRead, &mut Events<'_>) -> A
             + Send
             + Sync
             + 'static,
     {
-        let (handle, api) = (Arc::new(handle), Arc::new(api.clone()));
-        for request in self.http.incoming_requests() {
-            let (handle, api) = (Arc::clone(&handle), Arc::clone(&api));
-            let auth = Arc::clone(&self.auth);
+        let api = api.clone();
+        self.each(move |auth, mut request, seen| {
+            let id = &seen.request_id;
+            let stream = route(request.method().as_str(), request.url(), &api.paths()).is_ok()
+                && api.is_stream(request.url());
+            if !stream {
+                let quiet = |call: &Call<Au::Identity>, query| {
+                    handle(
+                        call,
+                        query,
+                        &mut std::io::empty(),
+                        &mut Events::to(&mut std::io::sink()),
+                    )
+                };
+                let answered = served(&mut request, &api, auth, seen, &quiet);
+                return respond(request, answered, id);
+            }
+            match caller(auth, &request) {
+                Ok(identity) => {
+                    let call = seen.of(identity);
+                    crate::stream::serve(request, id, &|query, input, events| {
+                        handle(&call, query, input, events)
+                    })
+                }
+                Err(refusal) => respond::<A>(request, Err(refusal), id),
+            }
+        });
+    }
+
+    /// Answers each request with `serve`, on a thread of its own, which
+    /// answers the status it answered; the load balancer's paths it
+    /// answers itself. Returns once it is sent SIGTERM and has drained.
+    fn each<F>(self, serve: F)
+    where
+        F: Fn(&Au, tiny_http::Request, &Call<()>) -> u16 + Send + Sync + 'static,
+    {
+        let Server {
+            http,
+            auth,
+            trusted,
+            ready,
+            drain,
+        } = self;
+        let (serve, trusted) = (Arc::new(serve), Arc::new(trusted));
+        let draining = Arc::new(AtomicBool::new(false));
+        // Without the handler SIGTERM still ends the process, at once.
+        let handler = signal_hook::flag::register(SIGTERM, Arc::clone(&draining)).ok();
+        let answering = Arc::new(AtomicUsize::new(0));
+        while !draining.load(Ordering::SeqCst) {
+            let request = match http.recv_timeout(POLL) {
+                Ok(Some(request)) => request,
+                Ok(None) => continue,
+                Err(_) => break,
+            };
+            let answered = Answering::one(&answering);
+            let (serve, auth, trusted) = (Arc::clone(&serve), Arc::clone(&auth), trusted.clone());
+            let (ready, draining) = (Arc::clone(&ready), Arc::clone(&draining));
             thread::spawn(move || {
-                let stream = route(request.method().as_str(), request.url(), &api.paths()).is_ok()
-                    && api.is_stream(request.url());
-                if !stream {
-                    return answer(request, &api, &*auth, &|caller, query| {
-                        handle(
-                            caller,
-                            query,
-                            &mut std::io::empty(),
-                            &mut Events::to(&mut std::io::sink()),
-                        )
-                    });
+                let _answered = answered;
+                let since = Instant::now();
+                let seen = seen(&request, &trusted);
+                if let Some(probe) = probe(&request, &draining, &*ready) {
+                    let (status, body) = probe;
+                    respond_with(request, status, body, &seen.request_id);
+                    return;
                 }
-                match caller(&*auth, &request) {
-                    Ok(caller) => crate::stream::serve(request, &|query, input, events| {
-                        handle(&caller, query, input, events)
-                    }),
-                    Err(refusal) => respond::<A>(request, Err(refusal)),
-                }
+                let (method, path) = (request.method().to_string(), request.url().to_owned());
+                let status = serve(&auth, request, &seen);
+                log(&seen, &method, &path, status, since);
             });
         }
+        // Draining, whatever ended the loop: `/readyz` says so.
+        draining.store(true, Ordering::SeqCst);
+        // Dropped, it closes its listener: a new connection is refused.
+        drop(http);
+        if let Some(handler) = handler {
+            signal_hook::low_level::unregister(handler);
+        }
+        let deadline = Instant::now() + drain;
+        while answering.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
     }
+}
+
+/// One request being answered, counted while it lives.
+struct Answering(Arc<AtomicUsize>);
+
+impl Answering {
+    /// Counts one more request in `count`.
+    fn one(count: &Arc<AtomicUsize>) -> Answering {
+        count.fetch_add(1, Ordering::SeqCst);
+        Answering(Arc::clone(count))
+    }
+}
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl Call<()> {
+    /// The same call, its identity `identity`.
+    fn of<I>(&self, identity: I) -> Call<I> {
+        Call {
+            identity,
+            client: self.client,
+            request_id: self.request_id.clone(),
+        }
+    }
+}
+
+/// What the server reads of `request` before its command: its client, its
+/// peer unless that is one of `trusted`, and its id.
+fn seen(request: &tiny_http::Request, trusted: &[Network]) -> Call<()> {
+    let headers = Headers(request.headers());
+    let peer = request
+        .remote_addr()
+        .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), SocketAddr::ip);
+    let forwarded = headers.all(FORWARDED_FOR);
+    let request_id = agent_cli_runtime_pure::request_id(headers.get(REQUEST_ID))
+        .map_or_else(fresh_id, str::to_owned);
+    Call {
+        identity: (),
+        client: client_ip(peer, forwarded.as_deref(), trusted),
+        request_id,
+    }
+}
+
+/// A request id no other request has: 128 random bits, in hex.
+fn fresh_id() -> String {
+    let random = || RandomState::new().build_hasher().finish();
+    format!("{:016x}{:016x}", random(), random())
+}
+
+/// The answer to a load balancer's `GET` of [`HEALTHZ`] or [`READYZ`], its
+/// status and body; none for any other request.
+fn probe(
+    request: &tiny_http::Request,
+    draining: &AtomicBool,
+    ready: &Ready,
+) -> Option<(u16, String)> {
+    if request.method() != &tiny_http::Method::Get {
+        return None;
+    }
+    let readiness = match request.url() {
+        HEALTHZ => return Some((200, json!({ "live": true }).to_string())),
+        READYZ if draining.load(Ordering::SeqCst) => {
+            Err("it is draining, having been sent SIGTERM".to_owned())
+        }
+        READYZ => ready().map_err(|refusal| refusal.message()),
+        _ => return None,
+    };
+    Some(match readiness {
+        Ok(()) => (200, json!({ "ready": true }).to_string()),
+        Err(message) => {
+            let refused = Refused::from(Refusal::NotReady { message });
+            let body = serde_json::to_string(&refused).unwrap_or_default();
+            (refused.http_status(), body)
+        }
+    })
+}
+
+/// Logs a command's request, one JSON line on stderr: its id, client,
+/// method, path, status and how long it took.
+fn log(seen: &Call<()>, method: &str, path: &str, status: u16, since: Instant) {
+    let line = json!({
+        "request_id": seen.request_id,
+        "client": seen.client.to_string(),
+        "method": method,
+        "path": path,
+        "status": status,
+        "ms": since.elapsed().as_millis(),
+    });
+    // One write, so no other process's line lands inside it; a log that
+    // cannot be written stops no request.
+    let line = format!("{line}\n");
+    let _ = std::io::stderr().lock().write_all(line.as_bytes());
 }
 
 /// Who sends `request`: anyone, to an open command, or whom `auth` answers.
@@ -443,22 +693,13 @@ fn caller<Au: Authenticator>(
     auth.authenticate(&Headers(request.headers()))
 }
 
-/// Answers one request.
-fn answer<Au: Authenticator, Q: DeserializeOwned, A: Serialize + Outcome>(
-    mut request: tiny_http::Request,
-    api: &Api,
-    auth: &Au,
-    handle: &dyn Fn(&Au::Identity, Q) -> A,
-) {
-    let answered = served(&mut request, api, auth, handle);
-    respond(request, answered);
-}
-
-/// Answers `request` with `answered`, as JSON, under its status.
+/// Answers `request` with `answered`, as JSON, under its status, its id
+/// `request_id`: the status.
 pub(crate) fn respond<A: Serialize + Outcome>(
     request: tiny_http::Request,
     answered: Result<A, Refusal>,
-) {
+    request_id: &str,
+) -> u16 {
     let (status, body) = match answered {
         Ok(answer) => (answer.http_status(), serde_json::to_string(&answer)),
         Err(refusal) => {
@@ -466,12 +707,24 @@ pub(crate) fn respond<A: Serialize + Outcome>(
             (refused.http_status(), serde_json::to_string(&refused))
         }
     };
-    let json = tiny_http::Header::from_bytes("Content-Type", JSON).expect("a header of ASCII");
-    let response = tiny_http::Response::from_string(body.unwrap_or_default())
+    respond_with(request, status, body.unwrap_or_default(), request_id);
+    status
+}
+
+/// Answers `request` with the JSON `body` under `status`, its id
+/// `request_id`.
+fn respond_with(request: tiny_http::Request, status: u16, body: String, request_id: &str) {
+    let response = tiny_http::Response::from_string(body)
         .with_status_code(status)
-        .with_header(json);
+        .with_header(header("Content-Type", JSON))
+        .with_header(header(REQUEST_ID, request_id));
     // A client that left has no one to answer.
     let _ = request.respond(response);
+}
+
+/// The header `name: value`, both ASCII: a request id is kept only so.
+pub(crate) fn header(name: &str, value: &str) -> tiny_http::Header {
+    tiny_http::Header::from_bytes(name, value).expect("a header of ASCII")
 }
 
 /// The answer to `request`, or why it is refused: its body is read only
@@ -481,10 +734,11 @@ fn served<Au: Authenticator, Q: DeserializeOwned, A>(
     request: &mut tiny_http::Request,
     api: &Api,
     auth: &Au,
-    handle: &dyn Fn(&Au::Identity, Q) -> A,
+    seen: &Call<()>,
+    handle: &dyn Fn(&Call<Au::Identity>, Q) -> A,
 ) -> Result<A, Refusal> {
     route(request.method().as_str(), request.url(), &api.paths())?;
-    let caller = caller(auth, request)?;
+    let call = seen.of(caller(auth, request)?);
     let content_type = Headers(request.headers())
         .get("Content-Type")
         .map(str::to_owned);
@@ -497,7 +751,7 @@ fn served<Au: Authenticator, Q: DeserializeOwned, A>(
         api.file_limit,
     )?;
     let request = file::receiving(parts, || serde_json::from_slice(&json)).map_err(bad_request)?;
-    Ok(handle(&caller, request))
+    Ok(handle(&call, request))
 }
 
 /// A body that is not a request.

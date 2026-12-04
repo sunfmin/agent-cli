@@ -1,0 +1,10 @@
+{
+  "tree": "8f987e49d86d83970408385b10851b7cf2759069+e08099931dc6d781",
+  "lines": 80,
+  "serves": "agent-cli#58",
+  "considered": "Weighed reading X-Forwarded-For inside each tool's Authenticator (no Call type) and leaving health checks to tool commands declared open; both would repeat code in every tool. Reused Refused/respond for probe answers, Headers for header reads, the notes test tool and its Hold for the drain tests.",
+  "reviewer": "codex:01a24081-19e4-7221-adc9-ab7b2b623d2e:default",
+  "author": "claude-code:1521fffe-81bd-50bf-af07-161a39d2019e:opus",
+  "cut": "In crates/agent-cli-runtime-pure/src/lib.rs, replace MASKS and same_prefix with leading_zeros on the XOR of same-family IP integers, and check trust once per hop in client_ip. In crates/agent-cli-runtime/src/serve.rs, reuse the SIGTERM flag for readiness and set it when the accept loop exits, removing the second atomic flag and its per-request clone.",
+  "answer": "Did all three: Network::contains is leading_zeros of the XOR of u32/u128; client_ip walks hops while the current address is trusted, checking each once; the SIGTERM flag is the draining flag, set too when the accept loop ends."
+}

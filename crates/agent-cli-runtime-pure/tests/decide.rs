@@ -143,6 +143,8 @@ fn every_refusal() -> Vec<Refusal> {
             message: s(),
         },
         Refusal::NotLoopback { listen: s() },
+        Refusal::BadProxy { given: s() },
+        Refusal::NotReady { message: s() },
         Refusal::NoCredential,
         Refusal::BadCredential { message: s() },
         Refusal::CredentialExpired { message: s() },
@@ -213,8 +215,8 @@ fn every_refusal_has_its_code_status_message_and_fix() {
     assert_eq!(
         statuses,
         [
-            409, 400, 400, 500, 400, 500, 400, 401, 401, 401, 403, 404, 400, 413, 400, 502, 502,
-            404, 409, 409, 409, 409, 409, 400, 400, 499, 400, 400, 400, 400
+            409, 400, 400, 500, 400, 500, 400, 400, 503, 401, 401, 401, 403, 404, 400, 413, 400,
+            502, 502, 404, 409, 409, 409, 409, 409, 400, 400, 499, 400, 400, 400, 400
         ]
     );
     assert_eq!(status_of("a_tool_s_own"), 500);
@@ -232,6 +234,8 @@ fn every_refusal_has_its_code_status_message_and_fix() {
             "s is not an IP address and a port | listen on an IP address and a port, such as 127.0.0.1:7878",
             "s could not be listened on: s | listen on a port no other process holds, or on port 0 for a free one",
             "s is not a loopback address, and the server has no authenticator | listen on 127.0.0.1, or serve with the tool's authenticator, which its own decision record on auth decides",
+            "s is not an IP address or a network in CIDR notation | name each trusted proxy as an IP address or a network, such as 10.0.0.0/8 or fd00::/8",
+            "the server is not ready: s | send the request to another server, or again once this one is ready",
             "the request carries no credential, and its command needs the caller's identity | send the credential the tool's login gives, as its help says (such as `Authorization: Bearer <token>`)",
             "the request's credential is not one the server knows: s | log in again for a credential the server knows",
             "the request's credential expired: s | log in again, or renew the credential as the tool's help says",

@@ -12,7 +12,7 @@ use std::{
 
 use agent_cli_runtime::{
     Outcome, Refusal,
-    serve::{Api, Authenticator, Headers, Server, call_with},
+    serve::{Api, Authenticator, Call, Headers, Server, call_with},
 };
 use clap::Command;
 use serde::{Deserialize, Serialize};
@@ -89,8 +89,8 @@ fn guarded(listen: &str) -> (String, Arc<AtomicUsize>) {
     let server = Server::guarded(listen, tokens).unwrap();
     let url = format!("http://127.0.0.1:{}", server.address().port());
     thread::spawn(move || {
-        server.run_as(&api(), |caller: &Caller, _: Value| Answer {
-            who: format!("{caller:?}"),
+        server.run_as(&api(), |call: &Call<Caller>, _: Value| Answer {
+            who: format!("{:?}", call.identity),
         })
     });
     (url, asked)
@@ -164,4 +164,19 @@ fn only_a_guarded_server_listens_on_an_address_that_is_not_loopback() {
     let (url, _) = guarded("0.0.0.0:0");
     let (status, _) = post(&url, "/whoami", Some("Bearer ada"));
     assert_eq!(status, 200);
+}
+
+#[test]
+fn a_load_balancer_s_checks_are_not_authenticated() {
+    let (url, asked) = guarded("127.0.0.1:0");
+    for (path, body) in [
+        ("/healthz", json!({"live": true})),
+        ("/readyz", json!({"ready": true})),
+    ] {
+        let mut response = ureq::get(format!("{url}{path}")).call().unwrap();
+        let got: Value =
+            serde_json::from_str(&response.body_mut().read_to_string().unwrap()).unwrap();
+        assert_eq!(got, body, "{path}");
+    }
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
 }

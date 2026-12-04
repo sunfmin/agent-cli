@@ -463,9 +463,20 @@ A tool with `serve` builds as one, two or three binaries of one name: local, ser
 
 - The tool's core defines its caller's identity, a type of its own (an enum such as `Anyone`, `Operator`, `User(id)`), and `handle` takes it beside the `Request`: `handle(&caller, request)`. Whether a caller may do a command is `handle`'s to answer, from it.
 - Its effect crate implements `agent_cli_runtime::serve::Authenticator`: `authenticate` reads the request's `Headers` (`bearer()` is the token of `Authorization: Bearer <token>`) and answers the identity or a refusal, `no_credential`, `bad_credential` or `credential_expired` (401), or `forbidden` (403); the status derives from the refusal, as every refusal's does. `open` lists the paths of the commands any caller may call, such as a health check and the login itself: they are never authenticated, and `handle` takes `anyone()`.
-- `Server::guarded(listen, authenticator)` listens on any address, `0.0.0.0` too, and `run_as` (`run_streams_as` with streams) answers each request with `handle` and the caller's identity; a refused caller is answered its refusal, and `handle` is not called.
+- `Server::guarded(listen, authenticator)` listens on any address, `0.0.0.0` too, and `run_as` (`run_streams_as` with streams) answers each request with `handle` and its `serve::Call`: `call.identity`, the caller's identity, `call.client`, the client's address, and `call.request_id`; a refused caller is answered its refusal, and `handle` is not called.
 - A command run in the process, with no HTTP, has no request to authenticate: the tool passes `handle` the identity its help names for a local run, such as the machine's operator.
 - The client sends its credential with `serve::call_with(server, path, &request, &[("Authorization", "Bearer <token>")])`.
+
+#### Behind a load balancer
+
+A tool scaled out runs as many `serve` processes behind a load balancer, each stateless, its data in the Postgres store ([database](help:database)).
+
+- HTTPS ends at the load balancer: `serve` speaks plain HTTP and has no TLS. It listens where only the load balancer reaches it.
+- The client's address: `Server::trusting(proxies)` names the trusted proxies, each an address or a network (`10.0.0.0/8`), a flag or setting of the tool's own; a name that is neither is refused `bad_proxy`. A request from one has its client read from `X-Forwarded-For`, from the right, the first address no trusted proxy added; from any other address the header is ignored, and the client is the peer. `handle` takes it as `call.client`, for a quota or a fraud check.
+- Health checks, never authenticated and in no API listing: `GET /healthz` answers 200 `{"live": true}` while the process serves; `GET /readyz` answers 200 `{"ready": true}` while the server is not draining and the probe `Server::ready_when(|| …)` answers `Ok`, such as while its store opens, else `not_ready` (503).
+- Draining: sent SIGTERM, the server takes no new connection, answers `/readyz` `not_ready`, and `run` returns once every request it is answering is answered, or after its bound, `Server::drain_within(bound)`, 20 s unless it says, under the 30 s a container is given to stop; the binary then exits 0. A rolling release cuts no request.
+- The request's id: its `X-Request-Id` when it is 1 to 128 printable ASCII bytes, else 32 hex digits made up. `handle` takes it as `call.request_id`, and the answer carries it in `X-Request-Id`.
+- The log: every command's request is one JSON line on stderr, `{"request_id", "client", "method", "path", "status", "ms"}`; stdout keeps the one line `serve` prints as it starts.
 
 ### `agent-cli help jobs`
 

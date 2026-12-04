@@ -94,7 +94,7 @@ mod http {
     use serde::{Serialize, de::DeserializeOwned};
 
     use super::{CHUNK, Events, here};
-    use crate::{NDJSON, Outcome, REFUSED, Refusal, Refused};
+    use crate::{NDJSON, Outcome, REFUSED, REQUEST_ID, Refusal, Refused};
 
     /// Carries the stream command `request`, at `path`, to the server at
     /// `server` (`http://127.0.0.1:7878`): its body is the request as one
@@ -327,12 +327,15 @@ mod http {
     /// is the `Request` (`bad_request` otherwise, answered as any refusal
     /// is), the rest the command's reader; the answer, status 200, is its
     /// events and its answer as chunks, each written as it is emitted.
+    /// Answers the status: 200, or the refusal's.
     /// tiny_http answers only once a request's body is read; the
     /// connection, taken whole as an upgrade, is read and written at once.
     pub(crate) fn serve<Q, A>(
         mut request: tiny_http::Request,
+        request_id: &str,
         handle: &dyn Fn(Q, &mut dyn BufRead, &mut Events<'_>) -> A,
-    ) where
+    ) -> u16
+    where
         Q: DeserializeOwned,
         A: Serialize + Outcome,
     {
@@ -345,12 +348,12 @@ mod http {
                 let refusal = Refusal::BadRequest {
                     message: error.to_string(),
                 };
-                return crate::serve::respond::<A>(request, Err(refusal));
+                return crate::serve::respond::<A>(request, Err(refusal), request_id);
             }
         };
-        let content_type =
-            tiny_http::Header::from_bytes("Content-Type", NDJSON).expect("a header of ASCII");
-        let response = tiny_http::Response::empty(200).with_header(content_type);
+        let response = tiny_http::Response::empty(200)
+            .with_header(crate::serve::header("Content-Type", NDJSON))
+            .with_header(crate::serve::header(REQUEST_ID, request_id));
         // tiny_http drops a `Transfer-Encoding` a response names, and writes
         // no body of an upgrade: the header goes in as the line after the
         // upgrade's, and the body's chunks are this crate's.
@@ -363,6 +366,7 @@ mod http {
         });
         // A client that left has no one to end the body for.
         let _ = output.finish();
+        200
     }
 
     /// The bytes up to the first newline of `body`, read a byte at a time

@@ -13,7 +13,7 @@ db = ["dep:rusqlite", "dep:serde_json"]
 postgres = ["dep:postgres", "dep:serde_json"]
 # A throwaway Postgres cluster, for the tests of a tool with `postgres`.
 cluster = []
-serve = ["dep:chunked_transfer", "dep:serde_json", "dep:tiny_http", "dep:ureq", "files"]
+serve = ["dep:chunked_transfer", "dep:serde_json", "dep:signal-hook", "dep:tiny_http", "dep:ureq", "files"]
 # A command's file parameter, `--photo <path>`, read as the `File` its
 # `handle` takes: a local build's, without `serve`.
 files = ["dep:clap"]
@@ -42,6 +42,8 @@ rusqlite = { version = "=0.42.0", features = ["bundled"], optional = true }
 # stays inside it.
 postgres = { version = "0.19.15", optional = true }
 tiny_http = { version = "0.12", optional = true }
+# SIGTERM, which a server drains on: a flag it reads, no async runtime.
+signal-hook = { version = "0.3", default-features = false, optional = true }
 # The chunked bodies of a stream's client: tiny_http's own decoder.
 chunked_transfer = { version = "1.5", optional = true }
 ureq = { version = "3.5", default-features = false, optional = true }

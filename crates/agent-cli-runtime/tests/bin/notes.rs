@@ -63,6 +63,9 @@ enum Command {
     Serve {
         #[arg(long, default_value = "127.0.0.1:0")]
         listen: String,
+        /// How long, sent SIGTERM, it waits for the requests it answers.
+        #[arg(long)]
+        drain_ms: Option<u64>,
     },
 }
 
@@ -583,9 +586,16 @@ fn main() -> ExitCode {
             print!("{}", api().markdown());
             return ExitCode::SUCCESS;
         }
-        Command::Serve { listen } => {
+        Command::Serve { listen, drain_ms } => {
             let server = match Server::bind(&listen) {
-                Ok(server) => server,
+                Ok(server) => {
+                    let store = cli.db.clone();
+                    let server = server.ready_when(move || Notes::open(store.as_deref()).map(drop));
+                    match drain_ms {
+                        Some(ms) => server.drain_within(Duration::from_millis(ms)),
+                        None => server,
+                    }
+                }
                 Err(refusal) => {
                     let answer = Answer::from(refusal);
                     print(&answer);

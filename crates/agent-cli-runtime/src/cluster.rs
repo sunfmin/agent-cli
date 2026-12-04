@@ -50,6 +50,12 @@ impl Cluster {
     pub fn url(&self) -> String {
         self.url.clone()
     }
+
+    /// Stops it now, and removes it: a store that does not answer, for a
+    /// test of what a tool does then (`/readyz`).
+    pub fn stop(&self) {
+        stop(&self.script, &self.dir);
+    }
 }
 
 /// What a cluster's directory is named by, before the id of the process
