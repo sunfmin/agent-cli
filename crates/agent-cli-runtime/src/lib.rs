@@ -55,6 +55,13 @@ pub mod serve;
 #[cfg(feature = "stream")]
 pub mod stream;
 
+/// What says where tool `name`'s store is, read from this process's
+/// environment and home directory.
+#[cfg(any(feature = "db", feature = "postgres"))]
+pub(crate) fn places(name: &str) -> Places {
+    Places::read(name, |var| std::env::var_os(var), std::env::home_dir())
+}
+
 /// The database's or the file system's failure, as the runtime's refusal.
 #[cfg(any(feature = "db", feature = "postgres"))]
 pub(crate) fn store_failed(error: impl std::fmt::Display) -> Refusal {

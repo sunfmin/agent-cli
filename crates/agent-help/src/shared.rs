@@ -3,6 +3,7 @@
 //! of every command's options.
 
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgAction, Args, Command};
@@ -71,15 +72,15 @@ impl Db {
     /// The path of tool `name`'s store, as `--db`'s help says: `--db`, else
     /// `<NAME>_DB`, else `<name>/<name>.db` in `$XDG_DATA_HOME`, or in
     /// `~/.local/share` when it is unset; none when nothing says. An empty
-    /// path counts as not given. The caller reads `places` from the world.
-    pub fn path(&self, name: &str, places: Places<'_>) -> Option<PathBuf> {
-        if let Some(db) = given(self.db.as_deref()).or(given(places.env_db)) {
+    /// path counts as not given. [`Places::read`] reads `places`.
+    pub fn path(&self, name: &str, places: &Places) -> Option<PathBuf> {
+        if let Some(db) = given(self.db.as_deref()).or(given(places.env_db.as_deref())) {
             return Some(db.to_path_buf());
         }
-        let data = if let Some(data) = given(places.xdg_data_home) {
+        let data = if let Some(data) = given(places.xdg_data_home.as_deref()) {
             data.to_path_buf()
         } else {
-            given(places.home)?.join(".local").join("share")
+            given(places.home.as_deref())?.join(".local").join("share")
         };
         Some(data.join(db_file(name)))
     }
@@ -87,14 +88,36 @@ impl Db {
 
 /// What may say where a tool's store is besides `--db`, first one given
 /// first, for [`Db::path`].
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Places<'a> {
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Places {
     /// The environment variable `<NAME>_DB`, [`env_name`]`(name, "DB")`.
-    pub env_db: Option<&'a Path>,
+    pub env_db: Option<PathBuf>,
     /// `$XDG_DATA_HOME`.
-    pub xdg_data_home: Option<&'a Path>,
+    pub xdg_data_home: Option<PathBuf>,
     /// The user's home directory.
-    pub home: Option<&'a Path>,
+    pub home: Option<PathBuf>,
+}
+
+impl Places {
+    /// Tool `name`'s places, the one list of the variables that say where
+    /// its store is: `var` reads an environment variable and `home` is the
+    /// user's home directory, which a tool passes from its process:
+    ///
+    /// ```
+    /// let places = agent_help::Places::read("my-tool", |var| std::env::var_os(var), std::env::home_dir());
+    /// let path = agent_help::Db::default().path("my-tool", &places);
+    /// ```
+    pub fn read(
+        name: &str,
+        var: impl Fn(&str) -> Option<OsString>,
+        home: Option<PathBuf>,
+    ) -> Places {
+        Places {
+            env_db: var(&env_name(name, "DB")).map(PathBuf::from),
+            xdg_data_home: var("XDG_DATA_HOME").map(PathBuf::from),
+            home,
+        }
+    }
 }
 
 /// Tool `name`'s store within its data directory, `<name>/<name>.db`: what
