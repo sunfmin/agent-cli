@@ -439,48 +439,45 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
     // {{/stream}}
     // {{/db|postgres}}
     // {{#db|postgres}}
-    // {{^operators}}
-    // {{^stream|jobs}}
-    // {{^session}}
-    #[cfg(feature = "local")]
-    let local = |request| service::handle(&process, request);
-    // {{/session}}
-    // {{#session}}
-    #[cfg(feature = "local")]
-    let local = |request| service::handle(&process, &operator, request);
-    // {{/session}}
-    // {{/stream|jobs}}
-    // {{#stream|jobs}}
-    #[cfg(feature = "local")]
-    let local = |request| {
-        let (input, output) = (&mut io::empty(), &mut io::sink());
-        // {{^session}}
-        service::handle(&process, request, input, &mut stream::Events::to(output))
-        // {{/session}}
-        // {{#session}}
-        let events = &mut stream::Events::to(output);
-        service::handle(&process, &operator, request, input, events)
-        // {{/session}}
-    };
-    // {{/stream|jobs}}
-    // {{/operators}}
     // {{#operators}}
     // The command's path, as a server's would be, for its audit row.
     #[cfg(feature = "local")]
     let path = agent_cli_runtime::serve::Api::path(&matches);
+    // {{/operators}}
     // {{^stream|jobs}}
     #[cfg(feature = "local")]
+    // {{^operators}}
+    // {{^session}}
+    let local = |request| service::handle(&process, request);
+    // {{/session}}
+    // {{#session}}
+    let local = |request| service::handle(&process, &operator, request);
+    // {{/session}}
+    // {{/operators}}
+    // {{#operators}}
     let local = |request| service::local(&process, &path, request);
+    // {{/operators}}
     // {{/stream|jobs}}
     // {{#stream|jobs}}
     #[cfg(feature = "local")]
     let local = |request| {
         let (input, output) = (&mut io::empty(), &mut io::sink());
+        // {{^session|operators}}
+        service::handle(&process, request, input, &mut stream::Events::to(output))
+        // {{/session|operators}}
+        // {{#session|operators}}
         let events = &mut stream::Events::to(output);
+        // {{/session|operators}}
+        // {{^operators}}
+        // {{#session}}
+        service::handle(&process, &operator, request, input, events)
+        // {{/session}}
+        // {{/operators}}
+        // {{#operators}}
         service::local(&process, &path, request, input, events)
+        // {{/operators}}
     };
     // {{/stream|jobs}}
-    // {{/operators}}
     // {{/db|postgres}}
     // {{#serve}}
     #[cfg(not(feature = "local"))]

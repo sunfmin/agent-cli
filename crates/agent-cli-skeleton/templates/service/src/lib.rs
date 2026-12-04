@@ -600,41 +600,23 @@ pub fn local(
     // {{/session}}
 }
 
-/// Answers a served `request` as `call` says: through `dispatch` for the
-/// caller its authenticator found, at the command's path; a caller of an
-/// open command, which the pattern has none of, runs it without.
+/// Who calls a served command: the operator `dispatch` checks,
+// {{#session}}
+/// and the caller `handle` takes,
+// {{/session}}
+/// none for a caller of an open command.
 // {{^session}}
-// {{^stream|jobs}}
-pub fn served(process: &Process, call: &Call<Option<Operator>>, request: Request) -> Answer {
-    match &call.identity {
-        Some(by) => dispatch(process, by, &call.path, request),
-        None => handle(process, request, Mode::Run),
-    }
-}
-// {{/stream|jobs}}
-// {{#stream|jobs}}
-pub fn served(
-    process: &Process,
-    call: &Call<Option<Operator>>,
-    request: Request,
-    input: &mut dyn BufRead,
-    events: &mut Events<'_>,
-) -> Answer {
-    match &call.identity {
-        Some(by) => dispatch(process, by, &call.path, request, input, events),
-        None => handle(process, request, Mode::Run, input, events),
-    }
-}
-// {{/stream|jobs}}
+pub type Called = Option<Operator>;
 // {{/session}}
 // {{#session}}
+pub type Called = Option<(Operator, Caller)>;
+// {{/session}}
+
+/// Answers a served `request` as `call` says: through `dispatch` for the
+/// caller its authenticator found, at the command's path; a caller of an
+/// open command runs it without.
 // {{^stream|jobs}}
 pub fn served(process: &Process, call: &Call<Called>, request: Request) -> Answer {
-    match &call.identity {
-        Some((by, caller)) => dispatch(process, by, caller, &call.path, request),
-        None => handle(process, &Caller::Anyone, request, Mode::Run),
-    }
-}
 // {{/stream|jobs}}
 // {{#stream|jobs}}
 pub fn served(
@@ -644,13 +626,30 @@ pub fn served(
     input: &mut dyn BufRead,
     events: &mut Events<'_>,
 ) -> Answer {
+// {{/stream|jobs}}
     match &call.identity {
+        // {{^session}}
+        // {{^stream|jobs}}
+        Some(by) => dispatch(process, by, &call.path, request),
+        None => handle(process, request, Mode::Run),
+        // {{/stream|jobs}}
+        // {{#stream|jobs}}
+        Some(by) => dispatch(process, by, &call.path, request, input, events),
+        None => handle(process, request, Mode::Run, input, events),
+        // {{/stream|jobs}}
+        // {{/session}}
+        // {{#session}}
+        // {{^stream|jobs}}
+        Some((by, caller)) => dispatch(process, by, caller, &call.path, request),
+        None => handle(process, &Caller::Anyone, request, Mode::Run),
+        // {{/stream|jobs}}
+        // {{#stream|jobs}}
         Some((by, caller)) => dispatch(process, by, caller, &call.path, request, input, events),
         None => handle(process, &Caller::Anyone, request, Mode::Run, input, events),
+        // {{/stream|jobs}}
+        // {{/session}}
     }
 }
-// {{/stream|jobs}}
-// {{/session}}
 
 /// Answers `request`, the command at `path`, called by `by`, with
 /// `handle` once `Operators::dispatch` lets it run: a role below the one
@@ -719,11 +718,6 @@ pub fn authenticator(process: &Process) -> Result<Guard, Refusal> {
 }
 // {{/session}}
 // {{#session}}
-
-/// Who calls a served command of a tool with both credentials: the
-/// operator `dispatch` checks, and the caller `handle` takes; none for a
-/// caller of an open command.
-pub type Called = Option<(Operator, Caller)>;
 
 /// The authenticator of `serve`, which verifies either credential: an
 /// operator's `X-Operator-Token`, else a user's access token, the user
