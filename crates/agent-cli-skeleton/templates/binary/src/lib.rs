@@ -411,14 +411,14 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         Command::Help { topic } => {
             // {{#serve}}
             #[cfg(any(feature = "serve", feature = "remote"))]
-            if topic.as_deref() == Some("api") {
-                return Printed::Help(api().markdown());
-            }
-            #[cfg(any(feature = "serve", feature = "remote"))]
-            if topic.as_deref() == Some("openapi") {
-                let own = <Refusal as agent_help::Table>::ENTRIES;
-                let openapi = api().openapi::<Request, Answer>(own);
-                return Printed::Help(format!("{openapi}\n"));
+            match topic.as_deref() {
+                Some("api") => return Printed::Help(api().markdown()),
+                Some("openapi") => {
+                    let own = <Refusal as agent_help::Table>::ENTRIES;
+                    let openapi = api().openapi::<Request, Answer>(own);
+                    return Printed::Help(format!("{openapi}\n"));
+                }
+                _ => {}
             }
             // {{/serve}}
             let markdown = match topic {

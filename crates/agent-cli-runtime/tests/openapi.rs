@@ -46,23 +46,18 @@ fn oas_schema() -> (boon::Schemas, boon::SchemaIndex) {
 }
 
 #[test]
-fn notes_openapi_is_an_openapi_3_1_document() {
+fn notes_openapi_is_an_openapi_3_1_document_and_a_broken_one_is_not() {
     let (schemas, index) = oas_schema();
     let document = openapi();
     if let Err(error) = schemas.validate(&document, index) {
         panic!("not an OpenAPI 3.1 document: {error:#}");
     }
-}
-
-#[test]
-fn the_schema_refuses_what_is_not_an_openapi_3_1_document() {
-    let (schemas, index) = oas_schema();
-    let mut document = openapi();
-    document["openapi"] = Value::from("3.0.3");
-    assert!(schemas.validate(&document, index).is_err());
-    let mut document = openapi();
-    document["components"]["schemas"]["Request"] = Value::from(1);
-    assert!(schemas.validate(&document, index).is_err());
+    let mut version = document.clone();
+    version["openapi"] = Value::from("3.0.3");
+    assert!(schemas.validate(&version, index).is_err());
+    let mut schema = document;
+    schema["components"]["schemas"]["Request"] = Value::from(1);
+    assert!(schemas.validate(&schema, index).is_err());
 }
 
 #[test]

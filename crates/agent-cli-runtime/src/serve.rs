@@ -88,14 +88,13 @@ impl Api {
         let answer = generator.subschema_for::<A>();
         let mut schemas = generator.take_definitions(true);
         schemas.insert("Refusal".to_owned(), refusal_schema(own));
-        let refusal = json!({ "$ref": "#/components/schemas/Refusal" });
+        let refused = json!({
+            "description": "The command was refused.",
+            "content": { JSON: { "schema": { "$ref": "#/components/schemas/Refusal" } } },
+        });
         let mut paths = Map::new();
         for (path, line) in &self.commands {
             let content = if self.is_stream(path) { NDJSON } else { JSON };
-            let refused = json!({
-                "description": "The command was refused.",
-                "content": { JSON: { "schema": refusal } },
-            });
             let operation = json!({
                 "operationId": path,
                 "summary": line,
@@ -339,12 +338,8 @@ pub fn call<Q: Serialize, A: DeserializeOwned>(
 fn refusal_schema(own: &[Entry]) -> Value {
     let settings = SchemaSettings::draft2020_12().with(|settings| {
         settings.inline_subschemas = true;
-        settings.meta_schema = None;
     });
-    let mut refusal = settings
-        .into_generator()
-        .into_root_schema_for::<Refused>()
-        .to_value();
+    let mut refusal = Refused::json_schema(&mut settings.into_generator()).to_value();
     let code = "/properties/faults/items/properties/code";
     if let Some(Value::Object(schema)) = refusal.pointer_mut(code)
         && let Value::Object(codes) = code_schema(own).to_value()
