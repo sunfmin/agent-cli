@@ -31,6 +31,7 @@ pub(crate) fn promises(dir: &Path) -> Result<Vec<Finding>, Finding> {
             let text = |key: &str| candidate[key].as_str().unwrap_or_default();
             let hash = text("hash");
             Finding {
+                diff: None,
                 finding: format!(
                     "truefit finds a promise to mark at {}: {}",
                     text("source"),

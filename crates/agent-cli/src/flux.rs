@@ -31,6 +31,7 @@ pub(crate) fn pins() -> (Pins, Option<Finding>) {
         Some(flux) => (Pins { flux, ..current }, None),
         None => {
             let finding = Finding {
+                diff: None,
                 finding: format!(
                     "Cargo.toml pins Flux at {}, this agent-cli's own: brew names no installed {FORMULA} to read the revision it was built from",
                     current.flux

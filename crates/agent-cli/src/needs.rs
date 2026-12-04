@@ -20,6 +20,7 @@ pub(crate) fn missing(dir: &Path, files: &[File]) -> Vec<Finding> {
         .into_iter()
         .filter(|fit| run(Path::new("."), fit, &["--version"]).is_err())
         .map(|fit| Finding {
+            diff: None,
             finding: format!("{fit} is not installed: {shown}'s gate runs it"),
             fix: format!("brew install sunfmin/tap/{fit}"),
         })
@@ -31,6 +32,7 @@ pub(crate) fn missing(dir: &Path, files: &[File]) -> Vec<Finding> {
     match asked {
         Ok(tools) => findings.extend(tools),
         Err(why) => findings.push(Finding {
+            diff: None,
             finding: format!("`slimfit doctor` could not say what {shown}'s suites run: {why}"),
             fix: format!("run `slimfit doctor` in {shown} and install each tool it finds missing"),
         }),
@@ -53,6 +55,7 @@ fn ask(scratch: &Path, slimfit_toml: &str) -> Result<Vec<Finding>, String> {
         .flatten()
         .filter(|finding| finding["kind"] == "tool_missing")
         .map(|finding| Finding {
+            diff: None,
             finding: text(finding, "what"),
             fix: text(finding, "fix"),
         })

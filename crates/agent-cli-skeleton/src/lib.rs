@@ -17,6 +17,7 @@ extern crate flux_alloc;
 extern crate flux_core;
 
 pub mod align;
+mod diff;
 pub mod drift;
 pub mod generated;
 pub mod record;
@@ -153,11 +154,13 @@ pub struct Fault {
 }
 
 /// Something the new tool lacks that this skeleton does not write yet, and
-/// how to add it.
+/// how to add it: for a file the tool made its own, with what a capability
+/// changes in it, as a unified diff.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
     pub finding: String,
     pub fix: String,
+    pub diff: Option<String>,
 }
 
 /// A file to write: its path inside the tool's directory, its contents,
@@ -329,6 +332,7 @@ pub fn plan(
             let mut findings = drift::of_new(&Written(&files), pins);
             if pins.tap.is_none() {
                 findings.push(Finding {
+                    diff: None,
                     finding: format!("{WORKFLOW} pins the fits to no tap commit: `TAP_REV` is `{NO_TAP}`"),
                     fix: format!(
                         "set `TAP_REV` in {WORKFLOW} to the `HEAD` that `brew tap-info --json sunfmin/tap` answers, after `brew tap sunfmin/tap`"
@@ -373,6 +377,28 @@ fn capabilities(with: &[String], faults: &mut Vec<Fault>) -> Vec<Capability> {
 /// Every file of the skeleton, filled for `tool` pinned to `pins`, each as
 /// its template writes it, unheaded.
 fn files(tool: &Name, chosen: &[Capability], release: bool, pins: &Pins) -> Vec<File> {
+    let on = keeps(chosen, release);
+    let mut files = Vec::new();
+    for (path, template, mode) in filled(tool, chosen, release, pins) {
+        files.push(File {
+            path,
+            contents: sections(&template, &on),
+            executable: matches!(mode, Mode::Executable | Mode::Released),
+            seed: mode == Mode::Seed,
+        });
+    }
+    files
+}
+
+/// Each template of the skeleton the tool has, filled for `tool` choosing
+/// `chosen`, pinned to `pins`, its sections still in it: where it goes, the
+/// template, and how it is written.
+fn filled(
+    tool: &Name,
+    chosen: &[Capability],
+    release: bool,
+    pins: &Pins,
+) -> Vec<(String, String, Mode)> {
     let names: Vec<&str> = chosen.iter().map(|(capability, _)| *capability).collect();
     let with = record::written(&names);
     let with = with.trim_start_matches('[').trim_end_matches(']');
@@ -390,21 +416,47 @@ fn files(tool: &Name, chosen: &[Capability], release: bool, pins: &Pins) -> Vec<
         ("{{flux}}", pins.flux.as_str()),
         ("{{tap}}", pins.tap.as_deref().unwrap_or(NO_TAP)),
     ];
-    // A section may also be kept by the tool's release: `{{#release}}`.
-    let on = |name: &str| (release && name == RELEASE) || names.contains(&name);
-    let mut files = Vec::new();
+    let mut filled = Vec::new();
     for (path, template, mode) in TEMPLATES {
         if mode == Mode::Released && !release {
             continue;
         }
-        files.push(File {
-            path: fill(path, &values),
-            contents: fill(&sections(template, &on), &values),
-            executable: matches!(mode, Mode::Executable | Mode::Released),
-            seed: mode == Mode::Seed,
-        });
+        filled.push((fill(path, &values), fill(template, &values), mode));
     }
-    files
+    filled
+}
+
+/// Whether a tool choosing `chosen`, released when `release`, keeps the
+/// sections of a name: a capability, or `release`.
+fn keeps(chosen: &[Capability], release: bool) -> impl Fn(&str) -> bool + '_ {
+    move |name: &str| {
+        (release && name == RELEASE) || chosen.iter().any(|(capability, _)| *capability == name)
+    }
+}
+
+/// What choosing `now` in place of `then` changes in the file at `path` of
+/// `tool`, pinned to `pins`, as a unified diff from what `new` writes there
+/// choosing `then`, unheaded: none when its sections are the same.
+fn sections_diff(
+    tool: &Name,
+    then: &[Capability],
+    now: &[Capability],
+    release: bool,
+    pins: &Pins,
+    path: &str,
+) -> Option<String> {
+    let was = keeps(then, release);
+    let is = keeps(now, release);
+    for (at, template, _) in filled(tool, then, release, pins) {
+        if at == path {
+            return diff::unified(
+                path,
+                &text_lines(&template, &was),
+                &text_lines(&template, &is),
+            );
+        }
+    }
+    None
 }
 
 /// The name of the section a released tool keeps.
@@ -459,7 +511,16 @@ impl Tree for Written<'_> {
 /// `template` with each section the tool's choice drops left out, and
 /// every marker line.
 fn sections(template: &str, on: &impl Fn(&str) -> bool) -> String {
-    let mut kept = String::new();
+    text_lines(template, on)
+        .into_iter()
+        .filter_map(|(line, kept)| kept.then_some(line))
+        .collect()
+}
+
+/// Each line of `template` that is no marker, in order, with whether the
+/// tool's choice keeps it.
+fn text_lines<'t>(template: &'t str, on: &impl Fn(&str) -> bool) -> Vec<(&'t str, bool)> {
+    let mut lines = Vec::new();
     // How many sections are open, and how many were when the outermost
     // dropped one opened: none, while every open section is kept.
     let mut depth: usize = 0;
@@ -478,14 +539,10 @@ fn sections(template: &str, on: &impl Fn(&str) -> bool) -> String {
                 }
                 depth = depth.saturating_sub(1);
             }
-            Line::Text => {
-                if dropped_at.is_none() {
-                    kept.push_str(line);
-                }
-            }
+            Line::Text => lines.push((line, dropped_at.is_none())),
         }
     }
-    kept
+    lines
 }
 
 /// What a line of a template is to its sections.
@@ -538,6 +595,7 @@ fn patterns(chosen: &[Capability]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for (capability, topic) in chosen {
         findings.push(Finding {
+            diff: None,
             finding: format!(
                 "`{capability}` is wired to agent-cli-runtime around a pattern, not the tool's own code"
             ),
@@ -549,7 +607,7 @@ fn patterns(chosen: &[Capability]) -> Vec<Finding> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CAPABILITIES, RELEASE, TEMPLATES, sections};
+    use super::{CAPABILITIES, Name, Pins, RELEASE, TEMPLATES, files, sections, sections_diff};
 
     /// A section is kept when one of its names is chosen, and its inverse
     /// when none is: no other capability chosen keeps it.
@@ -597,5 +655,106 @@ mod tests {
             }
             assert!(open.is_empty(), "{path}: {open:?} never closed");
         }
+    }
+
+    /// Each line `diff` keeps and adds, each hunk's context and removed
+    /// lines checked against `text` where its header says they are: `diff`
+    /// applied to `text`, as `patch` would.
+    fn apply(text: &str, diff: &str) -> String {
+        let old: Vec<&str> = text.split_inclusive('\n').collect();
+        let mut new = String::new();
+        // The next line of `old` not yet copied, from 0.
+        let mut next = 0;
+        let mut lines = diff.split_inclusive('\n').skip(2).peekable();
+        while let Some(header) = lines.next() {
+            let start: usize = header
+                .trim_start_matches("@@ -")
+                .split([',', ' '])
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap();
+            // An old side of no line starts after its line `start`.
+            let at = if header.contains(&format!("-{start},0 ")) {
+                start
+            } else {
+                start - 1
+            };
+            new.extend(old[next..at].iter().copied());
+            next = at;
+            while let Some(line) = lines.next_if(|line| !line.starts_with("@@")) {
+                let (sign, line) = line.split_at(1);
+                if sign != "+" {
+                    assert_eq!(old[next], line, "{header}");
+                    next += 1;
+                }
+                if sign != "-" {
+                    new.push_str(line);
+                }
+            }
+        }
+        new.extend(old[next..].iter().copied());
+        new
+    }
+
+    /// For every choice of capabilities and each one more, the diff of each
+    /// file but the seeds (which `add` never diffs) applied to what `new`
+    /// writes with the choice is what it writes with the one more too, and
+    /// there is a diff only where they differ:
+    /// none for verify.sh, which has no section, and none for gate.sh when
+    /// serve is chosen already and db is added.
+    #[test]
+    fn a_capability_s_diff_applied_is_what_new_writes_with_it() {
+        let tool = Name("demo");
+        let pins = Pins::current();
+        for set in 0..16u32 {
+            let then: Vec<_> = CAPABILITIES
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| set & (1 << index) != 0)
+                .map(|(_, capability)| *capability)
+                .collect();
+            for capability in CAPABILITIES.iter().filter(|c| !then.contains(c)) {
+                let now: Vec<_> = CAPABILITIES
+                    .iter()
+                    .filter(|c| then.contains(c) || *c == capability)
+                    .copied()
+                    .collect();
+                for release in [true, false] {
+                    let before = files(&tool, &then, release, &pins);
+                    let after = files(&tool, &now, release, &pins);
+                    for (old, new) in before.iter().zip(&after).filter(|(old, _)| !old.seed) {
+                        let diff = sections_diff(&tool, &then, &now, release, &pins, &old.path);
+                        let at = format!("{} {then:?} + {capability:?}", old.path);
+                        match diff {
+                            Some(diff) => {
+                                assert_eq!(apply(&old.contents, &diff), new.contents, "{at}")
+                            }
+                            None => assert_eq!(old.contents, new.contents, "{at}"),
+                        }
+                    }
+                }
+            }
+        }
+        let serve = [CAPABILITIES[1]];
+        let db_serve = [CAPABILITIES[0], CAPABILITIES[1]];
+        for path in ["gate.sh", "verify.sh"] {
+            assert_eq!(
+                sections_diff(&tool, &serve, &db_serve, true, &pins, path),
+                None,
+                "{path}"
+            );
+        }
+        assert!(
+            sections_diff(
+                &tool,
+                &serve,
+                &db_serve,
+                true,
+                &pins,
+                "crates/demo-core/Cargo.toml"
+            )
+            .is_some()
+        );
     }
 }

@@ -964,6 +964,64 @@ fn add_writes_what_new_with_writes_and_never_the_tool_s_own() {
     fs::remove_dir_all(&jobs).unwrap();
 }
 
+/// `add` on a tool that made its core, binary and tests its own answers,
+/// beside each finding that names one, the capability's sections there as a
+/// diff, the same with `--dry-run`: applied, each file is what `new --with`
+/// the capability writes, but the header.
+#[test]
+fn add_answers_a_diff_for_each_file_the_tool_owns() {
+    let dir = scratch("add-own");
+    let serve = scratch("add-own-serve");
+    let at = |dir: &Path| dir.to_str().unwrap().to_owned();
+    run_json(&["new", "demo", "--dir", &at(&dir), "--with", "db"]);
+    run_json(&["new", "demo", "--dir", &at(&serve), "--with", "db,serve"]);
+    let own = [
+        "crates/demo-core/src/lib.rs",
+        "crates/demo/src/lib.rs",
+        "crates/demo/tests/binary.rs",
+    ];
+    for path in own {
+        let text = unheaded(&fs::read_to_string(dir.join(path)).unwrap());
+        fs::write(dir.join(path), text).unwrap();
+    }
+    let (dry, _) = run_json(&["add", "serve", "--dir", &at(&dir), "--dry-run"]);
+    let (answer, code) = run_json(&["add", "serve", "--dir", &at(&dir)]);
+    assert_eq!(code, 0, "{answer}");
+    assert_eq!(dry["findings"], answer["findings"]);
+    for path in own {
+        let finding = answer["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|finding| finding["finding"].as_str().unwrap().starts_with(path))
+            .unwrap_or_else(|| panic!("no finding names {path}: {answer}"));
+        let fix = finding["fix"].as_str().unwrap();
+        assert!(
+            fix.contains("`diff`") && !fix.contains("<scratch>"),
+            "{fix}"
+        );
+        let mut apply = Command::new("git")
+            .args(["apply", "-"])
+            .current_dir(&dir)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(
+            &mut apply.stdin.take().unwrap(),
+            finding["diff"].as_str().unwrap().as_bytes(),
+        )
+        .unwrap();
+        assert!(apply.wait().unwrap().success(), "{path}: {finding}");
+        assert_eq!(
+            fs::read_to_string(dir.join(path)).unwrap(),
+            unheaded(&fs::read_to_string(serve.join(path)).unwrap()),
+            "{path}"
+        );
+    }
+    fs::remove_dir_all(&dir).unwrap();
+    fs::remove_dir_all(&serve).unwrap();
+}
+
 /// A file edited under its header is drift, and `upgrade` leaves it as it
 /// is; `next --all` answers the drift as the tasks factorium's idle files.
 #[test]

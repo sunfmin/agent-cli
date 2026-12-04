@@ -5,12 +5,12 @@
 //! named with what it lacks. Run again, it writes nothing more.
 
 use crate::{
-    Capability, Fault, File, Finding, Name, Pins, Plan, Refusal, TEMPLATES, Tree, VERSION,
-    capabilities, drift, files, generated,
+    Capability, Fault, File, Finding, Name, Pins, Plan, Refusal, Tree, VERSION, capabilities,
+    drift, files, generated,
     generated::State,
     headed,
     record::{self, Record},
-    sections,
+    sections_diff,
 };
 
 /// The first skeleton that heads its files: one made before is read by
@@ -186,6 +186,8 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
         files: Vec::new(),
         findings: Vec::new(),
     };
+    let release = tool.record.release;
+    let then_pins = pinned(tree);
     let mut generated = Vec::new();
     for Surveyed { kind, file } in survey(tree, &tool, &now, pins) {
         if !matches!(kind, Kind::Own | Kind::Edited) {
@@ -195,25 +197,38 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
             Kind::Current => {}
             Kind::Missing | Kind::Stale => plan.files.push(file),
             Kind::Edited | Kind::Own => {
-                if older || touches(&file.path, &tool, &now) {
-                    plan.findings.push(Finding {
-                        finding: format!(
-                            "{} is the tool's own: agent-cli does not write it, and skeleton {VERSION} with {} may change it",
-                            file.path,
-                            record::written(&new_names)
-                        ),
-                        fix: format!(
-                            "bring in by hand what `agent-cli new {} --with {} --dir <scratch>` writes there",
-                            tool.name,
-                            new_names.join(",")
-                        ),
-                    });
+                let diff = sections_diff(
+                    &tool.name(),
+                    &tool.chosen,
+                    &now,
+                    release,
+                    &then_pins,
+                    &file.path,
+                );
+                let finding = format!(
+                    "{} is the tool's own: agent-cli does not write it, and skeleton {VERSION} with {} may change it",
+                    file.path,
+                    record::written(&new_names)
+                );
+                let fix = match (&diff, add) {
+                    (Some(_), Some(capability)) => format!(
+                        "apply `diff`, what `--with {capability}` changes there in what `agent-cli new` writes, from the repository's root: `git apply`, or by hand where the file no longer matches its context"
+                    ),
+                    _ => format!(
+                        "bring in by hand what `agent-cli new {} --with {} --dir <scratch>` writes there",
+                        tool.name,
+                        new_names.join(",")
+                    ),
+                };
+                if older || diff.is_some() {
+                    plan.findings.push(Finding { finding, fix, diff });
                 }
             }
         }
     }
     for pin in drift::pins(tree, &generated, pins) {
         plan.findings.push(Finding {
+            diff: None,
             finding: pin.finding,
             fix: pin.fix,
         });
@@ -235,22 +250,10 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
     Ok(plan)
 }
 
-/// Whether choosing `now` over what `tool` chose changes the template of
-/// `path`.
-fn touches(path: &str, tool: &Tool, now: &[Capability]) -> bool {
-    let values = [("{{name}}", tool.name.as_str())];
-    let then = |name: &str| tool.chosen.iter().any(|(chosen, _)| *chosen == name);
-    let after = |name: &str| now.iter().any(|(chosen, _)| *chosen == name);
-    TEMPLATES.iter().any(|(template_path, template, _)| {
-        crate::fill(template_path, &values) == path
-            && sections(template, &then) != sections(template, &after)
-    })
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Tool, align, touches};
-    use crate::{File, Pins, Target, Written, generated, plan, record::Record};
+    use super::align;
+    use crate::{File, Pins, Target, Written, generated, plan};
 
     /// A tool of this skeleton whose file lost only its header made that
     /// file its own: `upgrade` does not write it back, whatever it holds.
@@ -271,22 +274,5 @@ mod tests {
         let plan = align(&Written(&files), None, &Pins::current()).unwrap();
         let written: Vec<&str> = plan.files.iter().map(|f| f.path.as_str()).collect();
         assert!(written.is_empty(), "{written:?}");
-    }
-
-    /// A capability added touches only the files whose templates it
-    /// changes: not one the tool's chosen capabilities already shape the
-    /// same way, nor one with no section at all.
-    #[test]
-    fn adding_a_capability_touches_only_the_files_it_changes() {
-        let tool = Tool {
-            name: String::from("demo"),
-            record: Record::default(),
-            chosen: vec![("serve", "serve")],
-        };
-        let now = [("db", "database"), ("serve", "serve")];
-        // gate.sh has a section of serve alone, which serve keeps either way.
-        assert!(!touches("gate.sh", &tool, &now));
-        assert!(!touches("verify.sh", &tool, &now));
-        assert!(touches("crates/demo-core/Cargo.toml", &tool, &now));
     }
 }
