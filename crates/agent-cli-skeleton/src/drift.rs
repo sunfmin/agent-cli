@@ -217,8 +217,9 @@ pub fn doctor(tree: &impl Tree, pins: &Pins) -> Vec<Drift> {
             &["packaging/release.sh"],
         ));
     }
-    drifts.extend(raw_stdin(tree));
-    drifts.extend(remotes(tree));
+    let code = tool_code(tree);
+    drifts.extend(raw_stdin(&code));
+    drifts.extend(remotes(&code));
     drifts.retain(|drift| !departed.contains(&drift.rule));
     drifts.sort_by_key(|drift| RULES.iter().position(|rule| *rule == drift.rule));
     drifts
@@ -374,10 +375,9 @@ fn unrefined(tree: &impl Tree, manifests: &[(String, String)]) -> Vec<Drift> {
 
 /// A drift for each source of the tool, its tests' aside, that parses JSON
 /// from stdin: in one statement, or from a binding it read from stdin.
-fn raw_stdin(tree: &impl Tree) -> Vec<Drift> {
+fn raw_stdin(code: &[(String, String)]) -> Vec<Drift> {
     let mut drifts = Vec::new();
-    for (path, text) in tool_sources(tree) {
-        let code = untested(&text);
+    for (path, code) in code {
         let mut from_stdin: Vec<&str> = Vec::new();
         let parsed = code.split([';', '{', '}']).any(|statement| {
             let reads = statement.contains("stdin");
@@ -400,7 +400,7 @@ fn raw_stdin(tree: &impl Tree) -> Vec<Drift> {
                 String::from(
                     "read another command's answer with `agent_cli_runtime::input::read`, its type the producing command's answer, as `agent-cli help compose` says; or declare a `[[departure]]` from `compose`",
                 ),
-                &[&path],
+                &[path],
             ));
         }
     }
@@ -413,10 +413,10 @@ const REMOTES: [&str; 4] = ["ssh", "scp", "sftp", "rsync"];
 
 /// A drift for each line of a source of the tool, its tests' and comments
 /// aside, that runs a program of `REMOTES`.
-fn remotes(tree: &impl Tree) -> Vec<Drift> {
+fn remotes(code: &[(String, String)]) -> Vec<Drift> {
     let mut drifts = Vec::new();
-    for (path, text) in tool_sources(tree) {
-        for (at, line) in untested(&text).lines().enumerate() {
+    for (path, code) in code {
+        for (at, line) in code.lines().enumerate() {
             if line.trim_start().starts_with("//") {
                 continue;
             }
@@ -430,7 +430,7 @@ fn remotes(tree: &impl Tree) -> Vec<Drift> {
                     String::from(
                         "read and write only the machine the tool runs on, and leave another machine to its caller, through a pipe (`<tool> … | ssh <host> <tool> …`) or the tool's own `serve`, as `agent-cli help compose` says; or declare a `[[departure]]` from `remote_shell`",
                     ),
-                    &[&path],
+                    &[path],
                 ));
             }
         }
@@ -451,24 +451,19 @@ fn runs(line: &str) -> Option<&'static str> {
     })
 }
 
-/// The sources of the tool's own crates, at `src/` or `crates/*/src/`, each
-/// with its path: its tests' crates aside.
-fn tool_sources(tree: &impl Tree) -> Vec<(String, String)> {
-    let mut dirs = vec![String::from("src")];
-    dirs.extend(
-        tree.entries("crates")
-            .into_iter()
-            .map(|krate| format!("crates/{krate}/src")),
-    );
-    dirs.into_iter()
+/// The code of each source of the tool's own crates, at `src/` or
+/// `crates/*/src/`, with its path: its tests aside, its test crates and its
+/// test module, by convention the file's last, which drive what they like.
+fn tool_code(tree: &impl Tree) -> Vec<(String, String)> {
+    let krates = tree.entries("crates").into_iter();
+    std::iter::once(String::from("src"))
+        .chain(krates.map(|krate| format!("crates/{krate}/src")))
         .flat_map(|dir| sources(tree, dir))
+        .map(|(path, text)| {
+            let code = text.split("#[cfg(test)]").next().unwrap_or_default();
+            (path, String::from(code))
+        })
         .collect()
-}
-
-/// `text` before its test module, by convention the file's last: a test
-/// builds its input and drives what it likes.
-fn untested(text: &str) -> &str {
-    text.split("#[cfg(test)]").next().unwrap_or_default()
 }
 
 /// The identifiers of `code` but `let` and `mut`, the words of a binding.

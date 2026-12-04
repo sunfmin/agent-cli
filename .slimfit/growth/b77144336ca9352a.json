@@ -1,0 +1,10 @@
+{
+  "tree": "da489a82d7ff9987291018bcf588fb1b4e7f4d43+75545bb11bf94e65",
+  "lines": 42,
+  "serves": "agent-cli#45",
+  "considered": "raw_stdin's walk of the tool's sources and its cut at #[cfg(test)], now one tool_code both rules read; sources(), reused; identifiers(), not needed: a program run is found by the string after a call's paren",
+  "reviewer": "codex:01a23f1b-4b10-7003-98b8-5a591d39f6ab:default",
+  "author": "claude-code:85c33548-571b-5277-bdc8-e1fe563181c4:opus",
+  "cut": "In crates/agent-cli-skeleton/src/drift.rs, scan tool_sources once in doctor and pass each path and source prefix before #[cfg(test)] to both checks, deleting their duplicate traversal and the untested helper. Build the source iterator with once(\"src\").chain(...) to remove both intermediate vectors.",
+  "answer": "done: doctor builds tool_code once (once(\"src\").chain(...), the prefix before #[cfg(test)]) and passes it to raw_stdin and remotes; untested() and the vectors are gone"
+}
