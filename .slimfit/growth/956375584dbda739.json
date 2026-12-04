@@ -1,0 +1,10 @@
+{
+  "tree": "ca34f3afbfb796843b113ba43c42adb4a5fbdea5+d1fba762150c532c",
+  "lines": 97,
+  "serves": "agent-cli#70",
+  "considered": "Reusing permits for reveals (it maps permits' refusal), Refusal and the operators' audit table (a new column, not a new table), schemars' extend for the mark instead of a derive macro of our own, and the existing openapi and operators test tools instead of new ones",
+  "reviewer": "codex:01a2411d-2946-7fb3-a8f2-3fe038dba77b:default",
+  "author": "claude-code:69f91081-b138-57b5-a5e0-a7e5bb2ecad0:opus",
+  "cut": "In crates/agent-cli-runtime/src/operator.rs and operator/guard.rs, share one nonempty environment lookup for AI session and model, and carry the confirmation ID with the saved run request so dispatch checks for it once. In crates/agent-cli-runtime-pure/src/personal.rs, count how many phone digits to hide and collect the mask in forward order, chain the optional first name character with the mask characters, and parse the model list with trim, filter, and collect. In crates/agent-cli-runtime/tests/openapi.rs, mark fields on an existing answer fixture and check them in the existing OpenAPI validation test, deleting the separate Customer fixture and test.",
+  "answer": "Made: one given(name, what) lookup for the operator token, AI session and AI model; phone masked in one forward pass; name as first char chained with stars; the Customer fixture and test deleted, the mark checked on the existing Answer fixture in the OpenAPI test. Not made: the model list as trim/filter/collect, which crashes Flux (internal compiler error in flux-infer projections.rs:401 on that chain), so it stays a loop; carrying the confirm id with the run request, which reshapes agent-cli#69's dispatch that this change does not touch."
+}
