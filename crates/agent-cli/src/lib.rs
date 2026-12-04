@@ -62,7 +62,7 @@ enum Command {
     ///
     /// {table:refusal}
     ///
-    /// `--with` writes each capability's code on agent-cli-runtime, pinned to the same commit, around a pattern to replace, each a finding naming the topic to follow: `db`, the migration steps of one table, `entry`, `add`, a write with `--dry-run`, `db export` and a `doctor` that reads it; `serve`, `serve`, `help api`, `help openapi` and the binary's features `local`, `serve` and `remote`, whose client build, `--no-default-features --features remote`, has no store, and a gate that runs the tests against a server from it and from the all-in-one build; `jobs`, `fill`, a job of two checkpointed steps, and `job`; `stream`, `count`, which reads stdin. A kill midway leaves `--dir` as it was: the files are written beside it, then moved there whole.
+    /// `--with` writes each capability's code on agent-cli-runtime, pinned to the same commit, around a pattern to replace, each a finding naming the topic to follow: `db`, the migration steps of one table, `entry`, `add`, a write with `--dry-run`, `db export` and a `doctor` that reads it; `postgres`, the same on Postgres in place of SQLite, for many servers sharing one database, `--db` its connection string, its write locking the table before it reads, `tests/postgres.sh`, agent-cli's own, which finds, starts and stops a throwaway cluster, a cluster of its own for each test, and a gate that says once when this machine lacks the Postgres it names; `serve`, `serve`, `help api`, `help openapi` and the binary's features `local`, `serve` and `remote`, whose client build, `--no-default-features --features remote`, has no store, and a gate that runs the tests against a server from it and from the all-in-one build; `jobs`, `fill`, a job of two checkpointed steps, and `job`; `stream`, `count`, which reads stdin. A kill midway leaves `--dir` as it was: the files are written beside it, then moved there whole.
     #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
     New {
         /// The tool's name: its binary's, and its crates' prefix, such as `plans`.
@@ -71,7 +71,7 @@ enum Command {
         /// Where to write it, a directory that is missing or empty; `./<name>` when not given.
         #[arg(long, value_name = "PATH", verbatim_doc_comment)]
         dir: Option<PathBuf>,
-        /// The capabilities the tool chooses, comma-separated: `db`, `serve`, `jobs`, `stream`; `jobs` brings `db`.
+        /// The capabilities the tool chooses, comma-separated: `db`, `postgres`, `serve`, `jobs`, `stream`; `db` and `postgres` are its store, one or neither; `jobs` brings `db` unless it has `postgres`.
         #[arg(
             long,
             value_name = "CAPABILITY,…",
@@ -87,10 +87,10 @@ enum Command {
     },
     /// Adds one capability to a tool `agent-cli new` made: what `upgrade` does, with the capability chosen too.
     ///
-    /// It reads the tool's repository at `--dir`, `.` when not given, and rewrites whole each file of the skeleton still headed as the skeleton's with what `agent-cli new --with` its capabilities and this one writes, then adds the capability to `agent-cli.toml`. A file the tool made its own is never written: each that the capability's sections change is a finding naming it, with `"diff"` beside its `finding` and `fix`, what those sections change in what `agent-cli new` writes there, a unified diff from the repository's root that `git apply` takes while the file is still as `new` wrote it but the header. `jobs` brings `db`. Run again, it writes nothing more. It answers as `upgrade` does, and refuses as it does, or with `unknown_capability`.
+    /// It reads the tool's repository at `--dir`, `.` when not given, and rewrites whole each file of the skeleton still headed as the skeleton's with what `agent-cli new --with` its capabilities and this one writes, then adds the capability to `agent-cli.toml`. A file the tool made its own is never written: each that the capability's sections change is a finding naming it, with `"diff"` beside its `finding` and `fix`, what those sections change in what `agent-cli new` writes there, a unified diff from the repository's root that `git apply` takes while the file is still as `new` wrote it but the header. `jobs` brings `db` unless the tool has `postgres`. Run again, it writes nothing more. It answers as `upgrade` does, and refuses as it does, or with `unknown_capability`, or with `two_stores` when it adds one store to a tool that has the other.
     #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
     Add {
-        /// The capability: `db`, `serve`, `jobs` or `stream`.
+        /// The capability: `db`, `postgres`, `serve`, `jobs` or `stream`.
         #[arg(verbatim_doc_comment)]
         capability: String,
         #[command(flatten)]

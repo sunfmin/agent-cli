@@ -39,6 +39,9 @@
 //!   given as a file or on stdin: its type the producing command's answer,
 //!   its kind and version admitted and every field known, or refused;
 //!   [`input::Stamped`] prints an answer with its kind and version.
+//! - `cluster`: [`cluster::Cluster`], a throwaway Postgres cluster for the
+//!   tests of a tool with `postgres`, of the Postgres its `tests/postgres.sh`
+//!   names.
 //!
 //! With no feature it is the [`Refusal`] table and the answer it makes.
 //! Everything it decides is in `agent-cli-runtime-pure`, which Flux checks;
@@ -47,6 +50,8 @@
 //! `tests/bin/notes.rs` is a tool wired to it, and `tests/tool.rs` runs it,
 //! in its own process and against a served copy of itself.
 
+#[cfg(feature = "cluster")]
+pub mod cluster;
 pub use agent_cli_runtime_pure::*;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

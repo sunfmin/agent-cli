@@ -12,16 +12,16 @@
 extern crate flux_alloc;
 extern crate flux_core;
 
-// {{#db}}
+// {{#db|postgres}}
 use agent_cli_runtime::Undo;
 use agent_cli_runtime::input::{Format, Stamped};
-// {{/db}}
+// {{/db|postgres}}
 // {{#jobs}}
 use agent_cli_runtime::jobs::{JobCommand, Reply, Wait};
 // {{/jobs}}
-// {{#db|serve|stream}}
+// {{#db|postgres|serve|stream}}
 use agent_cli_runtime::{Outcome, Refused};
-// {{/db|serve|stream}}
+// {{/db|postgres|serve|stream}}
 use serde::{Deserialize, Serialize};
 
 /// The binary's name, as its messages write it.
@@ -33,14 +33,20 @@ agent_help::binary!(BINARY);
 /// The environment variable that names the server, as `--server` does.
 pub const SERVER: &str = "{{env}}SERVER";
 // {{/serve}}
-// {{#db}}
+// {{#db|postgres}}
 
 /// The store's schema, as its migration steps: step `n` takes it from
 /// version `n - 1` to `n`. Only ever appended: a store past a step never
 /// runs it again.
+// {{#db}}
 pub const STEPS: &[&str] =
     &["CREATE TABLE entry (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE)"];
 // {{/db}}
+// {{#postgres}}
+pub const STEPS: &[&str] =
+    &["CREATE TABLE entry (id bigint PRIMARY KEY, text text NOT NULL UNIQUE)"];
+// {{/postgres}}
+// {{/db|postgres}}
 
 /// A command, as data: what the binary parsed, and the body of its HTTP call.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,7 +57,7 @@ pub const STEPS: &[&str] =
 pub enum Request {
     /// `{{name}} doctor`.
     Doctor,
-    // {{#db}}
+    // {{#db|postgres}}
     /// `{{name}} db export`.
     DbExport,
     /// `{{name}} add <text>`: a write, only decided with `--dry-run`; `id`,
@@ -65,7 +71,7 @@ pub enum Request {
     Remove { id: i64, dry_run: bool },
     /// `{{name}} get <answer>`: the entry `add` answered.
     Get { id: i64 },
-    // {{/db}}
+    // {{/db|postgres}}
     // {{#jobs}}
     /// `{{name}} fill`: a job.
     Fill { wait: Wait },
@@ -87,7 +93,7 @@ pub enum Request {
 pub enum Answer {
     /// `doctor`'s answer: each finding with its fix.
     Doctor { findings: Vec<Finding> },
-    // {{#db}}
+    // {{#db|postgres}}
     /// `db export`'s answer: the store's version and each table's rows.
     Exported {
         version: serde_json::Value,
@@ -99,7 +105,7 @@ pub enum Answer {
     Removed(Added),
     /// `get`'s answer: the entry, its text none when it is not there.
     Entry { id: i64, text: Option<String> },
-    // {{/db}}
+    // {{/db|postgres}}
     // {{#jobs}}
     /// `fill`'s answer: the id of the entry each step added.
     Filled { filled: Vec<i64> },
@@ -123,10 +129,10 @@ pub enum Answer {
     // {{/serve}}
     /// A refused command: what went wrong, every fault at once.
     Refused { error: String, faults: Vec<Fault> },
-    // {{#db|serve|stream}}
+    // {{#db|postgres|serve|stream}}
     /// A command the runtime refused, its codes those of the runtime's table.
     Runtime(Refused),
-    // {{/db|serve|stream}}
+    // {{/db|postgres|serve|stream}}
     // {{#jobs}}
     /// A job command's own answer: a job's state, every job, or the jobs a
     /// runner ran.
@@ -134,7 +140,7 @@ pub enum Answer {
     // {{/jobs}}
 }
 
-// {{#db}}
+// {{#db|postgres}}
 /// `add`'s answer: the entry's id, whether the store changed (or, with
 /// `--dry-run`, would), and, when it did, its undo (`agent-cli help
 /// state`). `get` reads it (`agent-cli help compose`).
@@ -155,7 +161,7 @@ impl Format for Added {
     const VERSION: u32 = 1;
 }
 
-// {{/db}}
+// {{/db|postgres}}
 /// What `doctor` found, and the line that fixes it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 // {{#serve}}
@@ -190,10 +196,10 @@ pub enum Refusal {
     /// The client build has no `handle` of its own, and no server was named: give `--server <url>` or set `{{env}}SERVER`.
     NoServer,
     // {{/serve}}
-    // {{#db}}
+    // {{#db|postgres}}
     /// Another entry has the id `add --id` asked for: the entry was added again under another id since it was removed, or another took its place. `{{name}} db export` shows which; remove that one first, or add without `--id`.
     IdTaken,
-    // {{/db}}
+    // {{/db|postgres}}
 }
 
 impl Refusal {
@@ -204,12 +210,12 @@ impl Refusal {
             // {{#serve}}
             Refusal::NoServer => ExitCode::new(2),
             // {{/serve}}
-            // {{#db}}
+            // {{#db|postgres}}
             Refusal::IdTaken => ExitCode::new(1),
-            // {{/db}}
+            // {{/db|postgres}}
         }
     }
-    // {{#db|serve|stream}}
+    // {{#db|postgres|serve|stream}}
 
     /// The HTTP status a server answers a command refused for this reason
     /// with.
@@ -217,7 +223,7 @@ impl Refusal {
         // Each is the caller's to fix.
         400
     }
-    // {{/db|serve|stream}}
+    // {{/db|postgres|serve|stream}}
 }
 
 /// An exit code: 0 for an answer, 1 to 125 for a refusal, so it never
@@ -244,7 +250,7 @@ impl ExitCode {
     pub fn get(self) -> u8 {
         self.code
     }
-    // {{#db|serve|stream}}
+    // {{#db|postgres|serve|stream}}
 
     /// The exit code another crate answered, such as the runtime's: past
     /// 125 it is 125.
@@ -255,7 +261,7 @@ impl ExitCode {
             ExitCode::new(125)
         }
     }
-    // {{/db|serve|stream}}
+    // {{/db|postgres|serve|stream}}
 }
 
 impl Answer {
@@ -290,7 +296,7 @@ impl Answer {
         };
         Answer::Refused { error, faults }
     }
-    // {{#db}}
+    // {{#db|postgres}}
 
     /// What `add` answers, decided from what the store holds: the id of the
     /// entry with its text, `existing`; else the id it takes, `wanted`
@@ -341,7 +347,7 @@ impl Answer {
         };
         Answer::refused(vec![fault])
     }
-    // {{/db}}
+    // {{/db|postgres}}
 
     /// The exit code: derived here, so a local run and a remote call exit
     /// the same.
@@ -351,9 +357,9 @@ impl Answer {
                 Some(fault) => fault.code.exit_code(),
                 None => ExitCode::new(1),
             },
-            // {{#db|serve|stream}}
+            // {{#db|postgres|serve|stream}}
             Answer::Runtime(refused) => ExitCode::bounded(refused.exit_code()),
-            // {{/db|serve|stream}}
+            // {{/db|postgres|serve|stream}}
             // {{#jobs}}
             Answer::Job(reply) => ExitCode::bounded(reply.exit_code()),
             // {{/jobs}}
@@ -361,7 +367,7 @@ impl Answer {
         }
     }
 }
-// {{#db|serve|stream}}
+// {{#db|postgres|serve|stream}}
 
 /// What the runtime derives from an answer, derived here: a local run and a
 /// served one exit the same.
@@ -396,7 +402,7 @@ impl From<Refused> for Answer {
         Answer::Runtime(refused)
     }
 }
-// {{/db|serve|stream}}
+// {{/db|postgres|serve|stream}}
 // {{#jobs}}
 
 impl From<Reply> for Answer {
@@ -405,11 +411,11 @@ impl From<Reply> for Answer {
     }
 }
 // {{/jobs}}
-// {{#db}}
+// {{#db|postgres}}
 
 /// `text` as one word of a POSIX shell's command line: in single quotes,
 /// each quote of its own written `'\''`.
 pub fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
-// {{/db}}
+// {{/db|postgres}}

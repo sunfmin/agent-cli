@@ -14,6 +14,13 @@ RUSTUP_TOOLCHAIN=$(./verify.sh --toolchain)
 export PATH RUSTUP_TOOLCHAIN
 
 cargo fmt --all --check
+# {{#postgres}}
+
+# The tests start throwaway Postgres clusters of the major version
+# tests/postgres.sh names, or it refuses naming the line that installs it:
+# said once, before anything is built.
+sh tests/postgres.sh >/dev/null
+# {{/postgres}}
 
 # Flux runs first, alone, before anything else is built: run beside the tests
 # it shares the cores with every one of them, and how long it took says more of
@@ -46,8 +53,14 @@ cargo clippy -p {{name}} --all-targets --quiet --all-features -- -D warnings
 cargo clippy -p {{name}} --all-targets --quiet --no-default-features --features remote -- -D warnings
 cargo build --quiet -p {{name}} --features local,serve,remote
 cargo build --quiet -p {{name}} --no-default-features --features remote
+# {{^postgres}}
 if cargo tree -p {{name}} --no-default-features --features remote -e normal | grep -q rusqlite; then
     echo "gate: the client build links rusqlite: only {{name}}-service may take the runtime's db" >&2
+# {{/postgres}}
+# {{#postgres}}
+if cargo tree -p {{name}} --no-default-features --features remote -e normal | grep -q ' postgres v'; then
+    echo "gate: the client build links postgres: only {{name}}-service may take the runtime's postgres" >&2
+# {{/postgres}}
     exit 1
 fi
 
@@ -56,10 +69,22 @@ fi
 served=$(mktemp -d)
 server=
 # The server is killed and reaped quietly: its exit status, 143, is no failure.
+# {{^postgres}}
 trap 'test -z "$server" || { kill "$server" && wait "$server"; } 2>/dev/null || true; rm -rf "$served"' EXIT
+# {{/postgres}}
+# {{#postgres}}
+# Its store is a throwaway cluster, stopped once the server is.
+trap 'test -z "$server" || { kill "$server" && wait "$server"; } 2>/dev/null || true; sh tests/postgres.sh stop "$served/pg"; rm -rf "$served"' EXIT
+# {{/postgres}}
 cargo build --quiet -p {{name}} --no-default-features --features serve
 cp "${CARGO_TARGET_DIR:-target}/debug/{{name}}" "$served/{{name}}"
+# {{^postgres}}
 "$served/{{name}}" serve --listen 127.0.0.1:0 --db "$served/store.db" >"$served/serving" &
+# {{/postgres}}
+# {{#postgres}}
+store=$(sh tests/postgres.sh start "$served/pg")
+"$served/{{name}}" serve --listen 127.0.0.1:0 --db "$store" >"$served/serving" &
+# {{/postgres}}
 server=$!
 for _ in $(seq 100); do
     grep -q serving "$served/serving" && break

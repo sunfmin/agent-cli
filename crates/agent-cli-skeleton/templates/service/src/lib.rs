@@ -6,6 +6,12 @@
 //! It keeps the tool's store with `agent_cli_runtime::db::Store`, migrated
 //! by `{{crate}}_core::STEPS` each time it opens it.
 // {{/db}}
+// {{#postgres}}
+//!
+//! It keeps the tool's store on Postgres with `agent_cli_runtime::pg::Store`,
+//! migrated by `{{crate}}_core::STEPS` each time it opens it: many servers
+//! may share it, so a write locks what it decides from before it reads.
+// {{/postgres}}
 // {{#jobs}}
 //!
 //! `fill` is a job: `handle` queues it, and the runner the runtime spawns,
@@ -20,19 +26,24 @@
 // {{#stream|jobs}}
 use std::io::BufRead;
 // {{/stream|jobs}}
-// {{#db}}
+// {{#db|postgres}}
 use std::path::PathBuf;
-// {{/db}}
-// {{#db|stream}}
+// {{/db|postgres}}
+// {{#db|postgres|stream}}
 
 use agent_cli_runtime::Refusal;
 // {{#db}}
 use agent_cli_runtime::db::Store;
-use agent_cli_runtime::input::Stamped;
 // {{/db}}
+// {{#db|postgres}}
+use agent_cli_runtime::input::Stamped;
+// {{/db|postgres}}
 // {{#jobs}}
 use agent_cli_runtime::jobs::{JobCommand, Jobs, Steps};
 // {{/jobs}}
+// {{#postgres}}
+use agent_cli_runtime::pg::Store;
+// {{/postgres}}
 // {{#stream|jobs}}
 use agent_cli_runtime::stream::Events;
 // {{/stream|jobs}}
@@ -40,14 +51,17 @@ use agent_cli_runtime::stream::Events;
 use rusqlite::OptionalExtension;
 use rusqlite::TransactionBehavior::{Deferred, Immediate};
 // {{/db}}
+// {{#postgres}}
+use postgres::{GenericClient, Transaction};
+// {{/postgres}}
 
 // Apart from the imports above, so its place does not hang on the name.
-// {{/db|stream}}
-// {{#db}}
+// {{/db|postgres|stream}}
+// {{#db|postgres}}
 use {{crate}}_core::{Added, BINARY, Finding, STEPS};
-// {{/db}}
+// {{/db|postgres}}
 use {{crate}}_core::{Answer, Request};
-// {{#db}}
+// {{#db|postgres}}
 
 /// What the process that runs `handle` was given, on its own machine: where
 /// its store is (`--db`; else `{{name}}`'s environment or XDG data
@@ -61,22 +75,22 @@ pub struct Process {
     pub jobs: Option<String>,
     // {{/jobs}}
 }
-// {{/db}}
+// {{/db|postgres}}
 
 /// Answers `request`: the one function every command runs through.
 // {{#stream|jobs}}
 /// A stream command reads `input` and emits on `events`; the others do
 /// neither.
 // {{/stream|jobs}}
-// {{^db}}
+// {{^db|postgres}}
 // {{^stream}}
 pub fn handle(request: Request) -> Answer {
 // {{/stream}}
 // {{#stream}}
 pub fn handle(request: Request, input: &mut dyn BufRead, events: &mut Events<'_>) -> Answer {
 // {{/stream}}
-// {{/db}}
-// {{#db}}
+// {{/db|postgres}}
+// {{#db|postgres}}
 // {{^stream|jobs}}
 pub fn handle(process: &Process, request: Request) -> Answer {
 // {{/stream|jobs}}
@@ -88,7 +102,7 @@ pub fn handle(
     events: &mut Events<'_>,
 ) -> Answer {
 // {{/stream|jobs}}
-// {{/db}}
+// {{/db|postgres}}
     // {{#jobs}}
     // {{^stream}}
     // Only a stream command reads its input, and `job follow` reads none.
@@ -96,12 +110,12 @@ pub fn handle(
     // {{/stream}}
     // {{/jobs}}
     match request {
-        // {{^db}}
+        // {{^db|postgres}}
         Request::Doctor => Answer::Doctor {
             findings: Vec::new(),
         },
-        // {{/db}}
-        // {{#db}}
+        // {{/db|postgres}}
+        // {{#db|postgres}}
         Request::Doctor => doctor(process),
         Request::DbExport => export(process).unwrap_or_else(Answer::from),
         Request::Add { text, id, dry_run } => {
@@ -111,7 +125,7 @@ pub fn handle(
             remove(process, id, dry_run).unwrap_or_else(Answer::from)
         }
         Request::Get { id } => get(process, id).unwrap_or_else(Answer::from),
-        // {{/db}}
+        // {{/db|postgres}}
         // {{#jobs}}
         Request::Fill { wait } => match jobs(process) {
             Ok(jobs) => jobs.submit("/fill", &request, wait),
@@ -136,16 +150,24 @@ pub fn handle(
         // {{/stream}}
     }
 }
-// {{#db}}
+// {{#db|postgres}}
 
 /// `doctor`: opens the store, migrating it, and reads its table; what
 /// stops it is a finding.
 fn doctor(process: &Process) -> Answer {
     let read = Store::open(BINARY, process.db.as_deref(), STEPS).and_then(|mut store| {
+        // {{#db}}
         store
             .connection()
             .query_row("SELECT count(*) FROM entry", [], |row| row.get::<_, i64>(0))
             .map_err(failed)
+        // {{/db}}
+        // {{#postgres}}
+        store
+            .client()
+            .query_one("SELECT count(*) FROM entry", &[])
+            .map_err(failed)
+        // {{/postgres}}
     });
     let findings = match read {
         Ok(_) => Vec::new(),
@@ -172,6 +194,7 @@ fn export(process: &Process) -> Result<Answer, Refusal> {
 /// write: its answer is the write's.
 fn add(process: &Process, text: &str, id: Option<i64>, dry_run: bool) -> Result<Answer, Refusal> {
     let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
+    // {{#db}}
     let transaction = write(&mut store, dry_run)?;
     let (existing, next, taken) = transaction
         .query_row(
@@ -181,14 +204,36 @@ fn add(process: &Process, text: &str, id: Option<i64>, dry_run: bool) -> Result<
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .map_err(failed)?;
+    // {{/db}}
+    // {{#postgres}}
+    let mut transaction = write(&mut store, dry_run)?;
+    let row = transaction
+        .query_one(
+            "SELECT (SELECT id FROM entry WHERE text = $1), coalesce(max(id), 0) + 1, \
+             EXISTS (SELECT 1 FROM entry WHERE id = $2) FROM entry",
+            &[&text, &id],
+        )
+        .map_err(failed)?;
+    let (existing, next, taken) = (
+        row.try_get(0).map_err(failed)?,
+        row.try_get(1).map_err(failed)?,
+        row.try_get(2).map_err(failed)?,
+    );
+    // {{/postgres}}
     let answer = Answer::added(existing, next, id, taken);
     if let (false, Answer::Added(Stamped(added))) = (dry_run, &answer)
         && added.changed
     {
         transaction
             .execute(
+                // {{#db}}
                 "INSERT INTO entry (id, text) VALUES (?1, ?2)",
                 rusqlite::params![added.id, text],
+                // {{/db}}
+                // {{#postgres}}
+                "INSERT INTO entry (id, text) VALUES ($1, $2)",
+                &[&added.id, &text],
+                // {{/postgres}}
             )
             .map_err(failed)?;
         transaction.commit().map_err(failed)?;
@@ -201,17 +246,29 @@ fn add(process: &Process, text: &str, id: Option<i64>, dry_run: bool) -> Result<
 /// `dry_run` the same reads and the same decision, and no write.
 fn remove(process: &Process, id: i64, dry_run: bool) -> Result<Answer, Refusal> {
     let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
+    // {{#db}}
     let transaction = write(&mut store, dry_run)?;
     let text = text(&transaction, id)?;
+    // {{/db}}
+    // {{#postgres}}
+    let mut transaction = write(&mut store, dry_run)?;
+    let text = text(&mut transaction, id)?;
+    // {{/postgres}}
     let answer = Answer::removed(id, text.as_deref());
     if let (false, Answer::Removed(Added { changed: true, .. })) = (dry_run, &answer) {
         transaction
+            // {{#db}}
             .execute("DELETE FROM entry WHERE id = ?1", [id])
+            // {{/db}}
+            // {{#postgres}}
+            .execute("DELETE FROM entry WHERE id = $1", &[&id])
+            // {{/postgres}}
             .map_err(failed)?;
         transaction.commit().map_err(failed)?;
     }
     Ok(answer)
 }
+// {{#db}}
 
 /// The transaction of a write: it takes the lock before it reads, so no
 /// other write comes between its read and its write; a dry run only reads.
@@ -222,13 +279,36 @@ fn write(store: &mut Store, dry_run: bool) -> Result<rusqlite::Transaction<'_>, 
         .transaction_with_behavior(behavior)
         .map_err(failed)
 }
+// {{/db}}
+// {{#postgres}}
+
+/// The transaction of a write: it locks the table before it reads, so no
+/// other write, from this server or another, comes between its read and
+/// its write (`agent-cli help database`); a dry run only reads, and is
+/// rolled back when it is dropped.
+fn write(store: &mut Store, dry_run: bool) -> Result<Transaction<'_>, Refusal> {
+    let mut transaction = store.client().transaction().map_err(failed)?;
+    if !dry_run {
+        transaction
+            .batch_execute("LOCK TABLE entry IN SHARE ROW EXCLUSIVE MODE")
+            .map_err(failed)?;
+    }
+    Ok(transaction)
+}
+// {{/postgres}}
 
 /// `get`: the entry `id`, its text none when it is not there.
 fn get(process: &Process, id: i64) -> Result<Answer, Refusal> {
     let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
+    // {{#db}}
     let text = text(store.connection(), id)?;
+    // {{/db}}
+    // {{#postgres}}
+    let text = text(store.client(), id)?;
+    // {{/postgres}}
     Ok(Answer::Entry { id, text })
 }
+// {{#db}}
 
 /// The text of entry `id`, none when it is not there.
 fn text(connection: &rusqlite::Connection, id: i64) -> Result<Option<String>, Refusal> {
@@ -247,11 +327,34 @@ fn failed(error: rusqlite::Error) -> Refusal {
     }
 }
 // {{/db}}
+// {{#postgres}}
+
+/// The text of entry `id`, none when it is not there.
+fn text(client: &mut impl GenericClient, id: i64) -> Result<Option<String>, Refusal> {
+    let row = client
+        .query_opt("SELECT text FROM entry WHERE id = $1", &[&id])
+        .map_err(failed)?;
+    row.map(|row| row.try_get(0)).transpose().map_err(failed)
+}
+
+/// What Postgres refused, as the runtime's refusal.
+fn failed(error: postgres::Error) -> Refusal {
+    Refusal::Store {
+        message: error.to_string(),
+    }
+}
+// {{/postgres}}
+// {{/db|postgres}}
 // {{#jobs}}
 
 /// The tool's jobs, in its store.
 fn jobs(process: &Process) -> Result<Jobs, Refusal> {
+    // {{#db}}
     Jobs::new(
+    // {{/db}}
+    // {{#postgres}}
+    Jobs::postgres(
+    // {{/postgres}}
         BINARY,
         process.db.as_deref(),
         STEPS,
@@ -273,6 +376,7 @@ fn fill(process: &Process, steps: &mut Steps, events: &mut Events<'_>) -> Result
     for text in ["one", "two"] {
         filled.push(steps.step(|| {
             let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
+            // {{#db}}
             let connection = store.connection();
             connection
                 .execute("INSERT OR IGNORE INTO entry (text) VALUES (?1)", [text])
@@ -282,6 +386,22 @@ fn fill(process: &Process, steps: &mut Steps, events: &mut Events<'_>) -> Result
                     row.get(0)
                 })
                 .map_err(failed)?;
+            // {{/db}}
+            // {{#postgres}}
+            let mut transaction = write(&mut store, false)?;
+            transaction
+                .execute(
+                    "INSERT INTO entry (id, text) SELECT coalesce(max(id), 0) + 1, $1::text \
+                     FROM entry ON CONFLICT (text) DO NOTHING",
+                    &[&text],
+                )
+                .map_err(failed)?;
+            let id: i64 = transaction
+                .query_one("SELECT id FROM entry WHERE text = $1", &[&text])
+                .and_then(|row| row.try_get(0))
+                .map_err(failed)?;
+            transaction.commit().map_err(failed)?;
+            // {{/postgres}}
             // Emitted inside the step: a resumed job does not emit it again.
             events.emit(&serde_json::json!({ "entry": id }))?;
             Ok(id)

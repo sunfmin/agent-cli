@@ -99,7 +99,8 @@
 //! # Shared flags
 //!
 //! A flag many tools take means one thing in each, its help written once
-//! here: [`DryRun`] (`--dry-run`), [`Db`] (`--db <PATH>`) and [`All`]
+//! here: [`DryRun`] (`--dry-run`), [`Db`] (`--db <PATH>`), [`DbUrl`] (`--db
+//! <URL>`, a store on Postgres) and [`All`]
 //! (`--all`), each a clap `Args` type a tool flattens in with
 //! `#[command(flatten)]`. [`check`] refuses one declared by hand.
 //! [`code_blocks`] hands the tool the manual's fenced blocks of one language,
@@ -121,7 +122,7 @@ mod topic;
 pub use agent_help_derive::Help;
 pub use fault::{Error, Fault};
 pub use manual::{CodeBlock, Help, check, code_blocks};
-pub use shared::{All, Db, DryRun, FIELDS, MAX_OPTIONS, Places, env_name};
+pub use shared::{All, Db, DbUrl, DryRun, FIELDS, MAX_OPTIONS, Places, env_name};
 pub use topic::{Topic, TopicRef};
 
 /// One variant of a [`Table`]: its name and its help.

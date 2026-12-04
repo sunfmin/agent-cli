@@ -13,15 +13,18 @@ brew install sunfmin/tap/{{name}}
 ## Use
 
 `{{name}} --help` is the manual, and its only copy: it lists every command, and `{{name}} <command> --help` says what one reads, writes and answers. Every command answers one JSON object on stdout; `{{name}} doctor` says whether this machine can run it.
-{{#db|serve|jobs|stream}}
+{{#db|postgres|serve|jobs|stream}}
 
 What it is built to do besides:
 
-{{/db|serve|jobs|stream}}
-{{#db}}
+{{/db|postgres|serve|jobs|stream}}
+{{#db|postgres}}
 - It keeps what it records in a database of its own, and `{{name}} db export` writes it out.
 - A command reads another's answer: `{{name}} add <text> | {{name}} get -`.
-{{/db}}
+{{/db|postgres}}
+{{#postgres}}
+- Its store is Postgres, which many servers share: its tests and gate start throwaway clusters of the Postgres `tests/postgres.sh` names.
+{{/postgres}}
 {{#serve}}
 - `{{name}} serve` serves its commands to clients; its client build, `--no-default-features --features remote`, keeps no store.
 {{/serve}}

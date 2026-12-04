@@ -7,18 +7,18 @@ publish.workspace = true
 
 [dependencies]
 agent-help.workspace = true
-# {{#db|serve|stream}}
+# {{#db|postgres|serve|stream}}
 # {{^jobs}}
 # The runtime's refusals and answers, with no store: the client build has
 # this crate too.
-# {{^db}}
+# {{^db|postgres}}
 agent-cli-runtime.workspace = true
-# {{/db}}
-# {{#db}}
+# {{/db|postgres}}
+# {{#db|postgres}}
 agent-cli-runtime = { workspace = true, features = ["input"] }
-# {{/db}}
+# {{/db|postgres}}
 # {{/jobs}}
-# {{/db|serve|stream}}
+# {{/db|postgres|serve|stream}}
 # {{#jobs}}
 # The runtime's refusals and answers and the `job` command, with no store:
 # the client build has this crate too.
@@ -33,9 +33,9 @@ serde.workspace = true
 # openapi` answers.
 schemars.workspace = true
 # {{/serve}}
-# {{#db}}
+# {{#db|postgres}}
 serde_json.workspace = true
-# {{/db}}
+# {{/db|postgres}}
 
 # `cargo flux` (through ../../verify.sh) checks every function of this crate,
 # and ../../gate.sh fails unless none is trusted or ignored.
