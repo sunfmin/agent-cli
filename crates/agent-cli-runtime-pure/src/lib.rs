@@ -1,7 +1,8 @@
 //! What `agent-cli-runtime` decides, with no I/O, checked by Flux: where a
 //! tool's store is, which migration step its store needs next, whether an
 //! address may be listened on, which path a command has, what a job's status
-//! is and what each job command may do with it, and every refusal with its
+//! is and what each job command may do with it, what a session admits and
+//! what a refresh does, and every refusal with its
 //! fix, HTTP status and exit code. `agent-cli-runtime` reads the
 //! world, asks these functions, and acts.
 
@@ -16,6 +17,12 @@ use std::{
 };
 
 use agent_help::Help;
+
+mod session;
+pub use session::{
+    ACCESS_MS, Held, KEY_MIN, REFRESH_MS, Refresh, SESSION_OPEN, admits, expiry, is_key_id,
+    not_before, refresh, session_keys,
+};
 
 /// A table of refusals, such as [`Refusal`], and each of its entries: what a
 /// tool's `help openapi` lists its codes from.
@@ -84,6 +91,12 @@ pub enum Refusal {
     CredentialExpired { message: String },
     /// The caller is known, and may not do this; the message is the tool's authenticator's.
     Forbidden { message: String },
+    /// The refresh token was used before: someone else holds a copy of it. The whole session it belongs to was ended, the copy's and the caller's alike.
+    RefreshReused,
+    /// The tool has sessions and nothing gives its signing keys: no `<NAME>_SESSION_KEYS`.
+    NoSessionKeys { env: String },
+    /// The session signing keys are not `<id>=<key>`, comma-separated, each id letters, digits, `-` and `_` given once, each key base64 of at least 32 bytes.
+    BadSessionKeys { env: String, message: String },
     /// No command has this method and path: every command is a `POST` to the path `<name> help api` lists.
     UnknownPath { method: String, path: String },
     /// The request's body is not a request of this tool, as JSON.
@@ -199,6 +212,18 @@ impl Refusal {
                 format!("the caller may not do this: {message}"),
                 "call it as a caller allowed to, as the tool's help says".to_owned(),
             ),
+            Refusal::RefreshReused => (
+                "the refresh token was used before, so someone else holds a copy: its session was ended".to_owned(),
+                "log in again; if no one else should hold the token, find where it leaked".to_owned(),
+            ),
+            Refusal::NoSessionKeys { env } => (
+                format!("no {env} gives the session signing keys"),
+                format!("set {env} to `<id>=<key>`, the key 32 random bytes in base64 (`openssl rand -base64 32`), from the tool's secrets"),
+            ),
+            Refusal::BadSessionKeys { env, message } => (
+                format!("{env} is not a list of session signing keys: {message}"),
+                format!("set {env} to `<id>=<key>`, comma-separated, the signing key first, each key at least 32 bytes in base64"),
+            ),
             Refusal::UnknownPath { method, path } => (
                 format!("no command answers {method} {path}"),
                 format!("{METHOD} to one of the paths `<name> help api` lists"),
@@ -302,7 +327,7 @@ pub fn status_of(code: &str) -> u16 {
         "no_store_path" | "no_store_url" | "bad_listen" | "not_loopback" | "bad_proxy"
         | "bad_request" | "bad_file" | "bad_cap" | "bad_lease" | "bad_input" | "unknown_kind"
         | "unknown_version" | "unknown_field" => 400,
-        "no_credential" | "bad_credential" | "credential_expired" => 401,
+        "no_credential" | "bad_credential" | "credential_expired" | "refresh_reused" => 401,
         "forbidden" => 403,
         "too_large" => 413,
         "unknown_path" | "no_such_job" => 404,

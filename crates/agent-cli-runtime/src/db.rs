@@ -32,7 +32,8 @@ impl Store {
     /// step's version is not written; one past it is refused,
     /// `store_newer`. Steps are only ever appended. With `jobs`, the
     /// runtime's own steps, its job tables, are migrated the same way after
-    /// the tool's, their version kept in the table `runtime_config`.
+    /// the tool's, their version kept in the table `runtime_config`; with
+    /// `session`, its session tables, likewise.
     pub fn open(name: &str, db: Option<&Path>, steps: &[&str]) -> Result<Store, Refusal> {
         let path = Store::path(name, db)?;
         if let Some(directory) = path.parent() {
@@ -47,6 +48,12 @@ impl Store {
             &mut connection,
             crate::jobs::SQLITE_STEPS,
             Kept::Config(crate::jobs::VERSION),
+        )?;
+        #[cfg(feature = "session")]
+        migrate(
+            &mut connection,
+            crate::session::SQLITE_STEPS,
+            Kept::Config(crate::session::VERSION),
         )?;
         Ok(Store { connection })
     }
@@ -142,7 +149,7 @@ enum Kept {
     /// SQLite's `user_version`: the tool's own steps.
     UserVersion,
     /// The row of `runtime_config` with this key: the runtime's.
-    #[cfg_attr(not(feature = "jobs"), allow(dead_code))]
+    #[cfg_attr(not(any(feature = "jobs", feature = "session")), allow(dead_code))]
     Config(&'static str),
 }
 
