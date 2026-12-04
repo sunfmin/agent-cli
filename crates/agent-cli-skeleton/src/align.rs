@@ -189,7 +189,9 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
     let release = tool.record.release;
     let then_pins = pinned(tree);
     let mut generated = Vec::new();
-    for Surveyed { kind, file } in survey(tree, &tool, &now, pins) {
+    let surveyed = survey(tree, &tool, &now, pins);
+    let workspace = drift::workspace(tree, &surveyed);
+    for Surveyed { kind, file } in surveyed {
         if !matches!(kind, Kind::Own | Kind::Edited) {
             generated.push(file.path.clone());
         }
@@ -226,11 +228,14 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
             }
         }
     }
-    for pin in drift::pins(tree, &generated, pins) {
+    for drift in drift::pins(tree, &generated, pins)
+        .into_iter()
+        .chain(workspace)
+    {
         plan.findings.push(Finding {
             diff: None,
-            finding: pin.finding,
-            fix: pin.fix,
+            finding: drift.finding,
+            fix: drift.fix,
         });
     }
     let rewritten = record::rewrite(
@@ -253,7 +258,70 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
 #[cfg(test)]
 mod tests {
     use super::align;
-    use crate::{File, Pins, Target, Written, generated, plan};
+    use crate::{File, Pins, Target, Written, drift, generated, plan};
+
+    /// A root manifest the tool made its own that lacks a dependency the
+    /// skeleton's member manifests take from the workspace: `upgrade` writes
+    /// the member, never the root, and names the line the root lacks;
+    /// `doctor` names it on the tree upgrade left, and nothing once the root
+    /// has it.
+    #[test]
+    fn a_workspace_dependency_the_tool_s_own_root_lacks_is_a_finding_naming_its_line() {
+        let serve = [String::from("serve")];
+        let made = plan(
+            "demo",
+            &serve,
+            true,
+            "demo",
+            Target::Missing,
+            &Pins::current(),
+        )
+        .unwrap();
+        let mut root = String::new();
+        let mut files: Vec<File> = made
+            .files
+            .into_iter()
+            .filter(|file| file.path != "crates/demo-core/Cargo.toml")
+            .map(|file| match file.path.as_str() {
+                "Cargo.toml" => {
+                    root = generated::state(&file.contents).1;
+                    let contents = root.replace("schemars = \"1\"\n", "");
+                    File { contents, ..file }
+                }
+                _ => file,
+            })
+            .collect();
+        let expected = (
+            "crates/demo-core/Cargo.toml takes `schemars` from the workspace, and Cargo.toml, the tool's own, has no `schemars` in [workspace.dependencies]",
+            "add `schemars = \"1\"` under [workspace.dependencies] in Cargo.toml, as the skeleton's writes it",
+        );
+        let upgraded = align(&Written(&files), None, &Pins::current()).unwrap();
+        let written: Vec<&str> = upgraded.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(written, ["crates/demo-core/Cargo.toml"]);
+        let named: Vec<_> = upgraded
+            .findings
+            .iter()
+            .map(|f| (f.finding.as_str(), f.fix.as_str()))
+            .collect();
+        assert!(named.contains(&expected), "{named:?}");
+        files.extend(upgraded.files);
+        let workspace = |files: &[File]| -> Vec<(String, String)> {
+            drift::doctor(&Written(files), &Pins::current())
+                .into_iter()
+                .filter(|d| d.rule == drift::Rule::WorkspaceDependency)
+                .map(|d| (d.finding, d.fix))
+                .collect()
+        };
+        assert_eq!(
+            workspace(&files),
+            [(String::from(expected.0), String::from(expected.1))]
+        );
+        files
+            .iter_mut()
+            .filter(|f| f.path == "Cargo.toml")
+            .for_each(|f| f.contents = root.clone());
+        assert_eq!(workspace(&files), []);
+    }
 
     /// A tool of this skeleton whose file lost only its header made that
     /// file its own: `upgrade` does not write it back, whatever it holds.
