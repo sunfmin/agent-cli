@@ -1,0 +1,10 @@
+{
+  "tree": "95a82ee86d9676c229aab0e0a0f23d7c2b90f7ae+d1fba762150c532c",
+  "lines": 34,
+  "serves": "agent-cli#48",
+  "considered": "drift.rs's own line-level '//' skip in remotes (deleted, now the shared blanking) and a hand-written scanner over comments and literals (written, then replaced)",
+  "reviewer": "codex:01a23f2e-f19e-7110-96aa-6be4109f5df4:default",
+  "author": "claude-code:9856e1ab-493b-5a9b-b4cb-d5468dbb74bf:opus",
+  "cut": "In crates/agent-cli-skeleton/src/lexed.rs, replace the handwritten scanner with ra-ap-rustc_lexer token spans and keep only the masking loop. Match comment tokens and string, byte-string, C-string and character literal tokens, preserving newlines and leaving numeric literals and lifetimes intact.",
+  "answer": "done: lexed.rs is the masking loop over ra_ap_rustc_lexer::tokenize and a match of its token kinds; comments, string, byte, C, raw and character literals blanked, newlines, numbers and lifetimes kept (95a82ee)"
+}
