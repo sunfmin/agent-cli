@@ -247,19 +247,15 @@ fn refinements(text: &str) -> Vec<&str> {
 
 /// The name of each public function of `text`.
 fn public_functions(text: &str) -> Vec<&str> {
-    let mut names = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
-        let Some(rest) = line
-            .strip_prefix("pub fn ")
-            .or_else(|| line.strip_prefix("pub const fn "))
-        else {
-            continue;
-        };
-        let end = rest.find(['(', '<']).unwrap_or(rest.len());
-        names.push(rest.get(..end).unwrap_or(rest));
-    }
-    names
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            let rest = line
+                .strip_prefix("pub fn ")
+                .or_else(|| line.strip_prefix("pub const fn "))?;
+            rest.split(['(', '<']).next()
+        })
+        .collect()
 }
 
 /// Each Rust file under `dir`, by path, with what it holds.
@@ -294,49 +290,42 @@ fn unrefined(tree: &impl Tree, manifests: &[(String, String)]) -> Vec<Drift> {
         let sources = sources(tree, format!("{dir}src"));
         // Each of the skeleton's refinements is matched once: the same line
         // written again is the tool's.
-        let mut skeleton_s = refinements(skeleton);
-        let mut own = false;
-        let mut functions = Vec::new();
-        for (_, text) in &sources {
-            for line in refinements(text) {
-                match skeleton_s.iter().position(|theirs| *theirs == line) {
-                    Some(at) => {
-                        skeleton_s.swap_remove(at);
-                    }
-                    None => own = true,
-                }
-            }
-            for name in public_functions(text) {
-                if !theirs.contains(&name) && !functions.contains(&name) {
-                    functions.push(name);
-                }
-            }
-        }
+        let mut skeleton_s: Vec<&str> = refinements(skeleton);
+        let own =
+            sources
+                .iter()
+                .flat_map(|(_, text)| refinements(text))
+                .any(
+                    |line| match skeleton_s.iter().position(|theirs| *theirs == line) {
+                        Some(at) => {
+                            skeleton_s.swap_remove(at);
+                            false
+                        }
+                        None => true,
+                    },
+                );
         if own {
             continue;
         }
-        let name = package(manifest).unwrap_or_else(|| String::from(dir.trim_end_matches('/')));
-        let finding = match functions.as_slice() {
-            [] => format!(
-                "{name}, a pure crate, refines none of the tool's own decisions: its only refinements are the skeleton's"
-            ),
-            _ => format!(
-                "{name}, a pure crate, refines none of the tool's own decisions: {} carry no refinement",
-                functions.join(", ")
-            ),
+        let mut functions: Vec<&str> = sources
+            .iter()
+            .flat_map(|(_, text)| public_functions(text))
+            .filter(|name| !theirs.contains(name))
+            .collect();
+        functions.dedup();
+        let undecided = match functions.as_slice() {
+            [] => String::from("its only refinements are the skeleton's"),
+            _ => format!("{} carry no refinement", functions.join(", ")),
         };
-        let mut files: Vec<String> = sources.into_iter().map(|(path, _)| path).collect();
-        if files.is_empty() {
-            files.push(format!("{dir}src/lib.rs"));
-        }
-        drifts.push(Drift {
-            rule: Rule::Refinement,
-            finding,
-            fix: String::from(
+        let name = package(manifest).unwrap_or_else(|| String::from(dir));
+        drifts.push(Drift::new(
+            Rule::Refinement,
+            format!("{name}, a pure crate, refines none of the tool's own decisions: {undecided}"),
+            String::from(
                 "refine the tool's own decisions in it (a bound, a count, a transition, a refusal), each seen to refuse a broken body, as `agent-cli help flux` says; or declare a `[[departure]]` from `refinement`",
             ),
-            files,
-        });
+            &[&format!("{dir}src")],
+        ));
     }
     drifts
 }
@@ -637,13 +626,7 @@ mod tests {
             "todo-core, a pure crate, refines none of the tool's own decisions: add, counts carry no refinement"
         );
         assert!(drifts[0].fix.contains("`agent-cli help flux`"));
-        assert_eq!(
-            drifts[0].files,
-            [
-                "crates/todo-core/src/lib.rs",
-                "crates/todo-core/src/task.rs"
-            ]
-        );
+        assert_eq!(drifts[0].files, ["crates/todo-core/src"]);
         // The skeleton's refinement written again is the tool's own.
         let again = super::refinements(skeleton).join("\n");
         assert!(core(&again).is_empty());

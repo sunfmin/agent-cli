@@ -225,9 +225,8 @@ A pure crate opts in with `[package.metadata.flux]`, and the gate requires every
 - Let the type that knows a limit make what depends on it: an index refined by a row's width, made only by the header that has that width, needs no bounds check where it is used; a conversion that takes a value refined by its kind cannot be written across kinds.
 - State a struct's rule as its invariant (an id below the next id, a version that moves up by exactly one) and let only one method change it.
 - What Flux cannot say, say with `proptest`, its strategy started at the edges random input rarely reaches (a bound, a DST transition found from the zone's offsets), or a broken rule stays green.
-- Write the refinement before the body that meets it, and run Flux to see it refuse the code as it stands: a refinement never seen to fail proves nothing new.
+- Write the refinement before the body that meets it, and run Flux to see it refuse the code as it stands, or a broken body (a limit one past, an empty value let through, swapped arms, a missing item answered `Ok`): a refinement never seen to fail proves nothing new.
 - Refine the tool's own decisions, not only the skeleton's exit code: a pure crate whose every `#[flux_rs::sig]`, `spec`, `refined_by` and `invariant` is the skeleton's is drift, `refinement`, which `agent-cli doctor` names with the crate's public functions. "Every function checked" then proves only that nothing overflows. Refine what the tool decides: a limit, a count, a transition, a refusal. A tool that keeps this rule otherwise declares it as a `[[departure]]` ([alignment](help:alignment)).
-- A refinement counts once it is seen to refuse a broken body: break the body (a limit one past, an empty value let through, swapped arms, a missing item answered `Ok`), see Flux refuse it, then put it back.
 - `str::len` has no Flux spec: bound a text by a type whose only constructor checks it, refined by its length (`#[flux_rs::refined_by(len: int)]`, an invariant on `len`, and a `usize[len]` field beside the text).
 - Flux may not infer a relation between two counters a loop moves (`open + done == i`): keep one counter and derive the other (`len - finished`).
 
@@ -530,7 +529,7 @@ Module and interface comments: see the skill `comments-first`.
 Check each of these before a tool ships.
 
 - [ ] No pure crate does I/O; Flux says `0 trusted; 0 ignored`
-- [ ] Each pure crate refines the tool's own decisions, each refinement seen to refuse a broken body; `str::len` has no Flux spec, so a text's bound is a type whose only constructor checks it, and a loop keeps one counter, the other derived ([flux](help:flux))
+- [ ] Each pure crate refines the tool's own decisions, each refinement seen to refuse a broken body, past the trip-ups [flux](help:flux) names
 - [ ] One JSON object per command; failure is `{"error"}` and non-zero
 - [ ] An agent that never saw the tool runs its first command from `--help` and that command's `--help` alone
 - [ ] `agent_help::check` passes in a test, and help names nothing the reader cannot open
