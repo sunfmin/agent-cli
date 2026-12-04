@@ -750,6 +750,10 @@ impl Authenticator for Either {
                 name: format!("user:{user}"),
                 role: ROLES[0].to_owned(),
                 ai_session: headers.get(AI_SESSION_HEADER).map(str::to_owned),
+                // A user's session drives no AI model of the back office's,
+                // and never reveals the personal fields it masks.
+                ai_model: None,
+                reveal: false,
             };
             (by, Caller::User(user))
         }))
