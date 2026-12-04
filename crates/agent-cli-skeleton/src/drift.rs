@@ -292,7 +292,7 @@ fn skeleton_core() -> &'static str {
     crate::TEMPLATES
         .iter()
         .find(|(path, ..)| path.ends_with("-core/src/lib.rs"))
-        .map_or("", |(_, template, _)| template)
+        .map_or("", |(_, _, template, _)| template)
 }
 
 /// Each refinement of `text`, its line trimmed.

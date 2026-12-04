@@ -2,15 +2,16 @@
 //! this binary's skeleton, with one more capability for `add`. Each file the
 //! skeleton writes is rewritten whole while it is still the skeleton's
 //! ([`crate::generated`]); one the tool made its own is never written, only
-//! named with what it lacks. Run again, it writes nothing more.
+//! named with what it lacks, and, where this skeleton changes it, with that
+//! change as a diff. Run again, it writes nothing more.
 
 use crate::{
-    Capability, Fault, File, Finding, Name, Pins, Plan, Refusal, Shape, Tree, VERSION,
-    capabilities, drift, files, generated,
+    Capability, Fault, File, Finding, History, Name, Pins, Plan, Refusal, Shape, Tree, VERSION,
+    capabilities, diff, drift, files, generated,
     generated::State,
     headed,
     record::{self, Record},
-    sections_diff,
+    sections_diff, written_at,
 };
 
 /// The first skeleton that heads its files: one made before is read by
@@ -129,7 +130,8 @@ pub(crate) fn survey(
     pins: &Pins,
 ) -> Vec<Surveyed> {
     let current = headed(files(&tool.name(), now, tool.shape(), pins));
-    let then = files(&tool.name(), &tool.chosen, tool.shape(), &pinned(tree));
+    let manifest = tree.read("Cargo.toml").unwrap_or_default();
+    let then = files(&tool.name(), &tool.chosen, tool.shape(), &pinned(&manifest));
     let unheaded = tool.record.skeleton.unwrap_or(VERSION) < HEADED_SINCE;
     let mut surveyed = Vec::new();
     for file in current {
@@ -156,31 +158,48 @@ pub(crate) fn survey(
     surveyed
 }
 
-/// What `tree`'s files are pinned to: its Cargo.toml's agent-cli commit and
-/// Flux revision; this binary's where it names none.
-fn pinned(tree: &impl Tree) -> Pins {
-    let mut pins = Pins::current();
-    let manifest = tree.read("Cargo.toml").unwrap_or_default();
+/// What a tool's files are pinned to: its Cargo.toml's, `manifest`'s,
+/// agent-cli commit and Flux revision; this binary's where it names none.
+fn pinned(manifest: &str) -> Pins {
+    let current = Pins::current();
+    Pins {
+        agent_cli: rev(manifest, "agent-help").unwrap_or(current.agent_cli),
+        flux: rev(manifest, "flux-core").unwrap_or(current.flux),
+        ..current
+    }
+}
+
+/// The revision `manifest` pins the dependency `name` to, if it names one.
+fn rev(manifest: &str, name: &str) -> Option<String> {
+    let dependency = format!("{name} = ");
     for line in manifest.lines() {
+        if !line.starts_with(&dependency) {
+            continue;
+        }
         let rev = line
             .split_once("rev = \"")
-            .and_then(|(_, rev)| rev.split_once('"'))
-            .map(|(rev, _)| String::from(rev));
-        match rev {
-            Some(rev) if line.starts_with("agent-help = ") => pins.agent_cli = rev,
-            Some(rev) if line.starts_with("flux-core = ") => pins.flux = rev,
-            _ => {}
+            .and_then(|(_, rev)| rev.split_once('"'));
+        if let Some((rev, _)) = rev {
+            return Some(String::from(rev));
         }
     }
-    pins
+    None
 }
 
 /// What `agent-cli upgrade` writes in `tree`, with `add` chosen too for
 /// `agent-cli add`: each file of the skeleton still the skeleton's that this
 /// binary writes otherwise, then `agent-cli.toml`; and a finding for each
 /// file the tool made its own that the change would touch. Its files are
-/// pinned to `pins`.
-pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, Vec<Fault>> {
+/// pinned to `pins`. For a tool at an older skeleton, the finding comes with
+/// a diff from what that skeleton wrote there, its templates as `history`
+/// holds them at the commit the tool pins, to what this one writes, and
+/// none where the two write the same; without them, with none.
+pub fn align(
+    tree: &impl Tree,
+    add: Option<&str>,
+    pins: &Pins,
+    history: &impl History,
+) -> Result<Plan, Vec<Fault>> {
     let text = tree.read(record::PATH);
     let record = text.as_deref().map(record::parse).unwrap_or_default();
     let manifest = tree.read("Cargo.toml").unwrap_or_default();
@@ -192,13 +211,20 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
     if !faults.is_empty() {
         return Err(faults);
     }
-    let older = tool.record.skeleton.unwrap_or(VERSION) < VERSION;
+    let skeleton = tool.record.skeleton.unwrap_or(VERSION);
+    let older = skeleton < VERSION;
+    // What the tool's own manifest pins agent-help to: the commit whose
+    // templates its older skeleton wrote.
+    let pinned_commit = rev(&manifest, "agent-help");
     let new_names: Vec<&str> = now.iter().map(|(name, _)| *name).collect();
     let mut plan = Plan {
         files: Vec::new(),
         findings: Vec::new(),
     };
-    let then_pins = pinned(tree);
+    let then_pins = pinned(&manifest);
+    // What this skeleton writes, at the pins the tool holds: a pin that moved
+    // is a finding of its own (`drift::pins`).
+    let at_then_pins = files(&tool.name(), &now, tool.shape(), &then_pins);
     let mut generated = Vec::new();
     let surveyed = survey(tree, &tool, &now, pins);
     let mut workspace = drift::workspace(tree, &surveyed);
@@ -211,25 +237,58 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
             Kind::Current => {}
             Kind::Missing | Kind::Stale => plan.files.push(file),
             Kind::Edited | Kind::Own => {
-                let diff = sections_diff(
-                    &tool.name(),
-                    &tool.chosen,
-                    &now,
-                    tool.shape(),
-                    &then_pins,
-                    &file.path,
-                );
+                // What the older skeleton wrote there, where `history` has
+                // its template.
+                let then = match (older, &pinned_commit) {
+                    (true, Some(_)) => written_at(
+                        &tool.name(),
+                        &tool.chosen,
+                        tool.shape(),
+                        &then_pins,
+                        skeleton,
+                        history,
+                        &file.path,
+                    ),
+                    _ => None,
+                };
+                let diff = match &then {
+                    Some(then) => at_then_pins
+                        .iter()
+                        .find(|now| now.path == file.path)
+                        .and_then(|now| diff::between(&file.path, then, &now.contents)),
+                    None => sections_diff(
+                        &tool.name(),
+                        &tool.chosen,
+                        &now,
+                        tool.shape(),
+                        &then_pins,
+                        &file.path,
+                    ),
+                };
+                // At an older skeleton whose templates are not at hand, any
+                // file may have changed.
+                if diff.is_none() && !(older && then.is_none()) {
+                    continue;
+                }
                 let chosen = match new_names.as_slice() {
                     [] => String::from("no capability"),
                     names => record::written(names),
                 };
+                let changes = match diff {
+                    Some(_) => "changes it as `diff` shows",
+                    None => "may change it",
+                };
                 let finding = format!(
-                    "{} is the tool's own: agent-cli does not write it, and skeleton {VERSION} with {chosen} may change it",
+                    "{} is the tool's own: agent-cli does not write it, and skeleton {VERSION} with {chosen} {changes}",
                     file.path,
                 );
-                let fix = match (&diff, add) {
-                    (Some(_), Some(capability)) => format!(
-                        "apply `diff`, what `--with {capability}` changes there in what `agent-cli new` writes, from the repository's root: `git apply`, or by hand where the file no longer matches its context"
+                let apply = "from the repository's root: `git apply`, or by hand where the file no longer matches its context";
+                let fix = match (&diff, &then, add) {
+                    (Some(_), Some(_), _) => format!(
+                        "apply `diff`, what skeleton {VERSION} writes there against what skeleton {skeleton} wrote, {apply}"
+                    ),
+                    (Some(_), None, Some(capability)) => format!(
+                        "apply `diff`, what `--with {capability}` changes there in what `agent-cli new` writes, {apply}"
                     ),
                     _ => format!(
                         "bring in by hand what `agent-cli new {}{} --dir <scratch>{}` writes there",
@@ -245,9 +304,7 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
                         }
                     ),
                 };
-                if older || diff.is_some() {
-                    plan.findings.push(Finding { finding, fix, diff });
-                }
+                plan.findings.push(Finding { finding, fix, diff });
             }
         }
     }
@@ -281,7 +338,16 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
 #[cfg(test)]
 mod tests {
     use super::align;
-    use crate::{File, Home, Pins, Target, Written, drift, generated, plan};
+    use crate::{File, History, Home, Pins, Target, Written, drift, generated, plan};
+
+    /// A machine that holds none of agent-cli's history.
+    struct Lacking;
+
+    impl History for Lacking {
+        fn read(&self, _: &str, _: &str) -> Option<String> {
+            None
+        }
+    }
 
     /// A root manifest the tool made its own that lacks a dependency the
     /// skeleton's member manifests take from the workspace: `upgrade` writes
@@ -319,7 +385,7 @@ mod tests {
             "crates/demo-core/Cargo.toml takes `schemars` from the workspace, and Cargo.toml, the tool's own, has no `schemars` in [workspace.dependencies]",
             "add `schemars = \"1\"` under [workspace.dependencies] in Cargo.toml, as the skeleton's writes it",
         );
-        let upgraded = align(&Written(&files), None, &Pins::current()).unwrap();
+        let upgraded = align(&Written(&files), None, &Pins::current(), &Lacking).unwrap();
         let written: Vec<&str> = upgraded.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(written, ["crates/demo-core/Cargo.toml"]);
         let named: Vec<_> = upgraded
@@ -345,6 +411,106 @@ mod tests {
             .filter(|f| f.path == "Cargo.toml")
             .for_each(|f| f.contents = root.clone());
         assert_eq!(workspace(&files), []);
+    }
+
+    /// agent-cli's history at one commit: the templates this binary embeds,
+    /// but the root manifest's, which wrote `schemars` for every tool.
+    struct Older(String);
+
+    /// The line the older root manifest wrote that this skeleton writes only
+    /// with serve, and the line it wrote it before.
+    const SCHEMARS: &str = "schemars = \"1\"\n";
+    const BEFORE: &str = "serde = { version = \"1\"";
+
+    impl History for Older {
+        fn read(&self, commit: &str, path: &str) -> Option<String> {
+            let (_, template, text, _) = crate::TEMPLATES
+                .iter()
+                .find(|(_, template, ..)| *template == path)?;
+            match *template {
+                _ if commit != self.0 => None,
+                "crates/agent-cli-skeleton/templates/Cargo.toml.tmpl" => {
+                    Some(text.replacen(BEFORE, &format!("{SCHEMARS}{BEFORE}"), 1))
+                }
+                _ => Some(String::from(*text)),
+            }
+        }
+    }
+
+    /// A tool of an older skeleton, whose own root manifest differs from
+    /// this skeleton's in one dependency line, gets one finding for it, with
+    /// the diff that drops the line; its own core, which this skeleton
+    /// writes as the older one did, gets none. Without the older templates,
+    /// each own file is a finding without a diff, as before.
+    #[test]
+    fn an_own_file_of_an_older_skeleton_is_a_finding_only_where_this_one_changes_it() {
+        let pins = Pins::current();
+        let made = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &pins,
+        )
+        .unwrap();
+        let older = format!("skeleton = {}", crate::VERSION - 1);
+        let files: Vec<File> = made
+            .files
+            .into_iter()
+            .map(|file| {
+                let body = generated::state(&file.contents).1;
+                let contents = match file.path.as_str() {
+                    "agent-cli.toml" => file
+                        .contents
+                        .replace(&format!("skeleton = {}", crate::VERSION), &older),
+                    "Cargo.toml" => body.replacen(BEFORE, &format!("{SCHEMARS}{BEFORE}"), 1),
+                    "crates/demo-core/src/lib.rs" => body,
+                    _ => file.contents,
+                };
+                File { contents, ..file }
+            })
+            .collect();
+        let upgraded = align(
+            &Written(&files),
+            None,
+            &pins,
+            &Older(pins.agent_cli.clone()),
+        )
+        .unwrap();
+        let own: Vec<_> = upgraded
+            .findings
+            .iter()
+            .filter(|f| f.finding.contains("is the tool's own"))
+            .collect();
+        assert_eq!(own.len(), 1, "{own:?}");
+        assert!(own[0].finding.starts_with("Cargo.toml "), "{own:?}");
+        let diff = own[0].diff.as_deref().unwrap();
+        let changed: Vec<&str> = diff
+            .lines()
+            .skip(2)
+            .filter(|line| line.starts_with(['-', '+']))
+            .collect();
+        assert_eq!(changed, ["-schemars = \"1\""], "{diff}");
+        assert!(
+            diff.starts_with("--- a/Cargo.toml\n+++ b/Cargo.toml\n@@ "),
+            "{diff}"
+        );
+        let lacking = align(&Written(&files), None, &pins, &Lacking).unwrap();
+        let own: Vec<_> = lacking
+            .findings
+            .iter()
+            .filter(|f| f.finding.contains("is the tool's own"))
+            .map(|f| (f.finding.split(' ').next().unwrap(), f.diff.is_some()))
+            .collect();
+        assert_eq!(
+            own,
+            [
+                ("Cargo.toml", false),
+                ("crates/demo-core/src/lib.rs", false)
+            ]
+        );
     }
 
     /// A core manifest still the skeleton's that this skeleton writes with
@@ -394,7 +560,7 @@ mod tests {
                 crate::VERSION
             ),
         );
-        let upgraded = align(&Written(&files), None, &Pins::current()).unwrap();
+        let upgraded = align(&Written(&files), None, &Pins::current(), &Lacking).unwrap();
         assert!(upgraded.files.iter().any(|f| f.path == core));
         assert!(
             upgraded
@@ -449,7 +615,7 @@ mod tests {
                 _ => file,
             })
             .collect();
-        let plan = align(&Written(&files), None, &Pins::current()).unwrap();
+        let plan = align(&Written(&files), None, &Pins::current(), &Lacking).unwrap();
         let written: Vec<&str> = plan.files.iter().map(|f| f.path.as_str()).collect();
         assert!(written.is_empty(), "{written:?}");
     }

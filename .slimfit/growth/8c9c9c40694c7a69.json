@@ -1,0 +1,10 @@
+{
+  "tree": "311fa02355c24093cd73b4fc5fed10696ef80f09+d1fba762150c532c",
+  "lines": 221,
+  "serves": "agent-cli#72",
+  "considered": "reusing diff::unified (it aligns one template's lines, not two texts, so a line matcher was needed; its hunk writer is shared), sections_diff (kept for add at this skeleton), Tree as the history (it has entries(), which a commit lookup has no use for), and embedding past templates (ADR 0014 turned it down)",
+  "reviewer": "codex:01a240c7-7e2a-77d0-be0d-aa3adb633c8e:default",
+  "author": "claude-code:a89ccdce-22c1-5f3f-a240-eec18c300171:opus",
+  "cut": "In crates/agent-cli-skeleton/src/align.rs, reuse the manifest already read and parse the explicit agent-help pin once for both history lookup and pin fallback. Skip files that generate no finding before formatting the message and fix. In crates/agent-cli-skeleton/src/lib.rs, put each repository-relative template path directly in TEMPLATES and use that same literal in include_str!, deleting source() and its path-equivalence test. In crates/agent-cli-skeleton/src/diff.rs, fold both deletion arms in matched into one that handles an exhausted new side or an LCS tie. In crates/agent-cli/tests/binary.rs, commit only the root manifest and core source templates in the fake Cargo clone, preserving both the git apply assertion and the unchanged-core assertion.",
+  "answer": "Made all but one: pinned() takes the manifest align and survey already read (rev() stays its one parser); files with no finding are skipped before formatting; TEMPLATES names each template from agent-cli's root, source() and its test deleted; the fake clone holds only the two templates. Not folded: the two deletion arms in diff::matched, since a guarded (Some(a), b) arm leaves (Some, None) uncovered for rustc's exhaustiveness check (E0004), tried and reverted."
+}
