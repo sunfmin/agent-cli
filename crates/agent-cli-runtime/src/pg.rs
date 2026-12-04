@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use postgres::{Client, NoTls, Row, Transaction, types::Type};
+use postgres::{Client, GenericClient, NoTls, Row, Transaction, types::Type};
 use serde_json::{Map, Value};
 
 use crate::{Db, Refusal, hex, next_step, places, store_failed as failed, store_url};
@@ -32,11 +32,19 @@ impl Store {
     /// that open it at once wait their turn and run each step once, and a
     /// kill leaves it at one version or the next. A store already at the
     /// last step's version is not written; one past it is refused,
-    /// `store_newer`. Steps are only ever appended.
+    /// `store_newer`. Steps are only ever appended. With `jobs`, the
+    /// runtime's own steps, its job tables, are migrated the same way after
+    /// the tool's, their version kept in the table `runtime_config`.
     pub fn open(name: &str, db: Option<&Path>, steps: &[&str]) -> Result<Store, Refusal> {
         let url = Store::url(name, db)?;
         let mut client = Client::connect(&url, NoTls).map_err(failed)?;
-        migrate(&mut client, steps)?;
+        migrate(&mut client, steps, Kept::StoreVersion)?;
+        #[cfg(feature = "jobs")]
+        migrate(
+            &mut client,
+            crate::jobs::POSTGRES_STEPS,
+            Kept::Config(crate::jobs::VERSION),
+        )?;
         Ok(Store { client })
     }
 
@@ -87,33 +95,117 @@ impl Store {
 }
 
 /// Runs the steps the store has not, one transaction each, each taking the
-/// migration lock and reading the version again first.
-fn migrate(client: &mut Client, steps: &[&str]) -> Result<(), Refusal> {
+/// migration lock and reading the version again first. A store already at
+/// the last step is read so without the lock, which every open would
+/// otherwise wait in line for.
+fn migrate(client: &mut Client, steps: &[&str], kept: Kept) -> Result<(), Refusal> {
+    if kept.peek(client) == i64::try_from(steps.len()).ok() {
+        return Ok(());
+    }
     loop {
         let mut transaction = client.transaction().map_err(failed)?;
         transaction
             .execute("SELECT pg_advisory_xact_lock($1)", &[&MIGRATE_LOCK])
             .map_err(failed)?;
-        transaction
-            .batch_execute(&format!(
-                "CREATE TABLE IF NOT EXISTS {VERSION_TABLE} (version bigint NOT NULL); \
-                 INSERT INTO {VERSION_TABLE} SELECT 0 \
-                 WHERE NOT EXISTS (SELECT FROM {VERSION_TABLE})"
-            ))
-            .map_err(failed)?;
-        let version = version(&mut transaction)?;
+        let version = kept.read(&mut transaction)?;
         let Some(step) = next_step(version, steps.len())? else {
             return transaction.commit().map_err(failed);
         };
         transaction.batch_execute(steps[step]).map_err(failed)?;
-        transaction
-            .execute(
-                &format!("UPDATE {VERSION_TABLE} SET version = $1"),
-                &[&(version + 1)],
-            )
-            .map_err(failed)?;
+        kept.write(&mut transaction, version + 1)?;
         transaction.commit().map_err(failed)?;
     }
+}
+
+/// Where a list of steps keeps the store's version of it.
+#[derive(Clone, Copy)]
+enum Kept {
+    /// The one row of `store_version`: the tool's own steps.
+    StoreVersion,
+    /// The row of `runtime_config` with this key: the runtime's.
+    #[cfg_attr(not(feature = "jobs"), allow(dead_code))]
+    Config(&'static str),
+}
+
+impl Kept {
+    /// The version, read with no lock and nothing made: none when its table
+    /// or row is missing.
+    fn peek(self, client: &mut Client) -> Option<i64> {
+        match self {
+            Kept::StoreVersion => client
+                .query_one(&format!("SELECT version FROM {VERSION_TABLE}"), &[])
+                .ok()
+                .map(|row| row.get(0)),
+            Kept::Config(key) => config(client, key).ok()??.parse().ok(),
+        }
+    }
+
+    /// The version, its table made first when missing.
+    fn read(self, transaction: &mut Transaction<'_>) -> Result<i64, Refusal> {
+        match self {
+            Kept::StoreVersion => {
+                transaction
+                    .batch_execute(&format!(
+                        "CREATE TABLE IF NOT EXISTS {VERSION_TABLE} (version bigint NOT NULL); \
+                         INSERT INTO {VERSION_TABLE} SELECT 0 \
+                         WHERE NOT EXISTS (SELECT FROM {VERSION_TABLE})"
+                    ))
+                    .map_err(failed)?;
+                version(transaction)
+            }
+            Kept::Config(key) => {
+                transaction
+                    .batch_execute(
+                        "CREATE TABLE IF NOT EXISTS runtime_config \
+                         (key text PRIMARY KEY, value text NOT NULL)",
+                    )
+                    .map_err(failed)?;
+                Ok(config(transaction, key)?
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(0))
+            }
+        }
+    }
+
+    fn write(self, transaction: &mut Transaction<'_>, version: i64) -> Result<(), Refusal> {
+        match self {
+            Kept::StoreVersion => transaction
+                .execute(
+                    &format!("UPDATE {VERSION_TABLE} SET version = $1"),
+                    &[&version],
+                )
+                .map(|_| ())
+                .map_err(failed),
+            Kept::Config(key) => set_config(transaction, key, &version.to_string()),
+        }
+    }
+}
+
+/// The value of `key` in the runtime's table `runtime_config`.
+pub(crate) fn config(
+    client: &mut impl GenericClient,
+    key: &str,
+) -> Result<Option<String>, Refusal> {
+    client
+        .query_opt("SELECT value FROM runtime_config WHERE key = $1", &[&key])
+        .map(|row| row.map(|row| row.get(0)))
+        .map_err(failed)
+}
+
+/// Sets `key` to `value` in the runtime's table `runtime_config`.
+pub(crate) fn set_config(
+    client: &mut impl GenericClient,
+    key: &str,
+    value: &str,
+) -> Result<(), Refusal> {
+    client
+        .execute(
+            "INSERT INTO runtime_config (key, value) VALUES ($1, $2) \
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            &[&key, &value],
+        )
+        .map(|_| ())
+        .map_err(failed)
 }
 
 /// The store's version, the one row of `store_version`, which [`migrate`]

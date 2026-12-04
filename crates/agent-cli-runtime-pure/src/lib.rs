@@ -493,6 +493,35 @@ pub fn may_start(running: usize, cap: usize) -> bool {
     running < cap
 }
 
+/// The job a runner takes, of `jobs`, each not yet ended as `(id, status)`
+/// at now, oldest first: `wanted`, the one it was started for, if it may be
+/// taken, else the oldest that may; none while the running ones fill `cap`.
+/// A job may be taken while it is queued, or lost: its runner was killed,
+/// and the one that takes it runs it on from its last checkpoint. A lost
+/// job is no runner's, so it does not count against the cap.
+pub fn job_to_take(wanted: Option<i64>, jobs: &[(i64, Status)], cap: usize) -> Option<i64> {
+    let mut running: usize = 0;
+    let mut oldest = None;
+    let mut wanted_found = false;
+    for &(id, status) in jobs {
+        match status {
+            Status::Running => running = running.saturating_add(1),
+            Status::Queued | Status::Lost => {
+                wanted_found = wanted_found || wanted == Some(id);
+                oldest = oldest.or(Some(id));
+            }
+            Status::Done | Status::Failed | Status::Cancelled => {}
+        }
+    }
+    if !may_start(running, cap) {
+        None
+    } else if wanted_found {
+        wanted
+    } else {
+        oldest
+    }
+}
+
 /// What `job cancel` does to job `job` at `status`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cancel {

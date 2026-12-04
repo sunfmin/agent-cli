@@ -422,6 +422,7 @@ The runtime's feature `postgres` is the same store on Postgres, `pg::Store`, eac
 - A write is one transaction (`store.client().transaction()`): a kill or a lost connection rolls it back, so it is whole or not begun.
 - A write that reads first locks what it decides from before it reads, under Postgres's default isolation, read committed: `SELECT … FOR UPDATE` for rows that exist, `LOCK TABLE <table> IN SHARE ROW EXCLUSIVE MODE` when it decides from rows that may not (the next number, a name not yet taken). Without it, two servers decide from the same read and both write.
 - A write's `--dry-run` runs the write's own transaction and rolls it back.
+- With `jobs`, the job tables are migrated after the tool's steps, their version kept in `runtime_config` as SQLite's are, and `jobs::Jobs::postgres` runs them there.
 - `<name> db export` answers the same JSON as SQLite's, the tables of its schema but `store_version`: an integer or a float a number, a boolean a boolean, `bytea` lowercase hex, any other type its text.
 - Its tests run on a throwaway cluster of their own: `initdb` into a temp dir, `pg_ctl` starting it on a unix socket there, stopped and removed when the test ends. No container, no account, no server shared between tests.
 
@@ -469,7 +470,8 @@ A tool with `jobs` runs a long command as a job: a row of its database, run by a
 #### Lost and resumed
 
 - The runner beats a lease in the job's row, 10 seconds unless `<NAME>_JOB_LEASE_MS` says otherwise. A job past its lease is lost, and any command that reads it answers so: none has to be running to notice.
-- A job is written in idempotent steps, each checkpointed in the database, so `job resume <id>` continues from the last one done.
+- A job is written in idempotent steps, each checkpointed in the database, so the runner that takes a lost job on continues from the last one done.
+- A runner takes the job it was spawned for, else the oldest job queued or lost, so the next runner to take a job also takes a killed runner's: on any process, or any server sharing a Postgres store. `job resume <id>` queues a lost job again and spawns its runner at once.
 - A step that cannot be repeated (a payment, a message sent) fails the job if it was lost there, with the fix: run it again.
 - `serve` resumes its own lost jobs when it starts.
 
@@ -477,6 +479,7 @@ A tool with `jobs` runs a long command as a job: a row of its database, run by a
 
 - At most N jobs run at once: by default half the cores, set by a flag or `<NAME>_JOBS` and kept in the database's config. The rest queue.
 - Each runner, as it ends, takes the next queued job. There is no daemon: the queue is the database, and the runners are processes and `std::thread`, never an async runtime.
+- On Postgres (`Jobs::postgres`, [database](help:database)) the queue and the cap are every server's: a runner takes a job in a transaction that holds the job table, so each job is taken by one runner and the cap counts them all.
 
 ### `agent-cli help streams`
 
