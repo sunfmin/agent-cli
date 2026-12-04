@@ -18,3 +18,4 @@ The tests run each program but git by a stand-in first on their PATH, and `truef
 - **rolesmith.toml written by `new` with the revision read from `rolesmith source list`**: a second writer of rolesmith's record, and no CLAUDE.md section telling a fresh clone's agent to sync it.
 - **slimfit.toml left to `slimfit init`, `mutants_target` added after**: an edit of the fit's file by text. Seeded, slimfit keeps it as it is and measures by it.
 - **The fits' inits left as findings for the agent to run**: the setup would have a second home, the agent's memory of the steps.
+- **CLAUDE.md a truefit source**: rolesmith's instructions to agents, not promises.

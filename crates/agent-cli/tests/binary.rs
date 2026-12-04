@@ -247,22 +247,12 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
         .iter()
         .map(|finding| finding["finding"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        findings.len(),
-        2,
-        "the core's refinements, a promise: {answer}"
-    );
+    // The role's CLAUDE.md tells the tool's agents what to do; it makes no
+    // promise of the tool, so truefit lists none of its sentences.
+    assert_eq!(findings.len(), 1, "the core's refinements: {answer}");
     assert!(
         findings[0]
             .starts_with("demo-core, a pure crate, refines none of the tool's own decisions"),
-        "{answer}"
-    );
-    assert!(findings[1].starts_with("truefit finds a promise to mark at CLAUDE.md:3"));
-    assert!(
-        answer["findings"][1]["fix"]
-            .as_str()
-            .unwrap()
-            .contains("truefit promise --mark 33333333333 promise"),
         "{answer}"
     );
     #[cfg(unix)]
