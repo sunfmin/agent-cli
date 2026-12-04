@@ -71,6 +71,18 @@ pub enum Refusal {
     BadLease { given: String },
     /// The reader of a stream command's output closed it before its answer, such as `| head -1`: the command stopped there, and nothing more is printed.
     Closed,
+    /// The input is not one JSON object of the answer the command reads: it could not be read, is not JSON, is more than one value, or a field has another type. The message names which.
+    BadInput { from: String, message: String },
+    /// The input's `kind` is not the answer this command reads: another command's answer was given, or one that names no kind.
+    UnknownKind { kind: String, known: String },
+    /// The input's format `version` is not the one this command reads: its producer is another version of the tool.
+    UnknownVersion {
+        kind: String,
+        version: String,
+        known: u32,
+    },
+    /// The input has a field the answer this command reads does not. It is never ignored: it may change what the answer means.
+    UnknownField { kind: String, field: String },
 }
 
 impl Refusal {
@@ -168,6 +180,31 @@ impl Refusal {
                 "the stream's reader closed it before its answer".to_owned(),
                 "read a stream to its last line, its answer".to_owned(),
             ),
+            Refusal::BadInput { from, message } => (
+                format!("the input {from} is not one answer this command reads: {message}"),
+                "give it the answer, one JSON object, of the command its help names".to_owned(),
+            ),
+            Refusal::UnknownKind { kind, known } => (
+                format!("the input is a {kind} answer, and this command reads {known}"),
+                format!("give it the answer of the command that answers {known}"),
+            ),
+            Refusal::UnknownVersion {
+                kind,
+                version,
+                known,
+            } => (
+                format!(
+                    "the input is {kind} at format version {version}, and this command reads version {known}"
+                ),
+                "run the command that produced it and this one at the same version of the tool"
+                    .to_owned(),
+            ),
+            Refusal::UnknownField { kind, field } => (
+                format!("the input has the field {field}, which no {kind} answer has"),
+                format!(
+                    "give it a {kind} answer as its producer printed it, at the same version of the tool"
+                ),
+            ),
         };
         (message, fix)
     }
@@ -184,7 +221,7 @@ impl Refusal {
 pub fn status_of(code: &str) -> u16 {
     match code {
         "no_store_path" | "bad_listen" | "not_loopback" | "bad_request" | "bad_cap"
-        | "bad_lease" => 400,
+        | "bad_lease" | "bad_input" | "unknown_kind" | "unknown_version" | "unknown_field" => 400,
         "unknown_path" | "no_such_job" => 404,
         "store_newer" | "not_lost" | "job_ended" | "job_lost" | "lost_unrepeatable"
         | "job_cancelled" => 409,
@@ -505,5 +542,31 @@ pub fn replay<'a>(
             job: job.to_owned(),
             step,
         }),
+    }
+}
+
+/// Whether an answer another command printed, naming `kind` (none when it
+/// names none) at format `version` (its JSON, `none` when it names none), is
+/// the answer `known` at `known_version`, the one a command reads.
+pub fn admit(
+    kind: Option<&str>,
+    version: &str,
+    known: &str,
+    known_version: u32,
+) -> Result<(), Refusal> {
+    let Some(kind) = kind.filter(|kind| *kind == known) else {
+        return Err(Refusal::UnknownKind {
+            kind: kind.unwrap_or("kindless").to_owned(),
+            known: known.to_owned(),
+        });
+    };
+    if version == known_version.to_string() {
+        Ok(())
+    } else {
+        Err(Refusal::UnknownVersion {
+            kind: kind.to_owned(),
+            version: version.to_owned(),
+            known: known_version,
+        })
     }
 }

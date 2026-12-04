@@ -11,13 +11,18 @@ agent-help.workspace = true
 # {{^jobs}}
 # The runtime's refusals and answers, with no store: the client build has
 # this crate too.
+# {{^db}}
 agent-cli-runtime.workspace = true
+# {{/db}}
+# {{#db}}
+agent-cli-runtime = { workspace = true, features = ["input"] }
+# {{/db}}
 # {{/jobs}}
 # {{/db|serve|stream}}
 # {{#jobs}}
 # The runtime's refusals and answers and the `job` command, with no store:
 # the client build has this crate too.
-agent-cli-runtime = { workspace = true, features = ["job-command"] }
+agent-cli-runtime = { workspace = true, features = ["input", "job-command"] }
 # {{/jobs}}
 flux-alloc.workspace = true
 flux-core.workspace = true

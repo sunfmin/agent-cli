@@ -6,18 +6,18 @@
 //! from the all-in-one build, and they answer as they do in-process.
 // {{/serve}}
 
-// {{#stream|jobs}}
+// {{#db|stream}}
 use std::io::Write;
-// {{/stream|jobs}}
+// {{/db|stream}}
 // {{#db}}
 use std::path::PathBuf;
 // {{/db}}
-// {{^stream|jobs}}
+// {{^db|stream}}
 use std::process::Command;
-// {{/stream|jobs}}
-// {{#stream|jobs}}
+// {{/db|stream}}
+// {{#db|stream}}
 use std::process::{Command, Stdio};
-// {{/stream|jobs}}
+// {{/db|stream}}
 
 /// The binary cargo built for these tests.
 const BINARY: &str = env!("CARGO_BIN_EXE_{{name}}");
@@ -25,6 +25,9 @@ const BINARY: &str = env!("CARGO_BIN_EXE_{{name}}");
 
 /// The environment variable that says where the store is.
 const DB: &str = "{{env}}DB";
+
+/// The kind of `add`'s answer, which `get` reads.
+const ADDED: &str = "{{name}}.added";
 // {{/db}}
 // {{#db}}
 
@@ -71,9 +74,9 @@ fn run(mut command: Command) -> (serde_json::Value, i32) {
     let answer = serde_json::from_str(&stdout).expect("one JSON object");
     (answer, output.status.code().expect("the binary exits"))
 }
-// {{#stream|jobs}}
+// {{#db|stream}}
 
-/// Runs `command`, a stream, with `stdin`: each line of its stdout, as
+/// Runs `command` with `stdin`: each line of its stdout, as
 /// JSON, and its exit code.
 fn lines(mut command: Command, stdin: &str) -> (Vec<serde_json::Value>, i32) {
     let mut child = command
@@ -92,7 +95,7 @@ fn lines(mut command: Command, stdin: &str) -> (Vec<serde_json::Value>, i32) {
     let code = output.status.code().expect("the binary exits");
     (lines.collect(), code)
 }
-// {{/stream|jobs}}
+// {{/db|stream}}
 
 #[test]
 fn doctor_answers_its_findings_and_exits_0() {
@@ -168,10 +171,33 @@ fn add_with_dry_run_answers_the_write_and_writes_nothing() {
     assert!(entries(&export(), &text).is_empty(), "a dry run wrote");
     let (written, code) = add(&[]);
     assert_eq!((written["changed"].as_bool(), code), (Some(true), 0));
-    let there = serde_json::json!({ "id": written["id"], "changed": false });
+    let there =
+        serde_json::json!({ "kind": ADDED, "version": 1, "id": written["id"], "changed": false });
     assert_eq!(add(&["--dry-run"]), (there.clone(), 0));
     assert_eq!(add(&[]), (there, 0));
     assert_eq!(entries(&export(), &text), [written["id"].clone()]);
+}
+
+#[test]
+fn get_reads_add_s_answer_and_refuses_another_kind() {
+    let store = Store::new("get");
+    let nanos = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+    let text = format!("get-{}-{nanos}", std::process::id());
+    let output = binary(&store, &["add", &text]).output().expect("add runs");
+    let added = String::from_utf8(output.stdout).expect("stdout is UTF-8");
+    let (got, code) = lines(binary(&store, &["get", "-"]), &added);
+    let added: serde_json::Value = serde_json::from_str(&added).expect("add's answer");
+    let entry = serde_json::json!({ "id": added["id"], "text": text });
+    assert_eq!((got, code), (vec![entry], 0), "{added}");
+    let other =
+        serde_json::json!({ "kind": "other.added", "version": 1, "id": 1, "changed": true });
+    let (refused, code) = lines(binary(&store, &["get", "-"]), &other.to_string());
+    let refusal = (refused[0]["faults"][0]["code"].clone(), code);
+    assert_eq!(
+        refusal,
+        (serde_json::json!("unknown_kind"), 1),
+        "{refused:?}"
+    );
 }
 // {{/db}}
 // {{#jobs}}

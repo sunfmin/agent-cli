@@ -20,6 +20,7 @@ What it is built to do besides:
 {{/db|serve|jobs|stream}}
 {{#db}}
 - It keeps what it records in a database of its own, and `{{name}} db export` writes it out.
+- A command reads another's answer: `{{name}} add <text> | {{name}} get -`.
 {{/db}}
 {{#serve}}
 - `{{name}} serve` serves its commands to clients; its client build, `--no-default-features --features remote`, keeps no store.

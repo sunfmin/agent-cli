@@ -41,6 +41,8 @@ pub enum Rule {
     Skill,
     /// The tool is released, and there is no `packaging/release.sh`.
     Release,
+    /// A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
+    Compose,
     /// A `[[departure]]` names no rule of this table, or its `adr` is no file of the repository: it declares nothing.
     Departure,
 }
@@ -58,7 +60,7 @@ impl Rule {
 }
 
 /// Every rule, in the order `doctor` answers them.
-const RULES: [Rule; 14] = [
+const RULES: [Rule; 15] = [
     Rule::Record,
     Rule::Skeleton,
     Rule::Edited,
@@ -72,6 +74,7 @@ const RULES: [Rule; 14] = [
     Rule::Readme,
     Rule::Skill,
     Rule::Release,
+    Rule::Compose,
     Rule::Departure,
 ];
 
@@ -211,6 +214,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins) -> Vec<Drift> {
             &["packaging/release.sh"],
         ));
     }
+    drifts.extend(raw_stdin(tree));
     drifts.retain(|drift| !departed.contains(&drift.rule));
     drifts.sort_by_key(|drift| RULES.iter().position(|rule| *rule == drift.rule));
     drifts
@@ -362,6 +366,71 @@ fn unrefined(tree: &impl Tree, manifests: &[(String, String)]) -> Vec<Drift> {
         ));
     }
     drifts
+}
+
+/// A drift for each source of the tool, its tests' aside, that parses JSON
+/// from stdin: in one statement, or from a binding it read from stdin.
+fn raw_stdin(tree: &impl Tree) -> Vec<Drift> {
+    let mut dirs = vec![String::from("src")];
+    dirs.extend(
+        tree.entries("crates")
+            .into_iter()
+            .map(|krate| format!("crates/{krate}/src")),
+    );
+    let mut drifts = Vec::new();
+    for (path, text) in dirs.into_iter().flat_map(|dir| sources(tree, dir)) {
+        // A test module, by convention the file's last, builds its input as
+        // it likes.
+        let code = text.split("#[cfg(test)]").next().unwrap_or_default();
+        let mut from_stdin: Vec<&str> = Vec::new();
+        let parsed = code.split([';', '{', '}']).any(|statement| {
+            let reads = statement.contains("stdin");
+            if reads && let Some((bound, _)) = statement.trim_start().split_once('=') {
+                from_stdin.extend(identifiers(bound));
+            }
+            let parses = ["serde_json::from_", "from_reader(", "from_slice("]
+                .iter()
+                .any(|call| statement.contains(call));
+            parses
+                && (reads
+                    || identifiers(statement)
+                        .iter()
+                        .any(|name| from_stdin.contains(name)))
+        });
+        if parsed {
+            drifts.push(Drift::new(
+                Rule::Compose,
+                format!("{path} parses JSON from stdin, not through agent_cli_runtime::input"),
+                String::from(
+                    "read another command's answer with `agent_cli_runtime::input::read`, its type the producing command's answer, as `agent-cli help compose` says; or declare a `[[departure]]` from `compose`",
+                ),
+                &[&path],
+            ));
+        }
+    }
+    drifts
+}
+
+/// The identifiers of `code` but `let` and `mut`, the words of a binding.
+fn identifiers(code: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let mut start = None;
+    for (at, c) in code.char_indices().chain([(code.len(), ' ')]) {
+        let word = c.is_alphanumeric() || c == '_';
+        match start {
+            None if word => start = Some(at),
+            Some(from) if !word => {
+                start = None;
+                let found = code.get(from..at).unwrap_or_default();
+                let ident = !found.starts_with(|c: char| c.is_ascii_digit());
+                if ident && !matches!(found, "let" | "mut") {
+                    words.push(found);
+                }
+            }
+            _ => {}
+        }
+    }
+    words
 }
 
 /// The rules `record` departs from validly; a drift for each departure that
@@ -747,6 +816,48 @@ mod tests {
             ),
             ["flux", "fit", "fit", "help", "skill", "departure"]
         );
+    }
+
+    #[test]
+    fn json_parsed_from_stdin_but_through_the_reader_is_drift_unless_departed() {
+        let reading = |main: &str, record: Option<&str>| {
+            let mut files = HAND_MADE.to_vec();
+            files.push(("crates/tool/Cargo.toml", "[package]\nname = \"tool\"\n"));
+            files.push(("crates/tool/src/main.rs", main));
+            // A test may build its input as it likes.
+            files.push((
+                "crates/tool/tests/binary.rs",
+                "let x = serde_json::from_reader(std::io::stdin());\n",
+            ));
+            files.push(("docs/adr/0002-raw-stdin.md", "x"));
+            if let Some(record) = record {
+                files.push(("agent-cli.toml", record));
+            }
+            doctor(&Written(&tree(&files)), &Pins::current())
+                .into_iter()
+                .filter(|drift| drift.rule == Rule::Compose)
+                .collect::<Vec<_>>()
+        };
+        let raw = "fn main() {\n    let moved: Moved = serde_json::from_reader(std::io::stdin()).unwrap();\n}\n";
+        let drifts = reading(raw, None);
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        assert_eq!(
+            drifts[0].finding,
+            "crates/tool/src/main.rs parses JSON from stdin, not through agent_cli_runtime::input"
+        );
+        assert!(drifts[0].fix.contains("`agent-cli help compose`"));
+        assert_eq!(drifts[0].files, ["crates/tool/src/main.rs"]);
+        // Read whole first, then parsed: the same.
+        let two_steps = "fn main() {\n    let text = std::io::read_to_string(io::stdin().lock())?;\n    let moved: Moved = serde_json::from_str(&text)?;\n}\n";
+        assert_eq!(reading(two_steps, None).len(), 1);
+        let departed = "release = false\n[[departure]]\nrule = \"compose\"\nadr = \"docs/adr/0002-raw-stdin.md\"\n";
+        assert!(reading(raw, Some(departed)).is_empty());
+        // Through the reader, or JSON from elsewhere beside a stream on stdin.
+        let through =
+            "fn main() {\n    let moved = agent_cli_runtime::input::read::<Moved>(\"-\");\n}\n";
+        assert!(reading(through, None).is_empty());
+        let elsewhere = "fn main() {\n    let input = &mut io::stdin().lock();\n    let config: Config = serde_json::from_str(&file)?;\n}\n#[cfg(test)]\nmod tests {\n    fn t() { serde_json::from_reader(std::io::stdin()); }\n}\n";
+        assert!(reading(elsewhere, None).is_empty());
     }
 
     #[test]

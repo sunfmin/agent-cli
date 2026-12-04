@@ -1,7 +1,7 @@
 [package]
 name = "agent-cli-runtime"
 version = "0.1.0"
-description = "What every agent-cli tool would otherwise write again: its SQLite store (db), its HTTP server and client (serve), its jobs (jobs) and its NDJSON streams (stream)"
+description = "What every agent-cli tool would otherwise write again: its SQLite store (db), its HTTP server and client (serve), its jobs (jobs), its NDJSON streams (stream) and its reader of another command's answer (input)"
 publish = false
 edition.workspace = true
 license.workspace = true
@@ -16,6 +16,9 @@ jobs = ["db", "job-command", "stream"]
 # (a build without `db`) sends a server whose tool has `jobs`.
 job-command = ["dep:clap", "clap/derive"]
 stream = ["dep:serde_json"]
+# The one reader of another command's answer, and the stamp its producer
+# prints it with.
+input = ["dep:serde_json"]
 
 [dependencies]
 agent-cli-runtime-pure = { path = "../agent-cli-runtime-pure" }
@@ -41,7 +44,7 @@ bench = false
 
 [dev-dependencies]
 # Its own tests run with every feature, the test tool's included.
-agent-cli-runtime = { path = ".", features = ["db", "serve", "jobs", "stream"] }
+agent-cli-runtime = { path = ".", features = ["db", "serve", "jobs", "stream", "input"] }
 clap = { version = "4.5", features = ["derive"] }
 rusqlite = "=0.42.0"
 serde_json = "1"

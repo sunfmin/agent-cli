@@ -7,6 +7,9 @@
 extern crate flux_alloc;
 extern crate flux_core;
 
+// {{#db}}
+use agent_cli_runtime::input::{Format, Stamped};
+// {{/db}}
 // {{#jobs}}
 use agent_cli_runtime::jobs::{JobCommand, Reply, Wait};
 // {{/jobs}}
@@ -44,6 +47,8 @@ pub enum Request {
     DbExport,
     /// `{{name}} add <text>`: a write, only decided with `--dry-run`.
     Add { text: String, dry_run: bool },
+    /// `{{name}} get <answer>`: the entry `add` answered.
+    Get { id: i64 },
     // {{/db}}
     // {{#jobs}}
     /// `{{name}} fill`: a job.
@@ -69,9 +74,10 @@ pub enum Answer {
         version: serde_json::Value,
         tables: serde_json::Value,
     },
-    /// `add`'s answer: the entry's id, and whether the store changed (or,
-    /// with `--dry-run`, would).
-    Added { id: i64, changed: bool },
+    /// `add`'s answer, with its kind and version: another command reads it.
+    Added(Stamped<Added>),
+    /// `get`'s answer: the entry, its text none when it is not there.
+    Entry { id: i64, text: Option<String> },
     // {{/db}}
     // {{#jobs}}
     /// `fill`'s answer: the id of the entry each step added.
@@ -107,6 +113,22 @@ pub enum Answer {
     // {{/jobs}}
 }
 
+// {{#db}}
+/// `add`'s answer: the entry's id, and whether the store changed (or, with
+/// `--dry-run`, would). `get` reads it (`agent-cli help compose`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Added {
+    pub id: i64,
+    pub changed: bool,
+}
+
+impl Format for Added {
+    const KIND: &'static str = "{{name}}.added";
+    const VERSION: u32 = 1;
+}
+
+// {{/db}}
 /// What `doctor` found, and the line that fixes it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
@@ -232,13 +254,14 @@ impl Answer {
     /// and whether the store changes. A write and its dry run answer it
     /// alike.
     pub fn added(existing: Option<i64>, next: i64) -> Answer {
-        match existing {
-            Some(id) => Answer::Added { id, changed: false },
-            None => Answer::Added {
+        let added = match existing {
+            Some(id) => Added { id, changed: false },
+            None => Added {
                 id: next,
                 changed: true,
             },
-        }
+        };
+        Answer::Added(Stamped(added))
     }
     // {{/db}}
 
