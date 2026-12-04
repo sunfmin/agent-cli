@@ -652,12 +652,12 @@ fn serve(listen: &str) -> Printed {
 // {{#db|postgres}}
 fn serve(process: service::Process, listen: &str) -> Printed {
 // {{/db|postgres}}
-    // {{^session}}
+    // {{^session|operators}}
     let server = match agent_cli_runtime::serve::Server::bind(listen) {
         Ok(server) => server,
         Err(refusal) => return Printed::Answer(refusal.into()),
     };
-    // {{/session}}
+    // {{/session|operators}}
     // {{#session|operators}}
     let guarded = |auth| agent_cli_runtime::serve::Server::guarded(listen, auth);
     let server = match service::authenticator(&process).and_then(guarded) {
