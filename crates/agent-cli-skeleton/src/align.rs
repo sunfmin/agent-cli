@@ -195,7 +195,8 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
     let then_pins = pinned(tree);
     let mut generated = Vec::new();
     let surveyed = survey(tree, &tool, &now, pins);
-    let workspace = drift::workspace(tree, &surveyed);
+    let mut workspace = drift::workspace(tree, &surveyed);
+    workspace.extend(drift::dropped(tree, &tool, &surveyed));
     for Surveyed { kind, file } in surveyed {
         if !matches!(kind, Kind::Own | Kind::Edited) {
             generated.push(file.path.clone());
@@ -326,6 +327,87 @@ mod tests {
             .filter(|f| f.path == "Cargo.toml")
             .for_each(|f| f.contents = root.clone());
         assert_eq!(workspace(&files), []);
+    }
+
+    /// A core manifest still the skeleton's that this skeleton writes with
+    /// no `schemars` (only a tool with serve takes it), and a core source
+    /// the tool made its own that still derives `schemars::JsonSchema`, as
+    /// an older skeleton wrote it for every tool: `upgrade` writes the
+    /// manifest and names the dependency, the manifest and the source;
+    /// `doctor` names the same on the tree upgrade left, and nothing once
+    /// the source no longer uses it.
+    #[test]
+    fn a_dependency_the_skeleton_s_manifest_drops_that_an_own_source_uses_is_a_finding() {
+        let bare = plan("demo", &[], true, "demo", Target::Missing, &Pins::current())
+            .unwrap()
+            .files;
+        let (core, lib) = ("crates/demo-core/Cargo.toml", "crates/demo-core/src/lib.rs");
+        let body = |path: &str| {
+            let file = bare.iter().find(|file| file.path == path).unwrap();
+            generated::state(&file.contents).1
+        };
+        let new_lib = body(lib);
+        // As skeleton 8 wrote them for a tool without serve.
+        let derive = "#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]\n";
+        let old_lib = new_lib.replace(
+            derive,
+            &format!("{derive}#[cfg_attr(not(flux), derive(schemars::JsonSchema))]\n"),
+        );
+        let serde = "serde.workspace = true\n";
+        let old_manifest =
+            body(core).replace(serde, &format!("{serde}schemars.workspace = true\n"));
+        let mut files: Vec<File> = bare
+            .iter()
+            .cloned()
+            .map(|file| match file.path.as_str() {
+                path if path == core => File {
+                    contents: generated::headed(core, &old_manifest),
+                    ..file
+                },
+                path if path == lib => File {
+                    contents: old_lib.clone(),
+                    ..file
+                },
+                _ => file,
+            })
+            .collect();
+        let expected = (
+            format!(
+                "{core}, the skeleton's, takes no `schemars` as skeleton {} writes it, and {lib}, the tool's own, still uses it: the crate does not build",
+                crate::VERSION
+            ),
+            format!(
+                "drop each use of `schemars` from {lib}, as skeleton {} writes the crate's sources, or make {core} the tool's own (delete its header line) and keep `schemars.workspace = true` in it",
+                crate::VERSION
+            ),
+        );
+        let upgraded = align(&Written(&files), None, &Pins::current()).unwrap();
+        let written: Vec<&str> = upgraded.files.iter().map(|f| f.path.as_str()).collect();
+        assert!(written.contains(&core), "{written:?}");
+        let named: Vec<_> = upgraded
+            .findings
+            .iter()
+            .map(|f| (f.finding.clone(), f.fix.clone()))
+            .collect();
+        assert!(named.contains(&expected), "{named:?}");
+        for file in upgraded.files {
+            files.retain(|had| had.path != file.path);
+            files.push(file);
+        }
+        let dropped = |files: &[File]| -> Vec<(String, String, Vec<String>)> {
+            drift::doctor(&Written(files), &Pins::current())
+                .into_iter()
+                .filter(|d| d.rule == drift::Rule::DroppedDependency)
+                .map(|d| (d.finding, d.fix, d.files))
+                .collect()
+        };
+        let both = vec![String::from(core), String::from(lib)];
+        assert_eq!(dropped(&files), [(expected.0, expected.1, both)]);
+        files
+            .iter_mut()
+            .filter(|f| f.path == lib)
+            .for_each(|f| f.contents = new_lib.clone());
+        assert_eq!(dropped(&files), []);
     }
 
     /// A tool of this skeleton whose file lost only its header made that
