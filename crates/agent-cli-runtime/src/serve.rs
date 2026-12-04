@@ -339,6 +339,9 @@ pub struct Call<I> {
     /// The request's id: its `X-Request-Id`, or one the server made up. Its
     /// log line and its answer's `X-Request-Id` carry it.
     pub request_id: String,
+    /// The command's path, `/<command>/<subcommand>`, as [`Api::path`]
+    /// names it.
+    pub path: String,
 }
 
 /// How long a server sent SIGTERM waits for the requests it is answering
@@ -610,6 +613,7 @@ impl Call<()> {
             identity,
             client: self.client,
             request_id: self.request_id.clone(),
+            path: self.path.clone(),
         }
     }
 }
@@ -628,6 +632,7 @@ fn seen(request: &tiny_http::Request, trusted: &[Network]) -> Call<()> {
         identity: (),
         client: client_ip(peer, forwarded.as_deref(), trusted),
         request_id,
+        path: request.url().to_owned(),
     }
 }
 

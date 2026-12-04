@@ -11,20 +11,21 @@
 
 #[cfg(feature = "db")]
 use std::path::PathBuf;
-use std::{
-    path::Path,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::{path::Path, time::Duration};
 
 use base64::{Engine, engine::general_purpose::STANDARD, engine::general_purpose::URL_SAFE_NO_PAD};
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 
 use super::{Ended, ISSUED_IRREVERSIBLE, Issued, Reply, SessionCommand};
 use crate::{
     ACCESS_MS, KEY_MIN, REFRESH_MS, Refresh, Refusal, Refused, SESSION_OPEN, Undo, admits,
-    env_name, expiry, hex, not_before, serve::Authenticator, serve::Headers, session_keys,
+    env_name, expiry, not_before,
+    serve::Authenticator,
+    serve::Headers,
+    session_keys,
+    token::{fresh_token, hash, now},
 };
 
 /// The key of `runtime_config` that holds the version of the session
@@ -430,26 +431,4 @@ fn fresh_refresh() -> Result<(String, String), Refusal> {
     let token = fresh_token(32)?;
     let hash = hash(&token);
     Ok((token, hash))
-}
-
-/// `bytes` random bytes in base64url.
-fn fresh_token(bytes: usize) -> Result<String, Refusal> {
-    let mut random = vec![0; bytes];
-    getrandom::fill(&mut random).map_err(|error| Refusal::Store {
-        message: format!("no random bytes: {error}"),
-    })?;
-    Ok(URL_SAFE_NO_PAD.encode(random))
-}
-
-/// The hash a refresh token is kept as: its SHA-256, in hex.
-fn hash(token: &str) -> String {
-    hex(&Sha256::digest(token.as_bytes()))
-}
-
-/// Now, in milliseconds since the epoch.
-fn now() -> i64 {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    since.map_or(0, |since| {
-        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-    })
 }

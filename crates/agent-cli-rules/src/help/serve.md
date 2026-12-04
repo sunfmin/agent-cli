@@ -33,6 +33,7 @@ A tool with `serve` builds as one, two or three binaries of one name: local, ser
 - `Server::guarded(listen, authenticator)` listens on any address, `0.0.0.0` too, and `run_as` (`run_streams_as` with streams) answers each request with `handle` and its `serve::Call`: `call.identity`, the caller's identity, `call.client`, the client's address, and `call.request_id`; a refused caller is answered its refusal, and `handle` is not called.
 - A command run in the process, with no HTTP, has no request to authenticate: the tool passes `handle` the identity its help names for a local run, such as the machine's operator.
 - A tool whose users log in takes `session`: its login issues sessions, and `Sessions::bearer` is its authenticator, ready made ([sessions](help:sessions)).
+- A tool run by a back office takes `operators`: each operator's credential and role, `Operators::guard` its authenticator, ready made, an audit of every write, and a plan before every irreversible command ([operators](help:operators)).
 - The client sends its credential with `serve::call_with(server, path, &request, &[("Authorization", "Bearer <token>")])`.
 
 ## Behind a load balancer

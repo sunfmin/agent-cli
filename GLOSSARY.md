@@ -100,6 +100,14 @@ _Avoid_: upload, attachment
 A user's access token and refresh token, issued by the tool's login: the access token signed and short, verified by any server sharing the store; the refresh token traded once for the next pair, its whole chain ended when one is used twice.
 _Avoid_: login (the command that issues one), token (one of its two)
 
+**Operator**:
+A person of a tool's back office, or the AI they drive, holding a credential of their own with one of the tool's roles; every write they call is a row of the audit, which is only ever appended to.
+_Avoid_: staff, admin (one of its roles), user (the tool's end users, whose sessions are apart)
+
+**Plan**:
+What an irreversible command answers without `--confirm`: what it would do, and an id that `--confirm` runs once, for the same operator, command and request, while what it would do is the same, within its time.
+_Avoid_: preview, dry run (a write's own flag)
+
 **Event**:
 One line of a stream before its answer, `{"event": …}`; a job's events are rows of its database.
 _Avoid_: message, progress

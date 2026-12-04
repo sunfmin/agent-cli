@@ -383,18 +383,18 @@ A command is data: clap parses it into a `Request`, one function `handle` answer
 
 ### `agent-cli help capabilities`
 
-Every tool has the core; a database, a server, jobs, streams and sessions are capabilities it chooses, and a tool that does not need one does not take it.
+Every tool has the core; a database, a server, jobs, streams, sessions and operators are capabilities it chooses, and a tool that does not need one does not take it.
 
 - **The core**, in every tool: the pure crates, `handle` ([handle](help:handle)), the help, the gate, the fits (slimfit, truefit, docfit), the release.
-- **The capabilities**: `db` ([database](help:database)), `postgres`, the same store on Postgres for many servers sharing one database ([database](help:database)), `serve` ([serve](help:serve)), `jobs` ([jobs](help:jobs)), `stream` ([streams](help:streams)), `session` ([sessions](help:sessions)). A tool has one store, `db` or `postgres`, never both: `agent-cli new` and `add` refuse the second, `two_stores`. `jobs` needs a store, and brings `db` when the tool has neither; `session` needs a store and `serve`, and brings `db` and `serve` when the tool has neither.
+- **The capabilities**: `db` ([database](help:database)), `postgres`, the same store on Postgres for many servers sharing one database ([database](help:database)), `serve` ([serve](help:serve)), `jobs` ([jobs](help:jobs)), `stream` ([streams](help:streams)), `session` ([sessions](help:sessions)), `operators` ([operators](help:operators)), which a tool wires by hand until `agent-cli new` writes it. A tool has one store, `db` or `postgres`, never both: `agent-cli new` and `add` refuse the second, `two_stores`. `jobs` needs a store, and brings `db` when the tool has neither; `session` and `operators` need a store and `serve`; `session` brings `db` and `serve` when the tool has neither.
 - They are chosen at `agent-cli new --with <capability>,…` and one is added later with `agent-cli add <capability>`. The tool records its choice, and the version of the skeleton it was made from, in `agent-cli.toml` at its root.
 - The rules of the database, the builds, HTTP and listening hold only for a tool with a store or `serve`; a core tool has none of them.
 
 #### The runtime
 
-- What every tool would otherwise write again (opening and migrating the database, the HTTP transport and server, the job runner, the NDJSON stream) is one library, `agent-cli-runtime`, in the agent-cli repository, with the features `db`, `serve`, `jobs`, `stream`, `session`, and `postgres`, the store on Postgres in place of `db`'s SQLite.
+- What every tool would otherwise write again (opening and migrating the database, the HTTP transport and server, the job runner, the NDJSON stream) is one library, `agent-cli-runtime`, in the agent-cli repository, with the features `db`, `serve`, `jobs`, `stream`, `session`, `operators`, and `postgres`, the store on Postgres in place of `db`'s SQLite.
 - A tool depends on it from git, pinned to a commit, as on agent-help, with only the features it chose. An upgrade of the runtime is a bump of that commit.
-- Its `db`, `serve`, `jobs` and `stream` are built, and `job-command`, the `job` command and its answers alone, for a client build, which has no store: `agent_cli_runtime::db::Store` opens, migrates and exports the store; `serve::Server` serves `handle`, `serve::call` is the client, `serve::Api` lists the paths for `help api` and derives `help openapi`; `jobs::Jobs` queues, waits for, cancels, resumes, runs and follows jobs, and `jobs::JobCommand` is the `job` command; `stream::Events` is a stream's event sink, `stream::here` runs a stream on stdin and stdout, `stream::call` carries it to a server, and `Server::run_streams` serves it. The runtime's `jobs` feature brings `stream`, for `job follow`. Its `postgres` feature is `pg::Store`, which opens, migrates and exports the store on Postgres, for a tool many servers run against one database ([database](help:database)), and its `cluster` feature, `cluster::Cluster`, the throwaway cluster a tool with `postgres` starts for each of its tests. Its `session` feature is `session::Sessions`, which issues, refreshes and revokes a user's sessions in the store, `session::SessionCommand`, the `session` command, and `session::Bearer`, the authenticator that verifies an access token ([sessions](help:sessions)); `session-command` builds the command and its answers alone, for a client build. Its `input` feature is `input::read`, the one reader of another command's answer ([compose](help:compose)), which the skeleton takes with `db`. What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`, which the tool's help registers beside its own. `cargo doc -p agent-cli-runtime` says how; its `tests/bin/notes.rs` is a tool wired to it.
+- Its `db`, `serve`, `jobs` and `stream` are built, and `job-command`, the `job` command and its answers alone, for a client build, which has no store: `agent_cli_runtime::db::Store` opens, migrates and exports the store; `serve::Server` serves `handle`, `serve::call` is the client, `serve::Api` lists the paths for `help api` and derives `help openapi`; `jobs::Jobs` queues, waits for, cancels, resumes, runs and follows jobs, and `jobs::JobCommand` is the `job` command; `stream::Events` is a stream's event sink, `stream::here` runs a stream on stdin and stdout, `stream::call` carries it to a server, and `Server::run_streams` serves it. The runtime's `jobs` feature brings `stream`, for `job follow`. Its `postgres` feature is `pg::Store`, which opens, migrates and exports the store on Postgres, for a tool many servers run against one database ([database](help:database)), and its `cluster` feature, `cluster::Cluster`, the throwaway cluster a tool with `postgres` starts for each of its tests. Its `session` feature is `session::Sessions`, which issues, refreshes and revokes a user's sessions in the store, `session::SessionCommand`, the `session` command, and `session::Bearer`, the authenticator that verifies an access token ([sessions](help:sessions)); `session-command` builds the command and its answers alone, for a client build. Its `operators` feature is `operator::Operators`, which issues and revokes operators' credentials, checks each command against the role it declares, plans an irreversible one before it runs and appends every write to the audit, `operator::Guard`, the authenticator that verifies a credential, and `operator::OperatorCommand`, the `operator` command ([operators](help:operators)); `operator-command` builds the command, its answers and the client's `operator::headers` alone, for a client build. Its `input` feature is `input::read`, the one reader of another command's answer ([compose](help:compose)), which the skeleton takes with `db`. What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`, which the tool's help registers beside its own. `cargo doc -p agent-cli-runtime` says how; its `tests/bin/notes.rs` is a tool wired to it.
 - A tool's repository holds only its own code: its `Request` and `Answer`, its `handle`, its list of migrations, its commands. Never a copy of the runtime: code copied into each tool and edited there cannot be brought back to one home.
 
 #### Not built yet
@@ -474,6 +474,7 @@ A tool with `serve` builds as one, two or three binaries of one name: local, ser
 - `Server::guarded(listen, authenticator)` listens on any address, `0.0.0.0` too, and `run_as` (`run_streams_as` with streams) answers each request with `handle` and its `serve::Call`: `call.identity`, the caller's identity, `call.client`, the client's address, and `call.request_id`; a refused caller is answered its refusal, and `handle` is not called.
 - A command run in the process, with no HTTP, has no request to authenticate: the tool passes `handle` the identity its help names for a local run, such as the machine's operator.
 - A tool whose users log in takes `session`: its login issues sessions, and `Sessions::bearer` is its authenticator, ready made ([sessions](help:sessions)).
+- A tool run by a back office takes `operators`: each operator's credential and role, `Operators::guard` its authenticator, ready made, an audit of every write, and a plan before every irreversible command ([operators](help:operators)).
 - The client sends its credential with `serve::call_with(server, path, &request, &[("Authorization", "Bearer <token>")])`.
 
 #### Behind a load balancer
@@ -561,6 +562,44 @@ An access token is not revoked by a logout: it admits until it expires, at most 
 
 - The session tables are the runtime's, migrated after the tool's own steps, their version kept in the table `runtime_config`: `session_refresh`, one row per refresh token, by hash, with its chain, user, expiry and whether it was used or ended, and `session_revoked`, each revoked user's "not before". Expired rows are dropped as sessions are issued.
 - A refresh locks the token's row before it decides, so two servers given the same token at once rotate it once and see the second as the replay.
+
+### `agent-cli help operators`
+
+A tool with `operators` is run by its operators, the people of its back office and the AI they drive, through its client (`remote`, [serve](help:serve)): each holds a credential of their own with a role, each command declares the role it needs, every write is a row of an audit only ever appended to, and an irreversible command answers its plan before it runs.
+
+The capability needs a store, `db` or `postgres`, and `serve`. It is the runtime's feature `operators`, which a tool wires by hand: `agent-cli new` does not write it yet. Its credentials are an operator's, apart from the users' sessions ([sessions](help:sessions)): a tool may have both.
+
+#### Credentials and roles
+
+- `operator issue --operator <name> --role <role> [--days 30]` issues one person a credential, `op_` and 32 random bytes; the store keeps only its SHA-256. The answer shows the token once.
+- The roles are `reader`, `support` and `admin` unless the tool gives its own, least first, with `Operators::with_roles`: each admits every command the roles before it admit. A role the list lacks is refused `unknown_role`.
+- `operator revoke --operator <name>` ends every credential of a person, on every server sharing the store; `operator list` lists them, never a token. A revoked credential is refused `bad_credential`, an expired one `credential_expired`.
+- The `operator` command needs the tool's highest role. The first admin is issued in the process, on the host that holds the store: a local run is `Operators::local()`, `local:<login>`, with the highest role.
+
+#### Each command's needs
+
+- The tool's `Request` implements `operator::Operated`, one exhaustive `match` of its commands: `needs()` answers `Needs::read(role)`, `Needs::write(role)` or `Needs::irreversible(role)`, the least role that may call it; `confirm()` takes an irreversible command's `--confirm` out, `None` for any other. The runtime's `OperatorCommand` implements it; the tool's match delegates to it.
+- Every command runs through `Operators::dispatch(&operator, path, request, |request, mode| handle(request, mode))`: a role below the one the command needs is refused `role_needed` (403), naming the role it needs, before `handle` runs.
+- The server's authenticator is `Operators::guard(open)`: its identity is `Option<Operator>`, `{name, role, ai_session}`, from the request's `X-Operator-Token`; `None` for a caller of an open command, which the tool runs without `dispatch`. `call.path` is the command's path.
+
+#### The audit
+
+- Every call of a write, answered or refused, is one row of `operator_audit`: `{at, who, role, ai_session, command, request, answer, plan}`, the request's JSON without its `--confirm`, the answer's first 1024 bytes, and the plan it answered or ran. A read is not audited.
+- The table refuses every update and delete (a trigger on each store, truncate too on Postgres): it is only ever appended to. A row that cannot be written is logged instead, one JSON line on stderr.
+- `operator audit [--operator <name>] [--limit 100]` answers it, newest first.
+- A request carries no secret: its audit row keeps it whole.
+
+#### Irreversible commands: plan, then confirm
+
+- `handle` takes a `Mode` beside the request: `Mode::Plan` answers what the command would do, as its `--dry-run` does, and changes nothing; `Mode::Run` does it.
+- Without `--confirm`, an irreversible command answers `{"plan": <its answer as a plan>, "plan_id", "plan_expires", "confirm": "--confirm <plan_id>", "changed": false}`. With `--confirm <plan-id>` beside the same arguments, the runtime plans it again and runs it only when the same operator, command, request and plan hold, within 5 minutes (`Operators::planning_for`), once. Otherwise it is refused: `no_plan` (404), `plan_used`, `plan_expired` or `plan_changed` (409), and nothing runs.
+- A plan is compared as JSON: what the world would see done, never a time or anything else that changes between two plans of the same world. A plan that changed is one the operator has not read.
+- The command flattens `operator::Confirm` into its arguments and its `Request` (`#[command(flatten)] #[serde(flatten)] confirm: Confirm`).
+
+#### The client
+
+- The client sends `operator::headers(name)` with every call (`serve::call_with`): `X-Operator-Token` from `<NAME>_OPERATOR_TOKEN`, else that field of the tool's optokens profile (`optokens get <name> --field <NAME>_OPERATOR_TOKEN`), and `X-AI-Session` from `<NAME>_AI_SESSION`, the id of the AI session that runs it, which its audit row keeps.
+- A client build takes the runtime's `operator-command` feature: the command, its answers and `headers`, with no store.
 
 ### `agent-cli help alignment`
 
