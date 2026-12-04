@@ -103,7 +103,7 @@ run = ["crates/agent-cli/tests/contract/brew-read", "--standin", "brew"]
 real = ["crates/agent-cli/tests/contract/brew-read", "--real", "brew"]
 version = ["brew", "--version"]
 compare = ["exit", "stdout"]
-faults = ["untapped", "short", "no-toolchain"]
+faults = ["untapped", "short", "no-toolchain", "refused"]
 fault_env = "FAKE_BREW_FAULT"
 
 [[standin.case]]
@@ -122,6 +122,12 @@ args = ["tap-info", "--json", "nobody/none-such"]
 name = "short"
 fault = "short"
 args = ["tap-info", "--json", "nobody/none-such"]
+
+# A formula brew cannot find: `--prefix` fails, and its output is not read.
+[[standin.case]]
+name = "refused"
+fault = "refused"
+args = ["--prefix", "nobody/none-such/none"]
 
 # The revision the installed flux-toolchain was built from, which new and
 # upgrade pin and verify.sh requires.

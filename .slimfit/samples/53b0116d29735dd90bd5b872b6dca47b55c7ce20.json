@@ -1,0 +1,33 @@
+{
+  "tip": "53b0116d29735dd90bd5b872b6dca47b55c7ce20",
+  "from": "d57a6d1677d34754fc51cbe6d32e351c11d58d31",
+  "pool": 67,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli/src/lib.rs:381:5: replace next -> Result<Value, Value> with Ok(Default::default())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:276:5: replace refinements -> Vec<&str> with vec![\"\"]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:215:9: replace Pins::current -> Pins with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:142:42: replace == with != in doctor",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli/src/needs.rs:44:5: replace ask -> Result<Vec<Finding>, String> with Ok(vec![])",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli/src/flux.rs:62:5: replace rev -> Option<String> with Some(\"xyzzy\".into())",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
