@@ -63,6 +63,12 @@ pub(crate) fn store_failed(error: impl std::fmt::Display) -> Refusal {
     }
 }
 
+/// `bytes` in lowercase hex: a blob's value in a store's export.
+#[cfg(any(feature = "db", feature = "postgres"))]
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 /// What a command's answer derives, so that it is derived once, in the
 /// tool's pure crate, and a local run and a served one answer the same.
 pub trait Outcome {

@@ -12,7 +12,7 @@ use rusqlite::{Connection, ErrorCode, OptionalExtension, TransactionBehavior, ty
 use serde_json::{Map, Value};
 
 pub(crate) use crate::store_failed as failed;
-use crate::{Places, Refusal, env_name, next_step, store_path};
+use crate::{Places, Refusal, env_name, hex, next_step, store_path};
 
 /// How long a write waits for another process's write to end.
 const BUSY: Duration = Duration::from_secs(5);
@@ -237,11 +237,6 @@ fn json(value: ValueRef<'_>) -> Value {
         ValueRef::Integer(integer) => Value::from(integer),
         ValueRef::Real(real) => Value::from(real),
         ValueRef::Text(text) => Value::from(String::from_utf8_lossy(text)),
-        ValueRef::Blob(bytes) => Value::from(
-            bytes
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>(),
-        ),
+        ValueRef::Blob(bytes) => Value::from(hex(bytes)),
     }
 }

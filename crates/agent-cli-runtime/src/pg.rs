@@ -4,10 +4,10 @@
 
 use std::{env, path::Path};
 
-use postgres::{Client, NoTls, Transaction, types::Type};
+use postgres::{Client, NoTls, Row, Transaction, types::Type};
 use serde_json::{Map, Value};
 
-use crate::{Refusal, env_name, next_step, store_failed as failed, store_url};
+use crate::{Refusal, env_name, hex, next_step, store_failed as failed, store_url};
 
 /// The table that holds the store's version, its one row: the tool's own
 /// tables are every other table of its schema.
@@ -67,18 +67,16 @@ impl Store {
     pub fn export(&mut self) -> Result<Value, Refusal> {
         let mut transaction = self.client.transaction().map_err(failed)?;
         let version = version(&mut transaction)?;
-        let names: Vec<String> = transaction
+        let names = transaction
             .query(
                 "SELECT tablename::text FROM pg_tables \
                  WHERE schemaname = current_schema() AND tablename <> $1 ORDER BY tablename",
                 &[&VERSION_TABLE],
             )
-            .map_err(failed)?
-            .iter()
-            .map(|row| row.get(0))
-            .collect();
+            .map_err(failed)?;
         let mut tables = Map::new();
         for name in names {
+            let name: String = name.get(0);
             let rows = rows(&mut transaction, &name)?;
             tables.insert(name, Value::Array(rows));
         }
@@ -116,24 +114,17 @@ fn migrate(client: &mut Client, steps: &[&str]) -> Result<(), Refusal> {
     }
 }
 
-/// The store's version, the one row of `store_version`; 0 before the
-/// first open made it.
+/// The store's version, the one row of `store_version`, which [`migrate`]
+/// makes before it reads it.
 fn version(transaction: &mut Transaction<'_>) -> Result<i64, Refusal> {
-    let exists: bool = transaction
-        .query_one("SELECT to_regclass($1) IS NOT NULL", &[&VERSION_TABLE])
-        .map_err(failed)?
-        .get(0);
-    if !exists {
-        return Ok(0);
-    }
-    let row = transaction
-        .query_opt(&format!("SELECT version FROM {VERSION_TABLE}"), &[])
-        .map_err(failed)?;
-    Ok(row.map_or(0, |row| row.get(0)))
+    transaction
+        .query_one(&format!("SELECT version FROM {VERSION_TABLE}"), &[])
+        .map(|row| row.get(0))
+        .map_err(failed)
 }
 
 /// Every row of table `name`, each an object of its columns: a column of a
-/// type [`json`] does not read is selected as its text.
+/// type with no [`decoder`] is selected as its text.
 fn rows(transaction: &mut Transaction<'_>, name: &str) -> Result<Vec<Value>, Refusal> {
     let table = quoted(name);
     let probe = transaction
@@ -144,10 +135,9 @@ fn rows(transaction: &mut Transaction<'_>, name: &str) -> Result<Vec<Value>, Ref
         .iter()
         .map(|column| {
             let quoted = quoted(column.name());
-            if read(column.type_()) {
-                quoted
-            } else {
-                format!("{quoted}::text AS {quoted}")
+            match decoder(column.type_()) {
+                Some(_) => quoted,
+                None => format!("{quoted}::text AS {quoted}"),
             }
         })
         .collect::<Vec<_>>()
@@ -159,56 +149,46 @@ fn rows(transaction: &mut Transaction<'_>, name: &str) -> Result<Vec<Value>, Ref
         .map(|row| {
             let mut object = Map::new();
             for (i, column) in row.columns().iter().enumerate() {
-                object.insert(column.name().to_owned(), json(row, i, column.type_())?);
+                let decode = decoder(column.type_()).unwrap_or(text);
+                let value = decode(row, i).map_err(failed)?;
+                object.insert(column.name().to_owned(), value.unwrap_or(Value::Null));
             }
             Ok(Value::Object(object))
         })
         .collect()
 }
 
-/// Whether [`json`] reads a column of type `kind` as itself.
-fn read(kind: &Type) -> bool {
-    [
-        Type::BOOL,
-        Type::INT2,
-        Type::INT4,
-        Type::INT8,
-        Type::FLOAT4,
-        Type::FLOAT8,
-        Type::BYTEA,
-        Type::TEXT,
-        Type::VARCHAR,
-        Type::BPCHAR,
-        Type::NAME,
-    ]
-    .contains(kind)
-}
+/// Reads column `i` of a row as JSON, `None` for SQL's null.
+type Decoder = fn(&Row, usize) -> Result<Option<Value>, postgres::Error>;
 
-/// Column `i` of `row`, of type `kind`, as JSON, as the SQLite store's
-/// value of it.
-fn json(row: &postgres::Row, i: usize, kind: &Type) -> Result<Value, Refusal> {
-    fn get<'a, T: postgres::types::FromSql<'a>>(
-        row: &'a postgres::Row,
-        i: usize,
-    ) -> Result<Option<T>, Refusal> {
-        row.try_get(i).map_err(failed)
-    }
-    let value = match *kind {
-        Type::BOOL => get::<bool>(row, i)?.map(Value::from),
-        Type::INT2 => get::<i16>(row, i)?.map(Value::from),
-        Type::INT4 => get::<i32>(row, i)?.map(Value::from),
-        Type::INT8 => get::<i64>(row, i)?.map(Value::from),
-        Type::FLOAT4 => get::<f32>(row, i)?.map(|real| Value::from(f64::from(real))),
-        Type::FLOAT8 => get::<f64>(row, i)?.map(Value::from),
-        Type::BYTEA => get::<Vec<u8>>(row, i)?.map(|bytes| Value::from(hex(&bytes))),
-        _ => get::<String>(row, i)?.map(Value::from),
+/// How a column of type `kind` is read, as the SQLite store's value of it:
+/// none for a type read as its text.
+fn decoder(kind: &Type) -> Option<Decoder> {
+    let decode: Decoder = match *kind {
+        Type::BOOL => |row: &Row, i| Ok(row.try_get::<_, Option<bool>>(i)?.map(Value::from)),
+        Type::INT2 => |row: &Row, i| Ok(row.try_get::<_, Option<i16>>(i)?.map(Value::from)),
+        Type::INT4 => |row: &Row, i| Ok(row.try_get::<_, Option<i32>>(i)?.map(Value::from)),
+        Type::INT8 => |row: &Row, i| Ok(row.try_get::<_, Option<i64>>(i)?.map(Value::from)),
+        Type::FLOAT4 => |row: &Row, i| {
+            Ok(row
+                .try_get::<_, Option<f32>>(i)?
+                .map(|real| Value::from(f64::from(real))))
+        },
+        Type::FLOAT8 => |row: &Row, i| Ok(row.try_get::<_, Option<f64>>(i)?.map(Value::from)),
+        Type::BYTEA => |row: &Row, i| {
+            Ok(row
+                .try_get::<_, Option<Vec<u8>>>(i)?
+                .map(|bytes| Value::from(hex(&bytes))))
+        },
+        Type::TEXT | Type::VARCHAR | Type::BPCHAR | Type::NAME => text,
+        _ => return None,
     };
-    Ok(value.unwrap_or(Value::Null))
+    Some(decode)
 }
 
-/// `bytes` in lowercase hex, as the SQLite store writes a blob.
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+/// A text column's value.
+fn text(row: &Row, i: usize) -> Result<Option<Value>, postgres::Error> {
+    Ok(row.try_get::<_, Option<String>>(i)?.map(Value::from))
 }
 
 /// `name` as a quoted identifier.

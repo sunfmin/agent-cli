@@ -77,18 +77,10 @@ impl Cluster {
         );
     }
 
-    /// The connection string of database `name`, made empty first.
-    fn database(&self, name: &str) -> String {
-        let mut admin = postgres::Client::connect(&self.url("postgres"), postgres::NoTls).unwrap();
-        admin
-            .batch_execute(&format!("CREATE DATABASE \"{name}\""))
-            .unwrap();
-        self.url(name)
-    }
-
-    fn url(&self, database: &str) -> String {
+    /// The connection string of its database `postgres`, the store.
+    fn url(&self) -> String {
         format!(
-            "host={} user=postgres dbname={database}",
+            "host={} user=postgres dbname=postgres",
             self.dir.join("s").display()
         )
     }
@@ -111,7 +103,7 @@ fn open(url: &str, steps: &[&str]) -> Result<Store, Refusal> {
 #[test]
 fn the_first_open_makes_and_migrates_the_store_and_the_next_writes_nothing() {
     let cluster = Cluster::start("first");
-    let url = cluster.database("notes");
+    let url = cluster.url();
     let steps = ["CREATE TABLE note (id bigint PRIMARY KEY, body text NOT NULL)"];
     let mut store = open(&url, &steps).unwrap();
     assert_eq!(
@@ -126,7 +118,7 @@ fn the_first_open_makes_and_migrates_the_store_and_the_next_writes_nothing() {
 #[test]
 fn a_store_newer_than_the_binary_is_refused() {
     let cluster = Cluster::start("newer");
-    let url = cluster.database("notes");
+    let url = cluster.url();
     open(&url, &["CREATE TABLE a (x int)", "CREATE TABLE b (x int)"]).unwrap();
     let refusal = open(&url, &["CREATE TABLE a (x int)"]).err().unwrap();
     assert_eq!(refusal, Refusal::StoreNewer { store: 2, known: 1 });
@@ -136,7 +128,7 @@ fn a_store_newer_than_the_binary_is_refused() {
 #[test]
 fn a_step_that_fails_leaves_the_store_at_the_step_before() {
     let cluster = Cluster::start("failing");
-    let url = cluster.database("notes");
+    let url = cluster.url();
     let steps = ["CREATE TABLE a (x int)", "NOT SQL"];
     let refusal = open(&url, &steps).err().unwrap();
     assert!(matches!(refusal, Refusal::Store { .. }), "{refusal:?}");
@@ -160,7 +152,7 @@ const AT_ONCE: usize = 8;
 #[test]
 fn a_store_opened_from_many_processes_at_once_is_migrated_once() {
     let cluster = Cluster::start("processes");
-    let url = cluster.database("notes");
+    let url = cluster.url();
     let children: Vec<Child> = (0..AT_ONCE).map(|_| child("open", &url)).collect();
     for child in children {
         let output = child.wait_with_output().unwrap();
@@ -175,7 +167,7 @@ fn a_store_opened_from_many_processes_at_once_is_migrated_once() {
 #[test]
 fn a_write_killed_in_its_transaction_leaves_nothing_and_one_that_committed_all() {
     let cluster = Cluster::start("killed");
-    let url = cluster.database("notes");
+    let url = cluster.url();
     let mut killed = child("write", &url);
     // Past the test harness's own lines, to the child's.
     let said = BufReader::new(killed.stdout.take().unwrap())
@@ -204,7 +196,7 @@ fn a_write_killed_in_its_transaction_leaves_nothing_and_one_that_committed_all()
 #[test]
 fn a_dry_run_runs_the_write_s_transaction_and_leaves_no_row() {
     let cluster = Cluster::start("dry");
-    let url = cluster.database("notes");
+    let url = cluster.url();
     let mut store = open(
         &url,
         &["CREATE TABLE note (id bigserial PRIMARY KEY, body text NOT NULL)"],
@@ -223,7 +215,7 @@ fn a_dry_run_runs_the_write_s_transaction_and_leaves_no_row() {
 #[test]
 fn export_answers_as_the_sqlite_store_does_for_the_same_data() {
     let cluster = Cluster::start("export");
-    let url = cluster.database("kinds");
+    let url = cluster.url();
     let mut store = open(
         &url,
         &["CREATE TABLE \"a\"\"b\" (n bigint, r double precision, t text, b bytea, z text)"],
@@ -262,7 +254,7 @@ fn export_answers_as_the_sqlite_store_does_for_the_same_data() {
 #[test]
 fn export_answers_other_kinds_of_value_as_postgres_writes_them() {
     let cluster = Cluster::start("others");
-    let url = cluster.database("others");
+    let url = cluster.url();
     let mut store = open(
         &url,
         &["CREATE TABLE o (yes boolean, small smallint, f real, d date, v varchar(3))"],

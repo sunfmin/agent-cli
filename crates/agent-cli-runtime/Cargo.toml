@@ -51,7 +51,6 @@ bench = false
 # Its own tests run with every feature, the test tool's included.
 agent-cli-runtime = { path = ".", features = ["db", "postgres", "serve", "jobs", "stream", "input"] }
 clap = { version = "4.5", features = ["derive"] }
-postgres = "0.19.15"
 rusqlite = "=0.42.0"
 serde_json = "1"
 ureq = { version = "3.5", default-features = false }
