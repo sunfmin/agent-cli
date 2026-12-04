@@ -1,7 +1,9 @@
 //! A tool's `handle` over HTTP (`agent-cli help serve`): [`Server`] serves
 //! it, [`call`] carries a `Request` to it, [`Api`] names its paths. The
 //! bodies are the tool's `Request` and `Answer` themselves, as JSON, and the
-//! status is the answer's ([`Outcome::http_status`]). A server on an
+//! status is the answer's ([`Outcome::http_status`]); a command with a file
+//! parameter ([`crate::file`]) is sent as `multipart/form-data`, the
+//! `Request` one part and each file another, each at most its limit. A server on an
 //! address that is not loopback is [`Server::guarded`] by the tool's
 //! [`Authenticator`], whose answer, the caller's identity, `handle` takes
 //! beside the `Request` ([`Server::run_as`]). With `stream`, a
@@ -18,20 +20,32 @@ use serde_json::{Map, Value, json};
 #[cfg(feature = "stream")]
 use crate::stream::Events;
 use crate::{
-    Entry, JSON, METHOD, NDJSON, Outcome, Refusal, Refused, api_item, code_schema, listen, path_of,
-    route,
+    Entry, JSON, METHOD, MULTIPART, NDJSON, OCTETS, Outcome, REQUEST_MAX, REQUEST_PART, Refusal,
+    Refused, api_item, code_schema, file, listen, multipart, path_of, route,
 };
 
 /// The tool's HTTP API: one path per command of its clap tree.
+#[derive(Clone)]
 pub struct Api {
     /// The tool's name, version and the first line of its help, as
     /// `help openapi` names it.
     info: Value,
-    /// Each command's path and the first line of its help, in the tree's
-    /// order.
-    commands: Vec<(String, String)>,
+    /// Each command, in the tree's order.
+    commands: Vec<Operation>,
     /// The paths of the stream commands.
     streams: Vec<String>,
+    /// The most bytes a file may be.
+    file_limit: u64,
+}
+
+/// One command of the API.
+#[derive(Clone)]
+struct Operation {
+    path: String,
+    /// The first line of its help.
+    line: String,
+    /// The names of its file parameters, each its part's.
+    files: Vec<String>,
 }
 
 impl Api {
@@ -52,7 +66,17 @@ impl Api {
             info,
             commands,
             streams: Vec::new(),
+            file_limit: REQUEST_MAX,
         }
+    }
+
+    /// The same API, a file at most `limit` bytes, the tool's own limit,
+    /// the one its local build reads a file with ([`file::FileArg::read`]);
+    /// 1 MiB unless it says. A server refuses a larger one `too_large`, 413,
+    /// as soon as it has read past it.
+    pub fn files_up_to(mut self, limit: u64) -> Api {
+        self.file_limit = limit;
+        self
     }
 
     /// The same API, the commands at `paths` streams (`/note/count`; with
@@ -70,7 +94,18 @@ impl Api {
 
     /// Every command's path.
     pub fn paths(&self) -> Vec<String> {
-        self.commands.iter().map(|(path, _)| path.clone()).collect()
+        self.commands
+            .iter()
+            .map(|operation| operation.path.clone())
+            .collect()
+    }
+
+    /// The file parameters of the command at `path`.
+    fn files(&self, path: &str) -> &[String] {
+        self.commands
+            .iter()
+            .find(|operation| operation.path == path)
+            .map_or(&[], |operation| &operation.files)
     }
 
     /// `<name> help openapi`: the same paths as an OpenAPI 3.1 document. Its
@@ -80,7 +115,9 @@ impl Api {
     /// any status from 400 up a `Refusal`, the runtime's refused shape, its
     /// codes the runtime's and then `own`, the tool's refusal table. A
     /// stream's bodies are NDJSON: the `Q` as the first line, then its
-    /// input; its events, then the `A` as the last line.
+    /// input; its events, then the `A` as the last line. A command with a
+    /// file parameter takes `multipart/form-data`: the `Q` as the part
+    /// `request`, each file the part its parameter names.
     pub fn openapi<Q: JsonSchema, A: JsonSchema>(&self, own: &[Entry]) -> Value {
         let settings = SchemaSettings::draft2020_12().with(|settings| {
             settings.definitions_path = "/components/schemas".into();
@@ -96,15 +133,17 @@ impl Api {
             "content": { JSON: { "schema": { "$ref": "#/components/schemas/Refusal" } } },
         });
         let mut paths = Map::new();
-        for (path, line) in &self.commands {
+        for Operation { path, line, files } in &self.commands {
             let content = if self.is_stream(path) { NDJSON } else { JSON };
+            let body = if files.is_empty() {
+                json!({ content: { "schema": request } })
+            } else {
+                self.multipart(&request, files)
+            };
             let operation = json!({
                 "operationId": path,
                 "summary": line,
-                "requestBody": {
-                    "required": true,
-                    "content": { content: { "schema": request } },
-                },
+                "requestBody": { "required": true, "content": body },
                 "responses": {
                     "200": {
                         "description": "The command's answer.",
@@ -124,11 +163,37 @@ impl Api {
         })
     }
 
+    /// The request body of a command whose file parameters are `files`:
+    /// `request`, the `Request` as JSON, and each file, its bytes.
+    fn multipart(&self, request: &impl Serialize, files: &[String]) -> Value {
+        let mut properties = Map::new();
+        properties.insert(REQUEST_PART.to_owned(), json!(request));
+        for part in files {
+            let description = format!(
+                "The file of --{part}, at most {} bytes; its part's filename and Content-Type are the file's.",
+                self.file_limit
+            );
+            let schema = json!({
+                "type": "string",
+                "contentMediaType": OCTETS,
+                "description": description,
+            });
+            properties.insert(part.clone(), schema);
+        }
+        let required: Vec<&str> = std::iter::once(REQUEST_PART)
+            .chain(files.iter().map(String::as_str))
+            .collect();
+        json!({ MULTIPART: {
+            "schema": { "type": "object", "required": required, "properties": properties },
+            "encoding": { REQUEST_PART: { "contentType": JSON } },
+        } })
+    }
+
     /// `<name> help api`: a Markdown list, one item per command, its method
     /// and path, then its line.
     pub fn markdown(&self) -> String {
         let mut markdown = String::new();
-        for (path, line) in &self.commands {
+        for Operation { path, line, .. } in &self.commands {
             markdown.push_str(&api_item(path, line, self.is_stream(path)));
         }
         markdown
@@ -152,7 +217,7 @@ fn walk<'a>(
     command: &'a Command,
     names: &mut Vec<&'a str>,
     local: &[&str],
-    commands: &mut Vec<(String, String)>,
+    commands: &mut Vec<Operation>,
 ) {
     let path = path_of(names);
     if local.contains(&path.trim_start_matches('/')) {
@@ -161,7 +226,12 @@ fn walk<'a>(
     if !command.has_subcommands() {
         let about = command.get_about().map(ToString::to_string);
         let line = about.as_deref().and_then(|about| about.lines().next());
-        commands.push((path, line.unwrap_or_default().to_owned()));
+        let files = command.get_arguments().filter(|arg| file::is_file_arg(arg));
+        commands.push(Operation {
+            path,
+            line: line.unwrap_or_default().to_owned(),
+            files: files.map(|arg| arg.get_id().to_string()).collect(),
+        });
         return;
     }
     for sub in command.get_subcommands() {
@@ -314,12 +384,11 @@ impl<Au: Authenticator> Server<Au> {
         A: Serialize + Outcome,
         H: Fn(&Au::Identity, Q) -> A + Send + Sync + 'static,
     {
-        let handle = Arc::new(handle);
-        let paths = Arc::new(api.paths());
+        let (handle, api) = (Arc::new(handle), Arc::new(api.clone()));
         for request in self.http.incoming_requests() {
-            let (handle, paths) = (Arc::clone(&handle), Arc::clone(&paths));
+            let (handle, api) = (Arc::clone(&handle), Arc::clone(&api));
             let auth = Arc::clone(&self.auth);
-            thread::spawn(move || answer(request, &paths, &*auth, &*handle));
+            thread::spawn(move || answer(request, &api, &*auth, &*handle));
         }
     }
 
@@ -335,17 +404,15 @@ impl<Au: Authenticator> Server<Au> {
             + Sync
             + 'static,
     {
-        let handle = Arc::new(handle);
-        let paths = Arc::new(api.paths());
-        let streams = Arc::new(api.streams.clone());
+        let (handle, api) = (Arc::new(handle), Arc::new(api.clone()));
         for request in self.http.incoming_requests() {
-            let (handle, paths) = (Arc::clone(&handle), Arc::clone(&paths));
-            let (streams, auth) = (Arc::clone(&streams), Arc::clone(&self.auth));
+            let (handle, api) = (Arc::clone(&handle), Arc::clone(&api));
+            let auth = Arc::clone(&self.auth);
             thread::spawn(move || {
-                let stream = route(request.method().as_str(), request.url(), &paths).is_ok()
-                    && streams.iter().any(|stream| stream == request.url());
+                let stream = route(request.method().as_str(), request.url(), &api.paths()).is_ok()
+                    && api.is_stream(request.url());
                 if !stream {
-                    return answer(request, &paths, &*auth, &|caller, query| {
+                    return answer(request, &api, &*auth, &|caller, query| {
                         handle(
                             caller,
                             query,
@@ -379,11 +446,11 @@ fn caller<Au: Authenticator>(
 /// Answers one request.
 fn answer<Au: Authenticator, Q: DeserializeOwned, A: Serialize + Outcome>(
     mut request: tiny_http::Request,
-    paths: &[String],
+    api: &Api,
     auth: &Au,
     handle: &dyn Fn(&Au::Identity, Q) -> A,
 ) {
-    let answered = served(&mut request, paths, auth, handle);
+    let answered = served(&mut request, api, auth, handle);
     respond(request, answered);
 }
 
@@ -407,21 +474,29 @@ pub(crate) fn respond<A: Serialize + Outcome>(
     let _ = request.respond(response);
 }
 
-/// The answer to `request`, or why it is refused.
+/// The answer to `request`, or why it is refused: its body is read only
+/// once its path and its caller are known, a chunk at a time, no further
+/// than its limit.
 fn served<Au: Authenticator, Q: DeserializeOwned, A>(
     request: &mut tiny_http::Request,
-    paths: &[String],
+    api: &Api,
     auth: &Au,
     handle: &dyn Fn(&Au::Identity, Q) -> A,
 ) -> Result<A, Refusal> {
-    route(request.method().as_str(), request.url(), paths)?;
+    route(request.method().as_str(), request.url(), &api.paths())?;
     let caller = caller(auth, request)?;
-    let mut body = String::new();
-    request
-        .as_reader()
-        .read_to_string(&mut body)
-        .map_err(bad_request)?;
-    let request = serde_json::from_str(&body).map_err(bad_request)?;
+    let content_type = Headers(request.headers())
+        .get("Content-Type")
+        .map(str::to_owned);
+    let (length, files) = (request.body_length(), api.files(request.url()));
+    let (json, parts) = multipart::read(
+        request.as_reader(),
+        content_type.as_deref(),
+        length,
+        files,
+        api.file_limit,
+    )?;
+    let request = file::receiving(parts, || serde_json::from_slice(&json)).map_err(bad_request)?;
     Ok(handle(&caller, request))
 }
 
@@ -461,13 +536,18 @@ pub fn call_with<Q: Serialize, A: DeserializeOwned>(
         server: server.to_owned(),
         message: error.to_string(),
     };
-    let mut post = agent.post(&url).header("Content-Type", JSON);
+    let (json, files) = file::sending(|| serde_json::to_vec(request));
+    let json = json.map_err(bad_request)?;
+    let (content_type, body) = if files.is_empty() {
+        (JSON.to_owned(), json)
+    } else {
+        multipart::body(&json, &files)
+    };
+    let mut post = agent.post(&url).header("Content-Type", &content_type);
     for (name, value) in headers {
         post = post.header(*name, *value);
     }
-    let mut response = post
-        .send(serde_json::to_string(request).unwrap_or_default())
-        .map_err(unreachable)?;
+    let mut response = post.send(&body[..]).map_err(unreachable)?;
     let status = response.status().as_u16();
     let body = response.body_mut().read_to_string().map_err(unreachable)?;
     serde_json::from_str(&body).map_err(|error| Refusal::BadAnswer {

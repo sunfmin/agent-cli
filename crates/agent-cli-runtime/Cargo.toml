@@ -11,7 +11,10 @@ repository.workspace = true
 db = ["dep:rusqlite", "dep:serde_json"]
 # The store on Postgres, for a tool many servers run against one database.
 postgres = ["dep:postgres", "dep:serde_json"]
-serve = ["dep:chunked_transfer", "dep:clap", "dep:serde_json", "dep:tiny_http", "dep:ureq"]
+serve = ["dep:chunked_transfer", "dep:serde_json", "dep:tiny_http", "dep:ureq", "files"]
+# A command's file parameter, `--photo <path>`, read as the `File` its
+# `handle` takes: a local build's, without `serve`.
+files = ["dep:clap"]
 # `job follow` is a stream command of every tool with jobs. Its jobs run in
 # the tool's store, `db`'s or `postgres`'s, which it takes beside it.
 jobs = ["job-command", "stream"]
