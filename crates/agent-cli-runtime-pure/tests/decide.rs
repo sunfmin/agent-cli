@@ -1,9 +1,9 @@
 //! What the runtime decides.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use agent_cli_runtime_pure::{
-    Cancel, LEASE_MS, Places, Refusal, Replay, Status, admit, api_item, beat_ms, cancel, cap,
+    Cancel, Db, LEASE_MS, Places, Refusal, Replay, Status, admit, api_item, beat_ms, cancel, cap,
     default_cap, env_name, lease_ms, listen, may_start, next_step, path_of, replay, resume, route,
     status_of, store_path, store_url, waited,
 };
@@ -30,7 +30,7 @@ fn a_store_runs_the_step_after_its_version_and_refuses_one_past_them() {
 
 #[test]
 fn with_nothing_to_say_where_the_store_is_it_is_refused() {
-    let refusal = store_path("my-tool", None, Places::default()).unwrap_err();
+    let refusal = store_path("my-tool", &Db::default(), &Places::default()).unwrap_err();
     assert_eq!(
         refusal,
         Refusal::NoStorePath {
@@ -44,7 +44,15 @@ fn with_nothing_to_say_where_the_store_is_it_is_refused() {
 #[test]
 fn a_postgres_store_is_at_db_else_the_environment_and_has_no_default() {
     let url = |db: Option<&str>, env_db: Option<&str>| {
-        store_url("my-tool", db.map(Path::new), env_db.map(Path::new))
+        let db = Db {
+            db: db.map(PathBuf::from),
+        };
+        let places = Places {
+            env_db: env_db.map(PathBuf::from),
+            xdg_data_home: Some("/xdg".into()),
+            home: Some("/home/u".into()),
+        };
+        store_url("my-tool", &db, &places)
     };
     assert_eq!(
         url(Some("postgres://a"), Some("postgres://b")).unwrap(),

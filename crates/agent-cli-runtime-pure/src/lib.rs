@@ -10,12 +10,9 @@
 extern crate flux_alloc;
 extern crate flux_core;
 
-use std::{
-    net::SocketAddr,
-    path::{Path, PathBuf},
-};
+use std::{net::SocketAddr, path::PathBuf};
 
-use agent_help::{Db, Help, Table};
+use agent_help::{Help, Table};
 
 /// The exit code of every refusal: a refusal exits non-zero, and the runtime
 /// has no command whose job is to fail a hook.
@@ -272,12 +269,12 @@ pub use agent_help::env_name;
 /// What may say where a tool's store is besides `--db`, agent-help's.
 pub use agent_help::Places;
 
+/// `--db <PATH>`, the tool's store, agent-help's.
+pub use agent_help::Db;
+
 /// The path of tool `name`'s store, `db` its `--db`, as agent-help's
 /// [`Db::path`] says: `no_store_path` when nothing says where it is.
-pub fn store_path(name: &str, db: Option<&Path>, places: Places<'_>) -> Result<PathBuf, Refusal> {
-    let db = Db {
-        db: db.map(Path::to_path_buf),
-    };
+pub fn store_path(name: &str, db: &Db, places: &Places) -> Result<PathBuf, Refusal> {
     db.path(name, places).ok_or_else(|| Refusal::NoStorePath {
         env: env_name(name, "DB"),
     })
@@ -285,16 +282,14 @@ pub fn store_path(name: &str, db: Option<&Path>, places: Places<'_>) -> Result<P
 
 /// The connection string of a tool's Postgres store: `--db`, else
 /// `<NAME>_DB`, as [`Db::path`] reads them; it has no default, a server
-/// being no place a tool can guess: `no_store_url`.
-pub fn store_url(name: &str, db: Option<&Path>, env_db: Option<&Path>) -> Result<PathBuf, Refusal> {
-    let db = Db {
-        db: db.map(Path::to_path_buf),
-    };
+/// being no place a tool can guess: `no_store_url`. Of `places` it reads
+/// only `env_db`.
+pub fn store_url(name: &str, db: &Db, places: &Places) -> Result<PathBuf, Refusal> {
     let places = Places {
-        env_db,
+        env_db: places.env_db.clone(),
         ..Places::default()
     };
-    db.path(name, places).ok_or_else(|| Refusal::NoStoreUrl {
+    db.path(name, &places).ok_or_else(|| Refusal::NoStoreUrl {
         env: env_name(name, "DB"),
     })
 }

@@ -2,12 +2,12 @@
 //! many servers share, migrated on open by the tool's ordered steps,
 //! exported as JSON in the shape of the SQLite store's.
 
-use std::{env, path::Path};
+use std::path::Path;
 
 use postgres::{Client, NoTls, Row, Transaction, types::Type};
 use serde_json::{Map, Value};
 
-use crate::{Refusal, env_name, hex, next_step, store_failed as failed, store_url};
+use crate::{Db, Refusal, hex, next_step, places, store_failed as failed, store_url};
 
 /// The table that holds the store's version, its one row: the tool's own
 /// tables are every other table of its schema.
@@ -45,8 +45,10 @@ impl Store {
     /// (`postgres://user@host/db`, or `host=/run/postgresql dbname=db`);
     /// with neither, `no_store_url`.
     pub fn url(name: &str, db: Option<&Path>) -> Result<String, Refusal> {
-        let env_db = env::var_os(env_name(name, "DB"));
-        let url = store_url(name, db, env_db.as_deref().map(Path::new))?;
+        let db = Db {
+            db: db.map(Path::to_path_buf),
+        };
+        let url = store_url(name, &db, &places(name))?;
         url.into_os_string()
             .into_string()
             .map_err(|url| failed(format!("{} is not UTF-8", url.to_string_lossy())))
