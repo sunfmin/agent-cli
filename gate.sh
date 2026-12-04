@@ -76,23 +76,50 @@ mkdir -p "$samples"
 trap 'rm -rf "$samples"' EXIT
 cargo build --quiet -p agent-cli
 pinned='^\([a-z-]*\) = { git = "https://github.com/sunfmin/agent-cli", rev = "[0-9a-f]*" }$'
-for with in "" db,serve,jobs,stream postgres,serve,jobs,stream; do
-    sample="$samples/demo${with:+-${with%%,*}}"
+# Writes the sample at $1 with the rest as `new`'s arguments.
+make_sample() {
+    sample=$1
+    shift
     CARGO_TARGET_DIR="$PWD/target/sample" CARGO_NET_GIT_FETCH_WITH_CLI=true \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$PWD.insteadOf" \
         GIT_CONFIG_VALUE_0=https://github.com/sunfmin/agent-cli \
-        target/debug/agent-cli new demo --dir "$sample" ${with:+--with "$with"} >"$samples/new.json"
+        target/debug/agent-cli new demo --dir "$sample" "$@" >"$samples/new.json"
     # Each program it runs ran: a run that failed is a finding naming it.
     if grep -q 'failed in' "$samples/new.json"; then
         echo "gate: agent-cli new left a program's run undone: $(cat "$samples/new.json")" >&2
         exit 1
     fi
-    expected=agent-help${with:+,agent-cli-runtime}
-    found=$(sed -n "s|$pinned|\1|p" "$sample/Cargo.toml" | paste -sd, -)
-    if [ "$found" != "$expected" ]; then
-        echo "gate: the sample's Cargo.toml pins $found, not $expected, as $pinned: say here how the sample takes this tree's crates" >&2
+}
+# Runs the gate of the sample at $1, whose Cargo.toml pins the crates $2.
+gate_sample() {
+    found=$(sed -n "s|$pinned|\1|p" "$1/Cargo.toml" | paste -sd, -)
+    if [ "$found" != "$2" ]; then
+        echo "gate: the sample's Cargo.toml pins $found, not $2, as $pinned: say here how the sample takes this tree's crates" >&2
         exit 1
     fi
-    sed -i.pinned "s|$pinned|\1 = { path = \"$PWD/crates/\1\" }|" "$sample/Cargo.toml"
-    CARGO_TARGET_DIR="$PWD/target/sample" "$sample/gate.sh"
+    sed -i.pinned "s|$pinned|\1 = { path = \"$PWD/crates/\1\" }|" "$1/Cargo.toml"
+    CARGO_TARGET_DIR="$PWD/target/sample" "$1/gate.sh"
+}
+for with in "" db,serve,jobs,stream postgres,serve,jobs,stream; do
+    sample="$samples/demo${with:+-${with%%,*}}"
+    make_sample "$sample" ${with:+--with "$with"}
+    gate_sample "$sample" agent-help${with:+,agent-cli-runtime}
 done
+
+# `new --in-repo` writes a tool into `server/` of an existing repository: it
+# writes nothing at the repository's root, `doctor` finds nothing missing but
+# what it finds in any new tool (the core's refinements), and the tool's gate
+# is green alone there.
+repo="$samples/product"
+git init --quiet "$repo"
+make_sample "$repo/server" --in-repo --with db,serve
+if [ "$(ls -A "$repo" | paste -sd, -)" != .git,server ]; then
+    echo "gate: agent-cli new --in-repo wrote at the repository's root: $(ls -A "$repo")" >&2
+    exit 1
+fi
+target/debug/agent-cli doctor "$repo/server" >"$samples/doctor.json"
+if ! grep -q '"counts":{"refinement":1}' "$samples/doctor.json"; then
+    echo "gate: agent-cli doctor finds drift in a tool new --in-repo wrote: $(cat "$samples/doctor.json")" >&2
+    exit 1
+fi
+gate_sample "$repo/server" agent-help,agent-cli-runtime

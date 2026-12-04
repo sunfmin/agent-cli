@@ -5,8 +5,8 @@
 //! named with what it lacks. Run again, it writes nothing more.
 
 use crate::{
-    Capability, Fault, File, Finding, Name, Pins, Plan, Refusal, Tree, VERSION, capabilities,
-    drift, files, generated,
+    Capability, Fault, File, Finding, Name, Pins, Plan, Refusal, Shape, Tree, VERSION,
+    capabilities, drift, files, generated,
     generated::State,
     headed,
     record::{self, Record},
@@ -51,6 +51,14 @@ impl Tool {
     /// Its name, as the templates fill it.
     pub(crate) fn name(&self) -> Name<'_> {
         Name(&self.name)
+    }
+
+    /// What it chose beyond its capabilities, as its record says.
+    fn shape(&self) -> Shape {
+        Shape {
+            release: self.record.release,
+            in_repo: self.record.in_repo,
+        }
     }
 }
 
@@ -120,9 +128,8 @@ pub(crate) fn survey(
     now: &[Capability],
     pins: &Pins,
 ) -> Vec<Surveyed> {
-    let release = tool.record.release;
-    let current = headed(files(&tool.name(), now, release, pins));
-    let then = files(&tool.name(), &tool.chosen, release, &pinned(tree));
+    let current = headed(files(&tool.name(), now, tool.shape(), pins));
+    let then = files(&tool.name(), &tool.chosen, tool.shape(), &pinned(tree));
     let unheaded = tool.record.skeleton.unwrap_or(VERSION) < HEADED_SINCE;
     let mut surveyed = Vec::new();
     for file in current {
@@ -191,7 +198,6 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
         files: Vec::new(),
         findings: Vec::new(),
     };
-    let release = tool.record.release;
     let then_pins = pinned(tree);
     let mut generated = Vec::new();
     let surveyed = survey(tree, &tool, &now, pins);
@@ -208,7 +214,7 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
                     &tool.name(),
                     &tool.chosen,
                     &now,
-                    release,
+                    tool.shape(),
                     &then_pins,
                     &file.path,
                 );
@@ -222,9 +228,14 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
                         "apply `diff`, what `--with {capability}` changes there in what `agent-cli new` writes, from the repository's root: `git apply`, or by hand where the file no longer matches its context"
                     ),
                     _ => format!(
-                        "bring in by hand what `agent-cli new {} --with {} --dir <scratch>` writes there",
+                        "bring in by hand what `agent-cli new {} --with {} --dir <scratch>{}` writes there",
                         tool.name,
-                        new_names.join(",")
+                        new_names.join(","),
+                        if tool.record.in_repo {
+                            " --in-repo"
+                        } else {
+                            ""
+                        }
                     ),
                 };
                 if older || diff.is_some() {
@@ -263,7 +274,57 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
 #[cfg(test)]
 mod tests {
     use super::align;
-    use crate::{File, Pins, Target, Written, drift, generated, plan};
+    use crate::{File, Home, Pins, Refusal, Target, WORKFLOW, Written, drift, generated, plan};
+
+    /// A tool `new` writes into an existing repository has none of the
+    /// root's files, is not released, and its gate runs truefit alone of the
+    /// fits: none of it is drift, so `doctor` finds only the core's
+    /// refinements, as on any new tool, and `upgrade` writes nothing. Outside
+    /// a repository it is refused.
+    #[test]
+    fn a_tool_in_an_existing_repository_lacks_the_root_s_files_and_no_drift_says_so() {
+        let made = |home: &Home| {
+            let serve = [String::from("serve")];
+            plan(
+                "demo",
+                &serve,
+                true,
+                "server",
+                Target::Missing,
+                home,
+                &Pins::current(),
+            )
+        };
+        let made = made(&Home::InRepo(String::from("server"))).unwrap();
+        let paths: Vec<&str> = made.files.iter().map(|f| f.path.as_str()).collect();
+        for root in [
+            "factorium.toml",
+            "slimfit.toml",
+            WORKFLOW,
+            "packaging/release.sh",
+        ] {
+            assert!(!paths.contains(&root), "{root}: {paths:?}");
+        }
+        let rules: Vec<_> = drift::doctor(&Written(&made.files), &Pins::current())
+            .into_iter()
+            .map(|drift| drift.rule)
+            .collect();
+        assert_eq!(rules, [drift::Rule::Refinement]);
+        let upgraded = align(&Written(&made.files), None, &Pins::current()).unwrap();
+        assert_eq!(upgraded.files, []);
+        let refused = plan(
+            "demo",
+            &[],
+            true,
+            "server",
+            Target::Missing,
+            &Home::NoRepo,
+            &Pins::current(),
+        )
+        .unwrap_err();
+        let codes: Vec<Refusal> = refused.iter().map(|fault| fault.code).collect();
+        assert_eq!(codes, [Refusal::NotInRepo]);
+    }
 
     /// A root manifest the tool made its own that lacks a dependency the
     /// skeleton's member manifests take from the workspace: `upgrade` writes
@@ -279,6 +340,7 @@ mod tests {
             true,
             "demo",
             Target::Missing,
+            &Home::Own,
             &Pins::current(),
         )
         .unwrap();
@@ -332,7 +394,16 @@ mod tests {
     /// file its own: `upgrade` does not write it back, whatever it holds.
     #[test]
     fn a_current_skeleton_s_file_without_its_header_is_the_tool_s_own() {
-        let made = plan("demo", &[], true, "demo", Target::Missing, &Pins::current()).unwrap();
+        let made = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &Pins::current(),
+        )
+        .unwrap();
         let files: Vec<File> = made
             .files
             .into_iter()
