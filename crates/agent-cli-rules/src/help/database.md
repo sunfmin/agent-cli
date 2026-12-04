@@ -1,5 +1,7 @@
 A tool with `db` keeps its own data in one SQLite database that belongs to `handle`, not to a server, so a local run and a served one read and write the same way.
 
+A tool chooses one store when it is built: `db`, SQLite, for a tool whose data lives on the machine it runs on, a CLI's; `postgres`, below, for a tool that runs as many `serve` processes, on one machine or more, reading and writing the same data at once. Its migration steps are written in one SQL dialect, so a tool has one store, never both.
+
 - SQLite through `rusqlite`, its `bundled` feature, at the one version the runtime pins; the journal in WAL mode.
 - A write is one transaction: the database's data is never written by temp file and rename ([state](help:state)), and a kill leaves the transaction whole or not begun.
 - A write that reads first takes the write lock first: its transaction is immediate (`TransactionBehavior::Immediate`). A deferred one reads under a shared lock, and when another write commits before it writes, SQLite refuses it `database is locked` at once, whatever the busy timeout, since what it read is stale. Served, writes come at once from many requests; the skeleton's `add` takes the lock first, its dry run, which writes nothing, does not.
@@ -16,3 +18,15 @@ A tool with `db` keeps its own data in one SQLite database that belongs to `hand
 ## Export
 
 The schema is declared in code, and a `db` command answers the whole store as JSON (`<name> db export`), so the database is never a file only this tool understands.
+
+## Postgres
+
+The runtime's feature `postgres` is the same store on Postgres, `pg::Store`, each rule above held the Postgres way. Its client is the synchronous `postgres` crate, as the rest of the runtime is synchronous: a tool has no async runtime of its own.
+
+- `--db <url>` or `<NAME>_DB` is its connection string (`postgres://user@host/db`, or `host=/run/postgresql dbname=db`). It has no default: with neither, `no_store_url`.
+- Opening it migrates it with the tool's same ordered steps. Its version is the one row of the table `store_version`; each step and its version are one transaction that first takes a transaction-scoped advisory lock (`pg_advisory_xact_lock`) and reads the version again, so servers that open it at once wait their turn and it is migrated once. A store newer than the binary is refused, `store_newer`.
+- A write is one transaction (`store.client().transaction()`): a kill or a lost connection rolls it back, so it is whole or not begun.
+- A write that reads first locks what it decides from before it reads, under Postgres's default isolation, read committed: `SELECT … FOR UPDATE` for rows that exist, `LOCK TABLE <table> IN SHARE ROW EXCLUSIVE MODE` when it decides from rows that may not (the next number, a name not yet taken). Without it, two servers decide from the same read and both write.
+- A write's `--dry-run` runs the write's own transaction and rolls it back.
+- `<name> db export` answers the same JSON as SQLite's, the tables of its schema but `store_version`: an integer or a float a number, a boolean a boolean, `bytea` lowercase hex, any other type its text.
+- Its tests run on a throwaway cluster of their own: `initdb` into a temp dir, `pg_ctl` starting it on a unix socket there, stopped and removed when the test ends. No container, no account, no server shared between tests.

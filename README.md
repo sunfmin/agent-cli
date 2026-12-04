@@ -48,8 +48,9 @@ clap = { version = "4.5", features = ["derive"] }
 ## agent-cli-runtime
 
 `crates/agent-cli-runtime` is what a tool with `db`, `serve`, `jobs` or
-`stream` would otherwise write again: its SQLite store, its HTTP server and
-client, its jobs and its NDJSON streams (`agent-cli help capabilities`). A tool depends on it as on agent-help, with
+`stream` would otherwise write again: its SQLite store (or, with `postgres`,
+its Postgres one), its HTTP server and client, its jobs and its NDJSON streams
+(`agent-cli help capabilities`). A tool depends on it as on agent-help, with
 only the features it chose; what it decides is in
 `crates/agent-cli-runtime-pure`, which Flux checks. `cargo doc -p
 agent-cli-runtime --open` says how; `crates/agent-cli-runtime/tests/bin/notes.rs`
@@ -61,6 +62,8 @@ is a tool wired to it.
 step. factorium works the backlog and runs it as its fast gate
 (`factorium.toml`). Its Flux step, `./verify.sh`, needs Homebrew's
 [`sunfmin/tap/flux-toolchain`](https://github.com/sunfmin/flux-toolchain), the
-newest the tap has: `brew install sunfmin/tap/flux-toolchain`.
+newest the tap has: `brew install sunfmin/tap/flux-toolchain`. The runtime's
+`postgres` tests need PostgreSQL at the major version `tests/postgres.sh`
+names, which says how to install it.
 
 Last, `./gate.sh` writes the bare sample, `agent-cli new demo`, and the full one, `--with db,serve,jobs,stream`, into a temp dir and runs each one's own `./gate.sh`: a broken template cannot land.

@@ -11,6 +11,7 @@ use std::{
 use rusqlite::{Connection, ErrorCode, OptionalExtension, TransactionBehavior, types::ValueRef};
 use serde_json::{Map, Value};
 
+pub(crate) use crate::store_failed as failed;
 use crate::{Places, Refusal, env_name, next_step, store_path};
 
 /// How long a write waits for another process's write to end.
@@ -242,12 +243,5 @@ fn json(value: ValueRef<'_>) -> Value {
                 .map(|byte| format!("{byte:02x}"))
                 .collect::<String>(),
         ),
-    }
-}
-
-/// SQLite's or the file system's failure, as the runtime's refusal.
-pub(crate) fn failed(error: impl std::fmt::Display) -> Refusal {
-    Refusal::Store {
-        message: error.to_string(),
     }
 }
