@@ -84,6 +84,11 @@ enum NoteCommand {
         /// Takes each step as one that cannot be repeated.
         #[arg(long)]
         once: bool,
+        /// Holds step `n`, once it has begun, while a file named `n` is in
+        /// this directory, writing `n.held` there as it holds: a test sets
+        /// a job's state by it, not by time.
+        #[arg(long)]
+        hold: Option<PathBuf>,
         /// Runs it as a quick command, in this process.
         #[arg(long)]
         quick: bool,
@@ -122,6 +127,7 @@ enum Request {
         count: u32,
         step_ms: u64,
         once: bool,
+        hold: Option<PathBuf>,
         quick: bool,
         wait: Wait,
     },
@@ -413,6 +419,7 @@ fn answer(
             count,
             step_ms,
             once,
+            hold,
             ..
         } => {
             drop(notes);
@@ -420,7 +427,7 @@ fn answer(
             for step in 0..count {
                 // Emitted inside the step: a resumed job does not emit it again.
                 let mut run = || {
-                    let id = import(db, step, step_ms)?;
+                    let id = import(db, step, step_ms, hold.as_deref())?;
                     events.emit(&json!({ "imported": id }))?;
                     Ok(id)
                 };
@@ -439,11 +446,18 @@ fn answer(
     })
 }
 
-/// Imports note `step`, idempotently: it records that it ran, takes
+/// Imports note `step`, idempotently: it records that it ran, waits while
+/// `hold` holds the file named `step` (saying so in `<step>.held`), takes
 /// `step_ms`, and answers the note's id.
-fn import(db: Option<&Path>, step: u32, step_ms: u64) -> Result<i64, Refusal> {
+fn import(db: Option<&Path>, step: u32, step_ms: u64, hold: Option<&Path>) -> Result<i64, Refusal> {
     let mut notes = Notes::open(db)?;
     notes.ran(step)?;
+    if let Some(hold) = hold.filter(|hold| hold.join(step.to_string()).exists()) {
+        std::fs::write(hold.join(format!("{step}.held")), "").map_err(failed)?;
+        while hold.join(step.to_string()).exists() {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
     thread::sleep(Duration::from_millis(step_ms));
     notes.note(&format!("imported {step}"))
 }
@@ -502,6 +516,7 @@ fn main() -> ExitCode {
             count,
             step_ms,
             once,
+            hold,
             quick,
             wait,
         }) => transport(
@@ -510,6 +525,7 @@ fn main() -> ExitCode {
                 count,
                 step_ms,
                 once,
+                hold,
                 quick,
                 wait,
             },
