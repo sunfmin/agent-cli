@@ -156,7 +156,8 @@ pub enum Fault {
         /// Its type in agent-help, such as `DryRun`.
         shared: &'static str,
     },
-    /// A command takes more options of its own than `MAX_OPTIONS`.
+    /// A command takes more options of its own than `MAX_OPTIONS`, its
+    /// field flags (`FIELDS`) aside.
     TooManyOptions {
         /// As it is run, such as `plans add`.
         command: String,
@@ -266,7 +267,9 @@ impl fmt::Display for Fault {
             } => write!(
                 f,
                 "`{command}` takes {options} options of its own, past {most}: \
-                 a new job is a new command, not a flag, and what can be detected is no flag"
+                 a new job is a new command, not a flag, and what can be detected is no flag; \
+                 a flag that sets one field of the record the command writes goes under \
+                 `agent_help::FIELDS`"
             ),
             Fault::UnknownTopic { topic, topics } => {
                 write!(f, "no topic `{topic}`; the topics are: {}", joined(topics))
