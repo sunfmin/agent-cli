@@ -168,8 +168,6 @@ impl Api {
     fn multipart(&self, request: &impl Serialize, files: &[String]) -> Value {
         let mut properties = Map::new();
         properties.insert(REQUEST_PART.to_owned(), json!(request));
-        let mut encoding = Map::new();
-        encoding.insert(REQUEST_PART.to_owned(), json!({ "contentType": JSON }));
         for part in files {
             let description = format!(
                 "The file of --{part}, at most {} bytes; its part's filename and Content-Type are the file's.",
@@ -187,7 +185,7 @@ impl Api {
             .collect();
         json!({ MULTIPART: {
             "schema": { "type": "object", "required": required, "properties": properties },
-            "encoding": encoding,
+            "encoding": { REQUEST_PART: { "contentType": JSON } },
         } })
     }
 
@@ -539,9 +537,7 @@ pub fn call_with<Q: Serialize, A: DeserializeOwned>(
         message: error.to_string(),
     };
     let (json, files) = file::sending(|| serde_json::to_vec(request));
-    let json = json.map_err(|error| Refusal::BadRequest {
-        message: error.to_string(),
-    })?;
+    let json = json.map_err(bad_request)?;
     let (content_type, body) = if files.is_empty() {
         (JSON.to_owned(), json)
     } else {

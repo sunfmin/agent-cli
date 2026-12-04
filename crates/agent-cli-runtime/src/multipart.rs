@@ -5,7 +5,10 @@
 
 use std::io::{self, Read};
 
-use crate::{File, JSON, MULTIPART, OCTETS, REQUEST_MAX, REQUEST_PART, Refusal, stream::CHUNK};
+use crate::{File, JSON, MULTIPART, OCTETS, REQUEST_MAX, REQUEST_PART, Refusal, file};
+
+/// How much of a body is read at a time.
+const CHUNK: usize = 64 * 1024;
 
 /// The most bytes of a part's headers, or of what comes before its first
 /// boundary.
@@ -84,7 +87,12 @@ pub(crate) fn read(
     };
     match boundary {
         None => {
-            let json = reader.until_end(REQUEST_MAX)?;
+            let json = file::capped(reader.body, REQUEST_MAX)
+                .map_err(|error| bad(&error.to_string()))?
+                .ok_or_else(|| Refusal::TooLarge {
+                    what: "the request's JSON".to_owned(),
+                    limit: REQUEST_MAX,
+                })?;
             Ok((json, Vec::new()))
         }
         Some(boundary) => reader.parts(&boundary, files, limit),
@@ -170,31 +178,23 @@ impl Reader<'_> {
                 .until(b"\r\n\r\n", HEADERS_MAX)?
                 .ok_or_else(|| bad("a part's headers are too long"))?;
             let part = headers_of(&String::from_utf8_lossy(&headers))?;
+            let (cap, what) = if part.name == REQUEST_PART {
+                (REQUEST_MAX, "the request's JSON".to_owned())
+            } else if files.contains(&part.name) {
+                (limit, format!("the file {}", part.name))
+            } else {
+                let message = format!("the command has no file parameter {}", part.name);
+                return Err(bad(&message));
+            };
+            let bytes = self
+                .until(&delimiter, usize::try_from(cap).unwrap_or(usize::MAX))?
+                .ok_or(Refusal::TooLarge { what, limit: cap })?;
             if part.name == REQUEST_PART {
-                let bytes =
-                    self.until(&delimiter, REQUEST_MAX as usize)?
-                        .ok_or(Refusal::TooLarge {
-                            what: "the request's JSON".to_owned(),
-                            limit: REQUEST_MAX,
-                        })?;
                 if json.replace(bytes).is_some() {
                     return Err(bad("the part request is sent twice"));
                 }
                 continue;
             }
-            if !files.contains(&part.name) {
-                return Err(bad(&format!(
-                    "the command has no file parameter {}",
-                    part.name
-                )));
-            }
-            let cap = usize::try_from(limit).unwrap_or(usize::MAX);
-            let bytes = self
-                .until(&delimiter, cap)?
-                .ok_or_else(|| Refusal::TooLarge {
-                    what: format!("the file {}", part.name),
-                    limit,
-                })?;
             read.push(File {
                 name: part.filename.unwrap_or_else(|| part.name.clone()),
                 content_type: part.content_type.unwrap_or_else(|| OCTETS.to_owned()),
@@ -259,22 +259,6 @@ impl Reader<'_> {
         }
         let rest = self.pending.split_off(count);
         Ok(std::mem::replace(&mut self.pending, rest))
-    }
-
-    /// The whole body, if it is at most `cap` bytes.
-    fn until_end(&mut self, cap: u64) -> Result<Vec<u8>, Refusal> {
-        let mut json = Vec::new();
-        self.body
-            .take(cap.saturating_add(1))
-            .read_to_end(&mut json)
-            .map_err(|error| bad(&error.to_string()))?;
-        if json.len() as u64 > cap {
-            return Err(Refusal::TooLarge {
-                what: "the request's JSON".to_owned(),
-                limit: cap,
-            });
-        }
-        Ok(json)
     }
 }
 

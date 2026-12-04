@@ -11,7 +11,7 @@ repository.workspace = true
 db = ["dep:rusqlite", "dep:serde_json"]
 # The store on Postgres, for a tool many servers run against one database.
 postgres = ["dep:postgres", "dep:serde_json"]
-serve = ["dep:chunked_transfer", "dep:clap", "dep:serde_json", "dep:tiny_http", "dep:ureq", "files"]
+serve = ["dep:chunked_transfer", "dep:serde_json", "dep:tiny_http", "dep:ureq", "files"]
 # A command's file parameter, `--photo <path>`, read as the `File` its
 # `handle` takes: a local build's, without `serve`.
 files = ["dep:clap"]
@@ -58,7 +58,7 @@ bench = false
 # tests/openapi, not the network.
 boon = "0.6"
 # Its own tests run with every feature, the test tool's included.
-agent-cli-runtime = { path = ".", features = ["db", "postgres", "serve", "jobs", "stream", "input", "files"] }
+agent-cli-runtime = { path = ".", features = ["db", "postgres", "serve", "jobs", "stream", "input"] }
 clap = { version = "4.5", features = ["derive"] }
 rusqlite = "=0.42.0"
 serde_json = "1"

@@ -111,13 +111,25 @@ impl JsonSchema for File {
     }
 }
 
+/// All of `reader`, or `None` once it is past `limit` bytes: no more than
+/// one byte past it is read.
+#[cfg(feature = "files")]
+pub(crate) fn capped(reader: impl std::io::Read, limit: u64) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    reader
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= limit).then_some(bytes))
+}
+
 #[cfg(feature = "files")]
 pub use arg::{FileArg, is_file_arg};
 
 /// A file parameter as clap parses it.
 #[cfg(feature = "files")]
 mod arg {
-    use std::{ffi::OsStr, io::Read, path::PathBuf};
+    use std::{ffi::OsStr, path::PathBuf};
 
     use clap::builder::{TypedValueParser, ValueParser, ValueParserFactory};
 
@@ -150,14 +162,10 @@ mod arg {
             if file.metadata().map_err(bad)?.len() > limit {
                 return Err(too_large());
             }
-            let mut bytes = Vec::new();
             // A file that grows, or a pipe, is read no further past it.
-            file.take(limit.saturating_add(1))
-                .read_to_end(&mut bytes)
-                .map_err(bad)?;
-            if bytes.len() as u64 > limit {
-                return Err(too_large());
-            }
+            let bytes = super::capped(file, limit)
+                .map_err(bad)?
+                .ok_or_else(too_large)?;
             let name = self
                 .path
                 .file_name()
