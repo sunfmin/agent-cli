@@ -3,7 +3,8 @@
 # - `brew tap-info --json <tap>`: `head` when it names the tap's commit,
 #   else `none`;
 # - `brew --prefix <formula>`: `rev` when the prefix's
-#   share/flux-toolchain/inputs.json names a full Flux commit, else `none`.
+#   share/flux-toolchain/inputs.json names a full Flux commit, else `none`;
+#   then `nightly` when it names the Rust nightly, as `"rust": "nightly-…"`.
 # `--standin <name>` runs the stand-in of that name, ../standins/<name>;
 # `--real <name>` the real program.
 case $1 in
@@ -20,6 +21,9 @@ if [ "$2" = --prefix ]; then
         echo rev
     else
         echo none
+    fi
+    if grep -Eq '"rust": ?"nightly-[0-9-]+"' "$prefix/share/flux-toolchain/inputs.json" 2>/dev/null; then
+        echo nightly
     fi
     exit 0
 fi

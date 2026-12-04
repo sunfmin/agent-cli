@@ -4,13 +4,14 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# The whole gate runs on this rustup nightly, whatever the shell that started
-# it has on its PATH: a Homebrew `cargo` ahead of rustup's lacks rustup's
-# components. Flux itself runs on the nightly its cargo-flux names, whatever
-# this one is. Flux's attributes expand to nothing elsewhere, so a release
-# still builds on stable.
+# The whole gate runs on rustup's nightly that the installed flux-toolchain
+# names, the one Flux runs on, whatever the shell that started it has on its
+# PATH: a Homebrew `cargo` ahead of rustup's lacks rustup's components. It
+# moves when the toolchain moves; verify.sh refuses one rustup lacks, naming
+# the line that installs it. Flux's attributes expand to nothing elsewhere, so
+# a release still builds on stable.
 PATH="$HOME/.cargo/bin:$PATH"
-RUSTUP_TOOLCHAIN=nightly-2026-09-25
+RUSTUP_TOOLCHAIN=$(./verify.sh --toolchain)
 export PATH RUSTUP_TOOLCHAIN
 
 cargo fmt --all --check

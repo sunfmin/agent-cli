@@ -28,8 +28,10 @@ jobs:
           slimfit --version
           truefit --version
           docfit --version
+      # The nightly gate.sh runs, the one flux-toolchain names: the line
+      # verify.sh names to install it, run when it names one.
       - name: The nightly gate.sh runs
-        run: rustup toolchain install {{toolchain}} --profile minimal --component rustfmt,clippy,llvm-tools-preview
+        run: sh -c "$(./verify.sh --toolchain 2>&1 >/dev/null | sed -n 's/.*Install it: //p')"
       # The test runners slimfit drives.
       - uses: taiki-e/install-action@v2
         with:

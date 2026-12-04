@@ -1,15 +1,13 @@
 //! What a new tool is pinned to, each read from its one home at build time:
 //! the agent-cli commit this binary is built from (its agent-help), the Flux
-//! revision of the workspace's `Cargo.toml`, and the nightly `gate.sh` runs.
+//! revision of the workspace's `Cargo.toml`.
 
 use std::{fs, path::Path, process::Command};
 
 fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let manifest = root.join("Cargo.toml");
-    let gate = root.join("gate.sh");
     println!("cargo:rerun-if-changed={}", manifest.display());
-    println!("cargo:rerun-if-changed={}", gate.display());
     println!("cargo:rustc-env=AGENT_CLI_COMMIT={}", commit(&root));
     let manifest = fs::read_to_string(&manifest).expect("the workspace's Cargo.toml");
     let flux = manifest
@@ -20,12 +18,6 @@ fn main() {
         .map(|(rev, _)| rev)
         .expect("Cargo.toml pins flux-core with rev = \"…\"");
     println!("cargo:rustc-env=AGENT_CLI_FLUX_REV={flux}");
-    let gate = fs::read_to_string(&gate).expect("gate.sh");
-    let toolchain = gate
-        .lines()
-        .find_map(|line| line.strip_prefix("RUSTUP_TOOLCHAIN="))
-        .expect("gate.sh sets RUSTUP_TOOLCHAIN=<nightly>");
-    println!("cargo:rustc-env=AGENT_CLI_TOOLCHAIN={toolchain}");
 }
 
 /// The commit this binary is built from: `AGENT_CLI_COMMIT` when a build

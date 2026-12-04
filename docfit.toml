@@ -28,4 +28,5 @@ ignore = [
 "docs/adr/0013-a-capability-is-sections-of-the-skeleton-on-the-runtime-and-the-gate-runs-the-full-sample.md" = "adr"
 "docs/adr/0014-a-file-of-the-skeleton-is-the-skeleton-s-while-its-header-s-hash-holds.md" = "adr"
 "docs/adr/0015-new-sets-a-tool-up-whole-and-its-seeds-are-the-tool-s-own.md" = "adr"
+"docs/adr/0016-the-gate-runs-on-the-nightly-the-flux-toolchain-names.md" = "adr"
 "skills/agent-cli/.skill-spec.md" = "skill"

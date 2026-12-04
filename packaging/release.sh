@@ -72,7 +72,7 @@ TAP=sunfmin/homebrew-tap
 BUCKET=sunfmin/scoop-bucket
 # A release builds on stable (`agent-cli help release`): Flux's attributes
 # expand to nothing there. Pinned, so the tap's runner builds what this Mac
-# built; gate.sh's nightly is the gate's alone.
+# built; the gate's nightly, flux-toolchain's, is the gate's alone.
 TOOLCHAIN=1.99.1
 # The universal macOS binary's slices, lipo's order.
 MAC_TARGETS="aarch64-apple-darwin x86_64-apple-darwin"

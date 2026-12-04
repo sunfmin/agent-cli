@@ -62,7 +62,18 @@ case "$*" in
 *) exit 1 ;;
 esac
 MOCK
-printf '#!/bin/sh\necho stand-in-toolchain\n' >"$tmp/bin/rustup"
+# The stand-in rustup has the components $RUSTUP_HAS names, of any nightly
+# but the one $RUSTUP_LACKS names.
+cat >"$tmp/bin/rustup" <<'MOCK'
+#!/bin/sh
+case "$*" in
+"component list --installed --toolchain "*)
+    [ "$5" = "${RUSTUP_LACKS:-}" ] && exit 1
+    for c in ${RUSTUP_HAS:-}; do echo "$c-aarch64-apple-darwin"; done
+    ;;
+*) echo stand-in-toolchain ;;
+esac
+MOCK
 # Cargo runs `cargo flux` as the first cargo-flux on the PATH, as rustup's does.
 printf '#!/bin/sh\n[ "$1" = flux ] && exec cargo-flux "$@"\n' >"$tmp/home/.cargo/bin/cargo"
 printf '#!/bin/sh\necho "the cargo-flux of an older install ran" >&2\nexit 1\n' >"$tmp/home/.cargo/bin/cargo-flux"
@@ -99,7 +110,26 @@ verify && fail "a run without the toolchain checked something"
 said "sunfmin/tap/flux-toolchain is not installed"
 said "brew install sunfmin/tap/flux-toolchain"
 
+verify --toolchain && fail "--toolchain named a nightly with no toolchain installed"
+said "brew install sunfmin/tap/flux-toolchain"
+
 echo 2026.11.12 >"$tmp/brew/installed"
+# --toolchain: the nightly the installed toolchain names, the one the gate
+# runs on, read without the tap; refused while rustup lacks it or a component
+# the gate runs, with the line that installs it.
+install="rustup toolchain install nightly-2026-11-23 --profile minimal --component rustfmt,clippy,llvm-tools-preview"
+export RUSTUP_HAS="rustfmt clippy llvm-tools"
+verify --toolchain || fail "--toolchain refused a nightly rustup has"
+[ "$(cat "$tmp/out")" = nightly-2026-11-23 ] || fail "--toolchain printed $(cat "$tmp/out"), not nightly-2026-11-23"
+grep -q "brew update" "$tmp/log" && fail "--toolchain read the tap"
+export RUSTUP_LACKS=nightly-2026-11-23
+verify --toolchain && fail "--toolchain passed a nightly rustup lacks"
+said "$install"
+unset RUSTUP_LACKS
+export RUSTUP_HAS="rustfmt llvm-tools"
+verify --toolchain && fail "--toolchain passed a nightly without clippy"
+said "$install"
+export RUSTUP_HAS="rustfmt clippy llvm-tools"
 verify || fail "a run with the newest toolchain failed"
 asked "brew update --quiet"
 asked "tap cargo-flux flux --message-format=json-render-diagnostics --manifest-path crates/one/Cargo.toml"
@@ -121,6 +151,8 @@ pin "$built" "$built"
 mv "$tmp/prefix/share/flux-toolchain/inputs.json" "$tmp/inputs.json"
 verify && fail "a run checked with a toolchain that names no Flux revision"
 said "names no Flux revision"
+verify --toolchain && fail "--toolchain named a nightly with no inputs.json"
+said "names no Rust nightly"
 mv "$tmp/inputs.json" "$tmp/prefix/share/flux-toolchain/inputs.json"
 
 verify first || fail "a run of one name failed"
