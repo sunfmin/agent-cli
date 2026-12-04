@@ -675,15 +675,17 @@ fn a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40() {
 
 /// The skeleton's Rust is as rustfmt writes it for any name, the shortest
 /// and the longest, and any capabilities: its gate's `cargo fmt --check`
-/// holds whatever the tool is. Its 48 cases run at once, each in its own
+/// holds whatever the tool is. Its 64 cases run at once, each in its own
 /// directory: one after another they were the slowest test of the gate.
 #[test]
 fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
     let names = ["a".to_owned(), format!("{}c", "ab-".repeat(13))];
     std::thread::scope(|scope| {
         for name in &names {
-            // A tool has one store: `db` and `postgres` together are refused.
-            for chosen in (0..32).filter(|chosen| chosen & 3 != 3) {
+            // A tool has one store: `db` and `postgres` together are refused;
+            // `session` brings `serve` and a store, so it is chosen with them.
+            let session = |chosen: usize| chosen & 32 == 0 || chosen & 7 > 4;
+            for chosen in (0..64).filter(|chosen| chosen & 3 != 3 && session(*chosen)) {
                 scope.spawn(move || formatted(name, chosen));
             }
         }
@@ -693,8 +695,8 @@ fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
 /// `new` of `name` with the capabilities whose bits `chosen` sets writes
 /// Rust rustfmt leaves as it is.
 fn formatted(name: &str, chosen: usize) {
-    let capabilities = ["db", "postgres", "serve", "jobs", "stream"];
-    let with: Vec<&str> = (0..5)
+    let capabilities = ["db", "postgres", "serve", "jobs", "stream", "session"];
+    let with: Vec<&str> = (0..6)
         .filter(|bit| chosen & (1 << bit) != 0)
         .map(|bit| capabilities[bit])
         .collect();

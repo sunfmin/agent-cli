@@ -19,6 +19,9 @@ use agent_cli_runtime::input::{Format, Stamped};
 // {{#jobs}}
 use agent_cli_runtime::jobs::{JobCommand, Reply, Wait};
 // {{/jobs}}
+// {{#session}}
+use agent_cli_runtime::session::{self, SessionCommand};
+// {{/session}}
 // {{#db|postgres|serve|stream}}
 use agent_cli_runtime::{Outcome, Refused};
 // {{/db|postgres|serve|stream}}
@@ -33,6 +36,12 @@ agent_help::binary!(BINARY);
 /// The environment variable that names the server, as `--server` does.
 pub const SERVER: &str = "{{env}}SERVER";
 // {{/serve}}
+// {{#session}}
+
+/// The environment variable that holds the access token a client sends, as
+/// `--token` does.
+pub const TOKEN: &str = "{{env}}TOKEN";
+// {{/session}}
 // {{#db|postgres}}
 
 /// The store's schema, as its migration steps: step `n` takes it from
@@ -82,7 +91,31 @@ pub enum Request {
     /// `{{name}} count`: a stream.
     Count { every: u64 },
     // {{/stream}}
+    // {{#session}}
+    /// `{{name}} login --user <id>`: issues `user` a session.
+    Login { user: String },
+    /// `{{name}} session <verb>`.
+    Session(SessionCommand),
+    /// `{{name}} whoami`: who calls.
+    Whoami,
+    // {{/session}}
 }
+// {{#session}}
+
+/// Who calls a command, as `handle` takes it beside the `Request`: it
+/// decides from it what the caller may do.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(not(flux), derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Caller {
+    /// A command run in this process: the machine's operator.
+    Operator,
+    /// A caller of a served command open to anyone, unauthenticated.
+    Anyone,
+    /// A user, by the id its session was issued to.
+    User(String),
+}
+// {{/session}}
 
 /// What a command answers: the one JSON object it prints.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,6 +171,13 @@ pub enum Answer {
     /// runner ran.
     Job(Reply),
     // {{/jobs}}
+    // {{#session}}
+    /// `login`'s and a session command's answer: a session issued, or
+    /// sessions ended.
+    Session(session::Reply),
+    /// `whoami`'s answer: who called.
+    Whoami { whoami: Caller },
+    // {{/session}}
 }
 
 // {{#db|postgres}}
@@ -363,6 +403,9 @@ impl Answer {
             // {{#jobs}}
             Answer::Job(reply) => ExitCode::bounded(reply.exit_code()),
             // {{/jobs}}
+            // {{#session}}
+            Answer::Session(reply) => ExitCode::bounded(reply.exit_code()),
+            // {{/session}}
             _ => ExitCode::ANSWERED,
         }
     }
@@ -386,6 +429,9 @@ impl Outcome for Answer {
             // {{#jobs}}
             Answer::Job(reply) => reply.http_status(),
             // {{/jobs}}
+            // {{#session}}
+            Answer::Session(reply) => reply.http_status(),
+            // {{/session}}
             _ => 200,
         }
     }
@@ -411,6 +457,14 @@ impl From<Reply> for Answer {
     }
 }
 // {{/jobs}}
+// {{#session}}
+
+impl From<session::Reply> for Answer {
+    fn from(reply: session::Reply) -> Answer {
+        Answer::Session(reply)
+    }
+}
+// {{/session}}
 // {{#db|postgres}}
 
 /// `text` as one word of a POSIX shell's command line: in single quotes,

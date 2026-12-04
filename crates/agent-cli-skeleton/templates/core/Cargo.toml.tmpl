@@ -15,14 +15,24 @@ agent-help.workspace = true
 agent-cli-runtime.workspace = true
 # {{/db|postgres}}
 # {{#db|postgres}}
+# {{^session}}
 agent-cli-runtime = { workspace = true, features = ["input"] }
+# {{/session}}
+# {{#session}}
+agent-cli-runtime = { workspace = true, features = ["input", "session-command"] }
+# {{/session}}
 # {{/db|postgres}}
 # {{/jobs}}
 # {{/db|postgres|serve|stream}}
 # {{#jobs}}
 # The runtime's refusals and answers and the `job` command, with no store:
 # the client build has this crate too.
+# {{^session}}
 agent-cli-runtime = { workspace = true, features = ["input", "job-command"] }
+# {{/session}}
+# {{#session}}
+agent-cli-runtime = { workspace = true, features = ["input", "job-command", "session-command"] }
+# {{/session}}
 # {{/jobs}}
 flux-alloc.workspace = true
 flux-core.workspace = true

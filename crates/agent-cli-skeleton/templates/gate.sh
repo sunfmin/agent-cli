@@ -79,12 +79,24 @@ trap 'test -z "$server" || { kill "$server" && wait "$server"; } 2>/dev/null || 
 cargo build --quiet -p {{name}} --no-default-features --features serve
 cp "${CARGO_TARGET_DIR:-target}/debug/{{name}}" "$served/{{name}}"
 # {{^postgres}}
-"$served/{{name}}" serve --listen 127.0.0.1:0 --db "$served/store.db" >"$served/serving" &
+store="$served/store.db"
 # {{/postgres}}
 # {{#postgres}}
 store=$(sh tests/postgres.sh start "$served/pg")
-"$served/{{name}}" serve --listen 127.0.0.1:0 --db "$store" >"$served/serving" &
 # {{/postgres}}
+# {{#session}}
+# The server's own signing key, made for this run; the tests are sent with
+# a session the operator issues in this process, on the server's store.
+{{env}}SESSION_KEYS="gate=$(openssl rand -base64 32)"
+export {{env}}SESSION_KEYS
+{{env}}TOKEN=$("$served/{{name}}" login --user gate --db "$store" | sed -n 's/.*"access":"\([^"]*\)".*/\1/p')
+if [ -z "${{env}}TOKEN" ]; then
+    echo "gate: {{name}} login issued no session" >&2
+    exit 1
+fi
+export {{env}}TOKEN
+# {{/session}}
+"$served/{{name}}" serve --listen 127.0.0.1:0 --db "$store" >"$served/serving" &
 server=$!
 for _ in $(seq 100); do
     grep -q serving "$served/serving" && break

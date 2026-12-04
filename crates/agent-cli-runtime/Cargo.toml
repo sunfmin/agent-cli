@@ -1,7 +1,7 @@
 [package]
 name = "agent-cli-runtime"
 version = "0.1.0"
-description = "What every agent-cli tool would otherwise write again: its SQLite store (db) or its Postgres one (postgres), its HTTP server and client (serve), its jobs (jobs), its NDJSON streams (stream) and its reader of another command's answer (input)"
+description = "What every agent-cli tool would otherwise write again: its SQLite store (db) or its Postgres one (postgres), its HTTP server and client (serve), its jobs (jobs), its NDJSON streams (stream), its users' sessions (session) and its reader of another command's answer (input)"
 publish = false
 edition.workspace = true
 license.workspace = true
