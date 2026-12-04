@@ -730,6 +730,55 @@ fn the_flux_pin_is_the_installed_toolchain_s_else_this_agent_cli_s_with_a_findin
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The gate runs on the nightly the installed flux-toolchain names, read
+/// when it runs: `new` writes no date into the tool. A gate of the tool's own
+/// that sets one by hand is drift naming both nightlies and the fix.
+#[test]
+fn the_gate_runs_on_the_toolchain_s_nightly_and_one_set_by_hand_is_drift() {
+    let dir = scratch("nightly");
+    let at = dir.to_str().unwrap();
+    run_json(&["new", "demo", "--dir", at, "--no-release"]);
+    let gate = dir.join("gate.sh");
+    let text = fs::read_to_string(&gate).unwrap();
+    assert!(
+        text.contains("\nRUSTUP_TOOLCHAIN=$(./verify.sh --toolchain)\n"),
+        "{text}"
+    );
+    for file in ["gate.sh", ".github/workflows/gate.yml"] {
+        let text = fs::read_to_string(dir.join(file)).unwrap();
+        assert!(!text.contains("nightly-"), "{file} names a nightly: {text}");
+    }
+    let (answer, _) = run_json(&["doctor", at]);
+    assert!(answer["counts"]["nightly"].is_null(), "{answer}");
+    let own = unheaded(&text).replace(
+        "RUSTUP_TOOLCHAIN=$(./verify.sh --toolchain)",
+        "RUSTUP_TOOLCHAIN=nightly-2026-09-25",
+    );
+    fs::write(&gate, own).unwrap();
+    let (answer, code) = run_json(&["doctor", at]);
+    assert_eq!(code, 0, "{answer}");
+    assert_eq!(answer["counts"]["nightly"], 1, "{answer}");
+    let finding = answer["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|finding| finding["rule"] == "nightly")
+        .unwrap();
+    assert_eq!(
+        finding["finding"],
+        "gate.sh runs on nightly-2026-09-25, written in by hand, and the installed flux-toolchain names nightly-2026-11-23",
+        "{answer}"
+    );
+    assert!(
+        finding["fix"]
+            .as_str()
+            .unwrap()
+            .starts_with("set `RUSTUP_TOOLCHAIN=$(./verify.sh --toolchain)` in gate.sh"),
+        "{answer}"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The full commit in `text` right after `before`, or none.
 fn commit_of<'a>(text: &'a str, before: &str) -> &'a str {
     text.split_once(before)

@@ -25,6 +25,8 @@ pub enum Rule {
     Pin,
     /// There is no `gate.sh`, the one definition of "may land".
     Gate,
+    /// `gate.sh` sets `RUSTUP_TOOLCHAIN` to a nightly written in by hand, not the one the installed flux-toolchain names, which `./verify.sh --toolchain` prints: two nightlies in one gate, the hand's never moving.
+    Nightly,
     /// No crate enables Flux (`[package.metadata.flux]`), or there is no `verify.sh` to run it.
     Flux,
     /// A pure crate (`[package.metadata.flux]`) refines none of the tool's own decisions: every `#[flux_rs::sig]`, `spec`, `refined_by` and `invariant` in it is the skeleton's, so Flux proves no bound, count, transition or refusal of the tool's.
@@ -56,12 +58,13 @@ impl Rule {
 }
 
 /// Every rule, in the order `doctor` answers them.
-const RULES: [Rule; 13] = [
+const RULES: [Rule; 14] = [
     Rule::Record,
     Rule::Skeleton,
     Rule::Edited,
     Rule::Pin,
     Rule::Gate,
+    Rule::Nightly,
     Rule::Flux,
     Rule::Refinement,
     Rule::Fit,
@@ -136,6 +139,9 @@ pub fn doctor(tree: &impl Tree, pins: &Pins) -> Vec<Drift> {
             &["gate.sh"],
         ));
     }
+    if !generated.iter().any(|path| path == "gate.sh") {
+        drifts.extend(gate.as_deref().and_then(|gate| nightly(gate, pins)));
+    }
     let manifests = manifests(tree);
     let flux = manifests
         .iter()
@@ -208,6 +214,33 @@ pub fn doctor(tree: &impl Tree, pins: &Pins) -> Vec<Drift> {
     drifts.retain(|drift| !departed.contains(&drift.rule));
     drifts.sort_by_key(|drift| RULES.iter().position(|rule| *rule == drift.rule));
     drifts
+}
+
+/// What `RUSTUP_TOOLCHAIN` is set to where the gate runs on the toolchain's
+/// nightly.
+const NIGHTLY: &str = "$(./verify.sh --toolchain)";
+
+/// The drift of a `gate` of the tool's own that sets its nightly by hand,
+/// naming the one `pins` read from the installed flux-toolchain.
+fn nightly(gate: &str, pins: &Pins) -> Option<Drift> {
+    let own = gate
+        .lines()
+        .find_map(|line| line.strip_prefix("RUSTUP_TOOLCHAIN="))
+        .filter(|own| *own != NIGHTLY)?;
+    let toolchain = pins
+        .toolchain
+        .as_deref()
+        .unwrap_or("none agent-cli could read");
+    Some(Drift::new(
+        Rule::Nightly,
+        format!(
+            "gate.sh runs on {own}, written in by hand, and the installed flux-toolchain names {toolchain}"
+        ),
+        format!(
+            "set `RUSTUP_TOOLCHAIN={NIGHTLY}` in gate.sh, with the verify.sh `agent-cli upgrade` writes, so the gate runs on the nightly the toolchain names"
+        ),
+        &["gate.sh"],
+    ))
 }
 
 /// The name of the package `manifest` declares first.
@@ -597,6 +630,49 @@ mod tests {
                 (Rule::Fit, String::from("gate.sh")),
             ]
         );
+    }
+
+    #[test]
+    fn a_gate_that_pins_a_nightly_by_hand_is_drift_naming_the_toolchain_s() {
+        let gate = |line: &str, toolchain: Option<&str>| {
+            let gate = format!("#!/bin/sh\n{line}\nslimfit check\ntruefit\ndocfit\n");
+            let mut files = HAND_MADE.to_vec();
+            files.retain(|(path, _)| *path != "gate.sh");
+            files.push(("gate.sh", &gate));
+            let pins = Pins {
+                toolchain: toolchain.map(String::from),
+                ..Pins::current()
+            };
+            doctor(&Written(&tree(&files)), &pins)
+                .into_iter()
+                .filter(|drift| drift.rule == Rule::Nightly)
+                .collect::<Vec<_>>()
+        };
+        let drifts = gate(
+            "RUSTUP_TOOLCHAIN=nightly-2026-09-25",
+            Some("nightly-2026-11-23"),
+        );
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        assert_eq!(
+            drifts[0].finding,
+            "gate.sh runs on nightly-2026-09-25, written in by hand, and the installed flux-toolchain names nightly-2026-11-23"
+        );
+        assert!(
+            drifts[0]
+                .fix
+                .contains("`RUSTUP_TOOLCHAIN=$(./verify.sh --toolchain)`"),
+            "{}",
+            drifts[0].fix
+        );
+        assert_eq!(drifts[0].files, ["gate.sh"]);
+        let unread = gate("RUSTUP_TOOLCHAIN=nightly-2026-09-25", None);
+        assert!(
+            unread[0]
+                .finding
+                .ends_with("names none agent-cli could read")
+        );
+        assert!(gate("RUSTUP_TOOLCHAIN=$(./verify.sh --toolchain)", Some("n")).is_empty());
+        assert!(gate("cargo test", Some("n")).is_empty());
     }
 
     /// A decision of the tool's own, refined as a tool refines one.

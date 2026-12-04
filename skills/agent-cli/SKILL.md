@@ -118,6 +118,7 @@ It answers `{"findings": [{"rule": "…", "finding": "…", "fix": "…", "files
 - `edited`: A file headed as the skeleton's was edited under its header, so `agent-cli upgrade` neither rewrites it nor counts it the tool's own.
 - `pin`: A manifest the tool owns pins agent-help or agent-cli-runtime to a commit other than this agent-cli's.
 - `gate`: There is no `gate.sh`, the one definition of "may land".
+- `nightly`: `gate.sh` sets `RUSTUP_TOOLCHAIN` to a nightly written in by hand, not the one the installed flux-toolchain names, which `./verify.sh --toolchain` prints: two nightlies in one gate, the hand's never moving.
 - `flux`: No crate enables Flux (`[package.metadata.flux]`), or there is no `verify.sh` to run it.
 - `refinement`: A pure crate (`[package.metadata.flux]`) refines none of the tool's own decisions: every `#[flux_rs::sig]`, `spec`, `refined_by` and `invariant` in it is the skeleton's, so Flux proves no bound, count, transition or refusal of the tool's.
 - `fit`: `gate.sh` does not run one of the fits, slimfit, truefit and docfit.
@@ -245,6 +246,7 @@ No exemptions. Never add `#[flux::trusted]`, `#[flux::ignore]` or their equivale
 
 - Check with Homebrew's `sunfmin/tap/flux-toolchain`, the newest the tap has: it brings its own `fixpoint` and `z3`, so pin and build none of them. Depend on the Flux crates at the revision the installed toolchain was built from, which `brew info sunfmin/tap/flux-toolchain` names: `agent-cli new` and `upgrade` pin it (this agent-cli's own, a finding, when no toolchain is installed).
 - `verify.sh` reads the tap fresh and refuses a missing or older toolchain, naming the `brew` command that fixes it, and a Flux crate pinned at any revision but the one it was built from, naming both. A missing toolchain is never a reason to skip Flux.
+- The gate runs on the Rust nightly the installed toolchain names, so it moves when the toolchain moves: `./verify.sh --toolchain` prints it and refuses one rustup lacks, naming the `rustup toolchain install` line that installs it, and `gate.sh` sets `RUSTUP_TOOLCHAIN=$(./verify.sh --toolchain)`, never a date. A gate that sets its own is drift, `nightly`.
 - Flux's flags live in `verify.sh`, the same for a run by hand as for the gate ([gate](help:gate)).
 - A run of `verify.sh` ends, green or red, with each Flux crate's own verdict, one line each: `verify: crates/<name>-core: <n> checked; <n> trusted; <n> ignored`, or why it has none. Read those lines: Flux's summaries of the dependencies are not the crate's, and `verify.sh` keeps them back.
 - Flux attributes expand to nothing in a plain build: the gate runs nightly, the release builds on stable.
@@ -501,7 +503,7 @@ When a tool is reported broken, build the loop before any theory: one command th
 
 One `gate.sh` is the definition of "may land", the same wherever it runs.
 
-In a private repository, that is only the machine the change is made on. It runs `cargo fmt --check`, `./verify.sh`, `clippy -D warnings`, then the fits: `docfit check`, `truefit contract`, and `slimfit check`, which runs the tests with `cargo nextest run` and holds them to its baseline. It pins its toolchain and trusts nobody's `PATH`.
+In a private repository, that is only the machine the change is made on. It runs `cargo fmt --check`, `./verify.sh`, `clippy -D warnings`, then the fits: `docfit check`, `truefit contract`, and `slimfit check`, which runs the tests with `cargo nextest run` and holds them to its baseline. It runs on the nightly the installed flux-toolchain names ([flux](help:flux)) and trusts nobody's `PATH`.
 
 - Flux runs alone, before the tests: beside them it shares the cores, and its time measures them.
 - `./verify.sh` runs Flux with `FLUXFLAGS="-Ftimings -Ffixpoint-timeout=20 -Fcatch-bugs"`, so a run by hand checks what the gate checks: a solver query past twenty seconds fails the gate naming its function, every slow one is named in one run, and the slowest are reported. No limit on the whole run: one cut short names nothing.

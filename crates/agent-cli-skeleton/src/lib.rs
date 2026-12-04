@@ -196,8 +196,11 @@ pub struct Pins {
     /// The Flux revision of its spec crates: the one the installed
     /// flux-toolchain was built from, which its `verify.sh` requires.
     pub flux: String,
-    /// The nightly its `gate.sh` runs.
-    pub toolchain: String,
+    /// The Rust nightly the installed flux-toolchain names, which its
+    /// `gate.sh` runs on, read by `./verify.sh --toolchain` when it runs,
+    /// so no file holds it: read to compare a gate's own with, none when
+    /// not read.
+    pub toolchain: Option<String>,
     /// The commit of Homebrew's `sunfmin/tap` its CI installs the fits
     /// from, as this host has the tap: read when `new` runs, none when it
     /// was not read.
@@ -206,13 +209,13 @@ pub struct Pins {
 
 impl Pins {
     /// What this binary pins a tool to: the commit it was built from, this
-    /// workspace's Flux and nightly; no tap. The effect crate pins Flux at
+    /// workspace's Flux; no tap, no nightly. The effect crate pins Flux at
     /// the installed toolchain's revision where brew names one.
     pub fn current() -> Pins {
         Pins {
             agent_cli: String::from(AGENT_CLI_COMMIT),
             flux: String::from(env!("AGENT_CLI_FLUX_REV")),
-            toolchain: String::from(env!("AGENT_CLI_TOOLCHAIN")),
+            toolchain: None,
             tap: None,
         }
     }
@@ -385,7 +388,6 @@ fn files(tool: &Name, chosen: &[Capability], release: bool, pins: &Pins) -> Vec<
         ("{{skeleton}}", skeleton.as_str()),
         ("{{agent_cli}}", pins.agent_cli.as_str()),
         ("{{flux}}", pins.flux.as_str()),
-        ("{{toolchain}}", pins.toolchain.as_str()),
         ("{{tap}}", pins.tap.as_deref().unwrap_or(NO_TAP)),
     ];
     // A section may also be kept by the tool's release: `{{#release}}`.

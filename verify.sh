@@ -11,6 +11,12 @@
 #   ./verify.sh first           check the functions whose path contains a name
 #   ./verify.sh <cargo flux arguments>
 #   ./verify.sh --gate          check every Flux crate whole, as gate.sh does
+#   ./verify.sh --toolchain     print the Rust nightly the gate runs on
+#
+# The gate runs on one nightly, the one the installed toolchain names (its
+# share/flux-toolchain/inputs.json, "rust"), so it moves when the toolchain
+# moves: --toolchain prints it, read without the tap, and refuses while rustup
+# lacks it or a component the gate runs, naming the line that installs it.
 #
 # Before each crate it prints `verify: checking <its directory>` on stdout.
 # Flux summarises each dependency too: a crate's summary is the last one
@@ -34,14 +40,32 @@ if [ -z "$brew" ]; then
     echo "verify: Flux comes from Homebrew's $formula, and no brew is on the PATH, in ~/homebrew or in /opt/homebrew: install Homebrew, then: brew install $formula" >&2
     exit 1
 fi
-# The tap is read fresh before it is compared with: the newest is the newest
-# the tap has now. A host that cannot reach it compares with what it last read.
-"$brew" update --quiet >/dev/null 2>&1 ||
-    echo "verify: brew update failed: $formula is compared with the tap as this host last read it" >&2
 if ! "$brew" list --versions "$formula" 2>/dev/null | grep -q .; then
     echo "verify: $formula is not installed. Install it: brew install $formula" >&2
     exit 1
 fi
+prefix=$("$brew" --prefix "$formula")
+inputs=$prefix/share/flux-toolchain/inputs.json
+if [ "${1:-}" = --toolchain ]; then
+    rust=$(sed -n 's/^ *"rust": *"\(nightly-[0-9-]*\)".*/\1/p' "$inputs" 2>/dev/null) || rust=
+    if [ -z "$rust" ]; then
+        echo "verify: $formula names no Rust nightly in $inputs. Reinstall it: brew reinstall $formula" >&2
+        exit 1
+    fi
+    has=$(rustup component list --installed --toolchain "$rust" 2>/dev/null) || has=
+    for component in rustfmt clippy llvm-tools; do
+        if ! echo "$has" | grep -q "^$component"; then
+            echo "verify: the gate runs on $rust, the Rust nightly $formula names, and rustup lacks it or its $component. Install it: rustup toolchain install $rust --profile minimal --component rustfmt,clippy,llvm-tools-preview" >&2
+            exit 1
+        fi
+    done
+    echo "$rust"
+    exit 0
+fi
+# The tap is read fresh before it is compared with: the newest is the newest
+# the tap has now. A host that cannot reach it compares with what it last read.
+"$brew" update --quiet >/dev/null 2>&1 ||
+    echo "verify: brew update failed: $formula is compared with the tap as this host last read it" >&2
 if "$brew" outdated --quiet "$formula" 2>/dev/null | grep -q .; then
     echo "verify: $formula $("$brew" list --versions "$formula" | cut -d' ' -f2-) is not the newest the tap has. Upgrade it: brew upgrade $formula" >&2
     exit 1
@@ -49,10 +73,9 @@ fi
 # The Flux crates the tree depends on are at the revision this toolchain was
 # built from, as its share/flux-toolchain/inputs.json records it: spec crates
 # from another revision fail in ways that look like the crate's own bug.
-prefix=$("$brew" --prefix "$formula")
-built=$(sed -n 's/^ *"flux": *"\([0-9a-f]\{40\}\)".*/\1/p' "$prefix/share/flux-toolchain/inputs.json" 2>/dev/null) || built=
+built=$(sed -n 's/^ *"flux": *"\([0-9a-f]\{40\}\)".*/\1/p' "$inputs" 2>/dev/null) || built=
 if [ -z "$built" ]; then
-    echo "verify: $formula names no Flux revision in $prefix/share/flux-toolchain/inputs.json. Reinstall it: brew reinstall $formula" >&2
+    echo "verify: $formula names no Flux revision in $inputs. Reinstall it: brew reinstall $formula" >&2
     exit 1
 fi
 pinned=$(sed -n 's|.*git = "https://github.com/flux-rs/flux.git", rev = "\([^"]*\)".*|\1|p' Cargo.toml crates/*/Cargo.toml 2>/dev/null | sort -u | grep -vx "$built" | paste -sd' ' -)

@@ -2,7 +2,7 @@
 
 The owner asked for `agent-cli new` (Felix, 2026-12-04, control-center session), the core skeleton first, `--with` only recorded, every other answer "按推荐".
 
-So each file `new` writes is a template in `crates/agent-cli-skeleton/templates/`, embedded in the binary: the one home of how a new tool's files look. `verify.sh` is not a template: the skeleton embeds this repo's own. What a new tool is pinned to is read at build time from its one home here: agent-help at the commit the binary is built from, Flux at this workspace's revision, the nightly `gate.sh` names.
+So each file `new` writes is a template in `crates/agent-cli-skeleton/templates/`, embedded in the binary: the one home of how a new tool's files look. `verify.sh` is not a template: the skeleton embeds this repo's own. What a new tool is pinned to is read at build time from its one home here: agent-help at the commit the binary is built from, Flux at this workspace's revision. The nightly its gate runs on is no pin: the gate reads it from the installed flux-toolchain when it runs (ADR 0016).
 
 `./gate.sh` writes the bare sample, `agent-cli new demo`, into a temp dir and runs its `./gate.sh`, which must be green: a broken template cannot land. The sample takes this tree's agent-help by path, the one line the gate changes, since the commit it pins is not on GitHub until it lands, and cargo fetches a pinned commit even when a `[patch]` replaces it.
 

@@ -145,7 +145,7 @@ pub(crate) fn survey(
 }
 
 /// What `tree`'s files are pinned to: its Cargo.toml's agent-cli commit and
-/// Flux revision, its gate.sh's nightly; this binary's where it names none.
+/// Flux revision; this binary's where it names none.
 fn pinned(tree: &impl Tree) -> Pins {
     let mut pins = Pins::current();
     let manifest = tree.read("Cargo.toml").unwrap_or_default();
@@ -159,13 +159,6 @@ fn pinned(tree: &impl Tree) -> Pins {
             Some(rev) if line.starts_with("flux-core = ") => pins.flux = rev,
             _ => {}
         }
-    }
-    let gate = tree.read("gate.sh").unwrap_or_default();
-    if let Some(toolchain) = gate
-        .lines()
-        .find_map(|line| line.strip_prefix("RUSTUP_TOOLCHAIN="))
-    {
-        pins.toolchain = String::from(toolchain);
     }
     pins
 }
