@@ -19,6 +19,9 @@ use agent_cli_runtime::input::{Format, Stamped};
 // {{#jobs}}
 use agent_cli_runtime::jobs::{JobCommand, Reply, Wait};
 // {{/jobs}}
+// {{#operators}}
+use agent_cli_runtime::operator::{self, Confirm, Needs, Operated, OperatorCommand, ROLES};
+// {{/operators}}
 // {{#session}}
 use agent_cli_runtime::session::{self, SessionCommand};
 // {{/session}}
@@ -99,7 +102,60 @@ pub enum Request {
     /// `{{name}} whoami`: who calls.
     Whoami,
     // {{/session}}
+    // {{#operators}}
+    /// `{{name}} purge <id>`: removes an entry for good, irreversible, so
+    /// planned first; `confirm`, the plan it runs.
+    Purge {
+        id: i64,
+        #[serde(flatten)]
+        confirm: Confirm,
+    },
+    /// `{{name}} operator <verb>`.
+    Operator(OperatorCommand),
+    // {{/operators}}
 }
+// {{#operators}}
+
+/// What each command needs of its caller: the least role that may call
+/// it, and whether it reads, writes or writes for good. A server checks it
+/// before `handle` runs, and audits every write.
+impl Operated for Request {
+    fn needs(&self) -> Needs {
+        let [reader, support, admin] = ROLES;
+        match self {
+            Request::Doctor | Request::DbExport | Request::Get { .. } => Needs::read(reader),
+            Request::Add { .. } | Request::Remove { .. } => Needs::write(support),
+            Request::Purge { .. } => Needs::irreversible(admin),
+            // {{#jobs}}
+            Request::Fill { .. } => Needs::write(support),
+            Request::Job(JobCommand::Cancel { .. } | JobCommand::Resume { .. }) => {
+                Needs::write(support)
+            }
+            Request::Job(_) => Needs::read(reader),
+            // {{/jobs}}
+            // {{#stream}}
+            Request::Count { .. } => Needs::read(reader),
+            // {{/stream}}
+            // {{#session}}
+            Request::Login { .. } => Needs::write(admin),
+            Request::Session(SessionCommand::Revoke { .. }) => Needs::write(reader),
+            // A refresh and a logout carry a refresh token, which an audit
+            // row would keep: the audit does not take them.
+            Request::Session(_) | Request::Whoami => Needs::read(reader),
+            // {{/session}}
+            Request::Operator(command) => command.needs(),
+        }
+    }
+
+    fn confirm(&mut self) -> Option<String> {
+        match self {
+            Request::Purge { confirm, .. } => confirm.take(),
+            Request::Operator(command) => command.confirm(),
+            _ => None,
+        }
+    }
+}
+// {{/operators}}
 // {{#session}}
 
 /// Who calls a command, as `handle` takes it beside the `Request`: it
@@ -126,6 +182,21 @@ pub enum Caller {
 pub enum Answer {
     /// `doctor`'s answer: each finding with its fix.
     Doctor { findings: Vec<Finding> },
+    // {{#operators}}
+    /// An `operator` command's answer, and an irreversible command's plan:
+    /// ahead of any variant that would read its JSON.
+    Operator(operator::Reply),
+    /// `purge`'s answer, and its plan: the entry it removed for good, or
+    /// would, and why it cannot be undone.
+    Purged {
+        purged: i64,
+        changed: bool,
+        #[serde(default, skip_serializing_if = "Undo::is_unchanged")]
+        undo: Undo,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        irreversible: Option<String>,
+    },
+    // {{/operators}}
     // {{#db|postgres}}
     /// `db export`'s answer: the store's version and each table's rows.
     Exported {
@@ -375,6 +446,26 @@ impl Answer {
         let changed = text.is_some();
         Answer::Removed(Added { id, changed, undo })
     }
+    // {{#operators}}
+
+    /// What `purge` answers of entry `id`, decided from whether it was
+    /// there, `changed`: a plan and its run answer it alike, so the plan's
+    /// confirm runs what the operator read.
+    pub fn purged(id: i64, changed: bool) -> Answer {
+        let (undo, irreversible) = if changed {
+            let why = format!("a purged entry is gone: `{BINARY} add` adds it again");
+            (Undo::Irreversible, Some(why))
+        } else {
+            (Undo::Unchanged, None)
+        };
+        Answer::Purged {
+            purged: id,
+            changed,
+            undo,
+            irreversible,
+        }
+    }
+    // {{/operators}}
 
     /// The answer when `add --id` asks for `id`, which another entry has.
     fn id_taken(id: i64) -> Answer {
@@ -451,6 +542,14 @@ impl From<Reply> for Answer {
     }
 }
 // {{/jobs}}
+// {{#operators}}
+
+impl From<operator::Reply> for Answer {
+    fn from(reply: operator::Reply) -> Answer {
+        Answer::Operator(reply)
+    }
+}
+// {{/operators}}
 // {{#session}}
 
 impl From<session::Reply> for Answer {

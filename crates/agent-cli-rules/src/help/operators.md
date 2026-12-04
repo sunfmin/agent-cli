@@ -1,6 +1,6 @@
 A tool with `operators` is run by its operators, the people of its back office and the AI they drive, through its client (`remote`, [serve](help:serve)): each holds a credential of their own with a role, each command declares the role it needs, every write is a row of an audit only ever appended to, and an irreversible command answers its plan before it runs.
 
-The capability needs a store, `db` or `postgres`, and `serve`. It is the runtime's feature `operators`, which a tool wires by hand: `agent-cli new` does not write it yet. Its credentials are an operator's, apart from the users' sessions ([sessions](help:sessions)): a tool may have both.
+The capability needs a store, `db` or `postgres`, and `serve`: `agent-cli new --with operators` and `add operators` bring `serve`, and `db` when the tool has neither store. It is the runtime's feature `operators`. Its credentials are an operator's, apart from the users' sessions ([sessions](help:sessions)): a tool may have both, and then its server's authenticator verifies either, an operator's credential first, a user dispatched as `user:<id>` with the least role.
 
 ## Credentials and roles
 

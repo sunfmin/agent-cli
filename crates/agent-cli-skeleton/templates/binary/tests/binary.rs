@@ -47,6 +47,12 @@ const KEYS: (&str, &str) = (
     "test=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
 );
 // {{/session}}
+// {{#operators}}
+
+/// The environment variable that holds the operator's credential a client
+/// sends.
+const OPERATOR_TOKEN: &str = "{{env}}OPERATOR_TOKEN";
+// {{/operators}}
 // {{#db}}
 
 /// A store of one test's own, in a directory removed when it ends; the
@@ -376,6 +382,7 @@ fn count_prints_an_event_each_line_then_its_answer() {
 #[test]
 fn a_refresh_token_used_twice_ends_its_session() {
     let store = Store::new("session");
+    // {{^operators}}
     if std::env::var_os("{{env}}SERVER").is_some() {
         // Served, the pattern's login is the operator's alone, and the
         // caller is the user of the token `gate.sh` issued.
@@ -387,6 +394,11 @@ fn a_refresh_token_used_twice_ends_its_session() {
         assert_eq!(code, 0);
         return;
     }
+    // {{/operators}}
+    // {{#operators}}
+    // Served, the caller is the operator of the credential `gate.sh`
+    // issued, whose role may log a user in.
+    // {{/operators}}
     let (issued, code) = run(binary(&store, &["login", "--user", "ada"]));
     assert_eq!(
         (issued["user"].as_str(), code),
@@ -408,8 +420,90 @@ fn a_refresh_token_used_twice_ends_its_session() {
     );
     let whoami = run(binary(&store, &["whoami"]));
     assert_eq!(whoami, (serde_json::json!({ "whoami": "operator" }), 0));
+    // {{#operators}}
+    if std::env::var_os("{{env}}SERVER").is_some() {
+        // Without an operator's credential, the caller is the user its
+        // access token names: the server takes either.
+        let access = next["access"].as_str().expect("its access token");
+        let mut user = binary(&store, &["whoami", "--token", access]);
+        user.env_remove(OPERATOR_TOKEN);
+        let whoami = serde_json::json!({ "whoami": { "user": "ada" } });
+        assert_eq!(run(user), (whoami, 0));
+    }
+    // {{/operators}}
 }
 // {{/session}}
+// {{#operators}}
+
+/// The code of `answer`'s first fault, and the exit code.
+fn refusal(answer: &(serde_json::Value, i32)) -> (serde_json::Value, i32) {
+    (answer.0["faults"][0]["code"].clone(), answer.1)
+}
+
+#[test]
+fn a_write_is_audited_and_purge_is_planned_then_confirmed() {
+    let store = Store::new("purge");
+    let nanos = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+    let text = format!("purge-{}-{nanos}", std::process::id());
+    let (added, code) = run(binary(&store, &["add", &text]));
+    assert_eq!(code, 0, "{added}");
+    let (audit, code) = run(binary(&store, &["operator", "audit"]));
+    assert_eq!(code, 0, "{audit}");
+    let rows = audit["rows"].as_array().expect("its rows");
+    let audited = rows.iter().any(|row| {
+        let request = row["request"].as_str().expect("its request");
+        row["command"] == "/add" && request.contains(&text)
+    });
+    assert!(audited, "the write is not in the audit: {audit}");
+    let id = added["id"].to_string();
+    let export = || entries(&run(binary(&store, &["db", "export"])).0, &text);
+    let (planned, code) = run(binary(&store, &["purge", &id]));
+    assert_eq!(
+        (planned["changed"].as_bool(), code),
+        (Some(false), 0),
+        "{planned}"
+    );
+    assert_eq!(planned["plan"]["purged"], added["id"], "{planned}");
+    assert_eq!(export(), [added["id"].clone()], "a plan removed the entry");
+    let plan = planned["plan_id"].as_str().expect("its plan's id");
+    let confirmed = run(binary(&store, &["purge", &id, "--confirm", plan]));
+    assert_eq!(confirmed, (planned["plan"].clone(), 0));
+    assert!(export().is_empty(), "the confirmed plan left the entry");
+    let again = run(binary(&store, &["purge", &id, "--confirm", plan]));
+    assert_eq!(refusal(&again), (serde_json::json!("plan_used"), 1));
+}
+
+#[test]
+fn a_role_below_what_a_command_needs_is_refused() {
+    let store = Store::new("roles");
+    let nanos = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+    let operator = format!("reader-{}-{nanos}", std::process::id());
+    let issue = [
+        "operator",
+        "issue",
+        "--operator",
+        &operator,
+        "--role",
+        "reader",
+    ];
+    let (issued, code) = run(binary(&store, &issue));
+    assert_eq!(code, 0, "{issued}");
+    if std::env::var_os("{{env}}SERVER").is_none() {
+        // In this process the caller is this machine's operator, with the
+        // highest role: only a server reads a credential.
+        return;
+    }
+    let token = issued["token"].as_str().expect("its token");
+    let as_reader = |args: &[&str]| {
+        let mut command = binary(&store, args);
+        command.env(OPERATOR_TOKEN, token);
+        run(command)
+    };
+    let refused = as_reader(&["add", &operator]);
+    assert_eq!(refusal(&refused), (serde_json::json!("role_needed"), 1));
+    assert_eq!(as_reader(&["doctor"]).1, 0, "a reader may read");
+}
+// {{/operators}}
 // {{#serve}}
 
 /// Only a build with `serve` or `remote` has the HTTP API: `gate.sh` runs it
