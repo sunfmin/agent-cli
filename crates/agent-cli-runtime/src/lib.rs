@@ -13,7 +13,9 @@
 //! - `serve`: [`serve::Server`], which serves the tool's `handle` over HTTP,
 //!   one `POST` path per command of its clap tree, and [`serve::call`], the
 //!   client that carries a `Request` to it and its `Answer` back;
-//!   [`serve::Api`] lists those paths, for `<name> help api`.
+//!   [`serve::Api`] lists those paths, for `<name> help api`, and answers
+//!   them as an OpenAPI 3.1 document, for `<name> help openapi`, its
+//!   schemas derived from the tool's `Request` and `Answer` by `schemars`.
 //! - `jobs` (beside `db` or `postgres`): [`jobs::Jobs`], a long command
 //!   queued as a row of the store and run by a process of its own,
 //!   `<name> job run <id>`, with a lease, checkpointed steps, resume and a
@@ -43,6 +45,7 @@
 //! in its own process and against a served copy of itself.
 
 pub use agent_cli_runtime_pure::*;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "db")]
@@ -93,7 +96,7 @@ pub trait Outcome {
 /// `#[serde(default, skip_serializing_if = "Undo::is_unchanged")] undo: Undo`,
 /// and, when it is [`Undo::Irreversible`], an `irreversible` beside it that
 /// says why.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Undo {
     /// The write changed nothing: it answers no `undo`.
@@ -116,9 +119,10 @@ impl Undo {
 }
 
 /// One fault of a refusal, as the output contract prints it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Fault {
     /// The refusal's code, e.g. `store_newer`.
+    #[schemars(schema_with = "runtime_code")]
     pub code: String,
     /// What was refused.
     pub message: String,
@@ -128,7 +132,7 @@ pub struct Fault {
 
 /// A refused answer as the output contract prints it:
 /// `{"error": "<summary>", "faults": [{"code", "message", "fix"}]}`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Refused {
     /// The summary.
     pub error: String,
@@ -160,4 +164,23 @@ impl Outcome for Refused {
     fn http_status(&self) -> u16 {
         status_of(self.faults.first().map_or("", |fault| fault.code.as_str()))
     }
+}
+
+/// The JSON Schema of a fault's code: one of the runtime's refusal codes,
+/// then one of `own`, a tool's own table of refusals, in their order, each
+/// once.
+pub fn code_schema(own: &[Entry]) -> schemars::Schema {
+    let mut codes: Vec<&str> = Vec::new();
+    for entry in Refusal::ENTRIES.iter().chain(own) {
+        if !codes.contains(&entry.name) {
+            codes.push(entry.name);
+        }
+    }
+    schemars::json_schema!({ "type": "string", "enum": codes })
+}
+
+/// The schema of [`Fault::code`]: a runtime fault has only the runtime's
+/// codes.
+fn runtime_code(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    code_schema(&[])
 }

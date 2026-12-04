@@ -632,9 +632,12 @@ fn another_server_s_runner_takes_a_killed_runner_s_job(db: &Db) {
         b.run(&["job", "wait", job]),
         (json!({"imported": [1, 2, 3]}), 0)
     );
-    // Its steps 0 and 1 (killed in it), the other job's 0, its 1 again and 2.
+    // Its step 0, and 1 when the kill came after it began; then the other
+    // job's 0, and its own 1 and 2: its step 0 not run again.
     let ran = ran(&a);
-    assert_eq!(ran, [0, 1, 0, 1, 2].map(|step| json!(step)), "{ran:?}");
+    let count = |step: i64| ran.iter().filter(|ran| **ran == json!(step)).count();
+    assert_eq!((count(0), count(2)), (2, 1), "{ran:?}");
+    assert!(ran.ends_with(&[0, 1, 2].map(|step| json!(step))), "{ran:?}");
 }
 
 on_each_store! {

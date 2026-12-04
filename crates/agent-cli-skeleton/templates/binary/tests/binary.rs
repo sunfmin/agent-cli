@@ -329,3 +329,30 @@ fn count_prints_an_event_each_line_then_its_answer() {
     );
 }
 // {{/stream}}
+// {{#serve}}
+
+/// Only a build with `serve` or `remote` has the HTTP API: `gate.sh` runs it
+/// from both.
+#[cfg(any(feature = "serve", feature = "remote"))]
+#[test]
+fn help_openapi_has_each_path_help_api_lists_and_no_other() {
+    let api = Command::new(BINARY).args(["help", "api"]).output().unwrap();
+    let api = String::from_utf8(api.stdout).unwrap();
+    let mut listed: Vec<&str> = api
+        .lines()
+        .filter_map(|line| line.strip_prefix("- `POST "))
+        .filter_map(|line| line.split('`').next())
+        .collect();
+    listed.sort_unstable();
+    let mut openapi = Command::new(BINARY);
+    openapi.args(["help", "openapi"]);
+    let (openapi, code) = run(openapi);
+    let paths = openapi["paths"].as_object().expect("its paths");
+    let paths: Vec<&str> = paths.keys().map(String::as_str).collect();
+    assert_eq!((paths, code), (listed, 0));
+    assert_eq!(openapi["openapi"], "3.1.0");
+    let schemas = &openapi["components"]["schemas"];
+    assert!(schemas["Request"]["oneOf"].is_array());
+    assert!(schemas["Answer"]["anyOf"].is_array());
+}
+// {{/serve}}

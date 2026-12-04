@@ -1,0 +1,10 @@
+{
+  "tree": "7b648adf0ed428dec789c2622a0e29a927d9e453+d1fba762150c532c",
+  "lines": 15,
+  "serves": "agent-cli#55",
+  "considered": "serve::Api::markdown and api_item, the same walk of the clap tree, which openapi reuses through Api's commands; serde_json Values built by hand for the schemas, rejected as a second home of each type; narrowing each operation's body to its Request variant, rejected since the server accepts any Request on any path; a runtime cargo feature for schemars, rejected for more template branches",
+  "reviewer": "codex:01a23f97-baa4-7963-90f7-5edff47980a8:default",
+  "author": "claude-code:90f83df9-983c-5361-9e02-f798afd2aab2:opus",
+  "cut": "In crates/agent-cli-runtime/src/serve.rs, generate the inline Refused schema with Refused::json_schema, replace only its code enum, and build the shared refusal response once before the route loop. In crates/agent-cli-runtime/src/lib.rs, share the ordered fault-code list between the runtime derive and OpenAPI. In crates/agent-cli-skeleton/templates/binary/src/lib.rs, dispatch both HTTP help topics in one feature-gated match. In crates/agent-cli-runtime/tests/openapi.rs, reuse one compiled validator and one CLI document for the valid case and both invalid variants.",
+  "answer": "Done: Refused::json_schema with only the code enum replaced, and the refused response built once before the loop; the two help topics are one cfg-gated match; one test compiles the validator once and checks the document and its two broken copies. The fault-code list was already shared: Fault's schema_with (runtime_code) calls code_schema(&[]), the same function openapi calls with the tool's own table. What remains is the OpenAPI builder, the Stamped schema, the tests the issue's acceptance asks for, and the verify.sh guard that keeps not(flux) to the JsonSchema derive."
+}
