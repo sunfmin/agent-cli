@@ -62,3 +62,65 @@ fn with_no_db_the_store_is_in_the_data_directory() {
         "{path:?}"
     );
 }
+
+/// How many open a store not yet made at once, in the tests below.
+const AT_ONCE: usize = 16;
+
+#[test]
+fn a_store_not_yet_made_opened_from_many_threads_at_once_is_made_once() {
+    let db = scratch("threads").join("threads.db");
+    let steps = ["CREATE TABLE ran (step)", "INSERT INTO ran VALUES (2)"];
+    let start = std::sync::Barrier::new(AT_ONCE);
+    let opened: Vec<_> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..AT_ONCE)
+            .map(|_| {
+                scope.spawn(|| {
+                    start.wait();
+                    Store::open("threads", Some(&db), &steps).map(drop)
+                })
+            })
+            .collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    for open in &opened {
+        assert!(open.is_ok(), "{opened:?}");
+    }
+    let export = Store::open("threads", Some(&db), &steps)
+        .unwrap()
+        .export()
+        .unwrap();
+    assert_eq!(export["version"], 2);
+    assert_eq!(export["tables"]["ran"], json!([{"step": 2}]));
+}
+
+#[test]
+fn a_store_not_yet_made_opened_from_many_processes_at_once_is_made_once() {
+    let db = scratch("processes").join("notes.db");
+    let children: Vec<_> = (0..AT_ONCE)
+        .map(|i| {
+            std::process::Command::new(env!("CARGO_BIN_EXE_notes"))
+                .args(["note", "add", &i.to_string(), "--db", db.to_str().unwrap()])
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let answers: Vec<_> = children
+        .into_iter()
+        .map(|child| {
+            let output = child.wait_with_output().unwrap();
+            (
+                output.status.code(),
+                String::from_utf8(output.stdout).unwrap(),
+            )
+        })
+        .collect();
+    for (code, _) in &answers {
+        assert_eq!(*code, Some(0), "{answers:?}");
+    }
+    let notes: i64 = rusqlite::Connection::open(&db)
+        .unwrap()
+        .query_row("SELECT count(*) FROM note", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(notes, AT_ONCE as i64);
+}

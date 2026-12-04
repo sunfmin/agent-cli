@@ -4,10 +4,11 @@
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    time::Duration,
+    thread,
+    time::{Duration, Instant},
 };
 
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, types::ValueRef};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, TransactionBehavior, types::ValueRef};
 use serde_json::{Map, Value};
 
 use crate::{Places, Refusal, env_name, next_step, store_path};
@@ -38,9 +39,7 @@ impl Store {
         }
         let mut connection = Connection::open(&path).map_err(failed)?;
         connection.busy_timeout(BUSY).map_err(failed)?;
-        connection
-            .query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))
-            .map_err(failed)?;
+        wal(&connection)?;
         migrate(&mut connection, steps, Kept::UserVersion)?;
         #[cfg(feature = "jobs")]
         migrate(
@@ -121,6 +120,26 @@ impl Store {
             .collect::<Result<_, _>>()
             .map_err(failed)?;
         Ok(rows)
+    }
+}
+
+/// Puts the store in WAL. SQLite answers a connection that changes the
+/// journal mode while another holds the file busy at once, without waiting
+/// on the busy timeout, so a store not yet made, opened by many at once,
+/// would refuse all but one: each waits its turn here instead, up to
+/// [`BUSY`].
+fn wal(connection: &Connection) -> Result<(), Refusal> {
+    let start = Instant::now();
+    loop {
+        match connection.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(())) {
+            Err(error)
+                if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)
+                    && start.elapsed() < BUSY =>
+            {
+                thread::sleep(Duration::from_millis(1));
+            }
+            done => return done.map_err(failed),
+        }
     }
 }
 

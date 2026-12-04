@@ -8,7 +8,7 @@ A tool with `db` keeps its own data in one SQLite database that belongs to `hand
 
 ## Migrations
 
-- Opening the database migrates it, idempotently. Its version is SQLite's `user_version`; the steps are an ordered list in a pure crate, step `n` taking the store from version `n - 1` to `n`, each step and its `user_version` written in one transaction.
+- Opening the database migrates it, idempotently. Its version is SQLite's `user_version`; the steps are an ordered list in a pure crate, step `n` taking the store from version `n - 1` to `n`, each step and its `user_version` written in one transaction. Processes and threads that open it at once, a store not yet made included, each wait their turn, so it is made and migrated once and nothing opens it first to warm it.
 - A store at a version newer than the binary knows is refused: `store_newer`, its fix to upgrade the tool. It is never written by an older binary.
 - Steps are only appended: a released step is never edited, since stores already past it will not run it again.
 
