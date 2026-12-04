@@ -64,7 +64,7 @@ agent-cli new [OPTIONS] <NAME>
 
 Adds one capability to a tool `agent-cli new` made: what `upgrade` does, with the capability chosen too.
 
-It reads the tool's repository at `--dir`, `.` when not given, and rewrites whole each file of the skeleton still headed as the skeleton's with what `agent-cli new --with` its capabilities and this one writes, then adds the capability to `agent-cli.toml`. A file the tool made its own is never written: each that the capability's sections change is a finding naming it. `jobs` brings `db`. Run again, it writes nothing more. It answers as `upgrade` does, and refuses as it does, or with `unknown_capability`.
+It reads the tool's repository at `--dir`, `.` when not given, and rewrites whole each file of the skeleton still headed as the skeleton's with what `agent-cli new --with` its capabilities and this one writes, then adds the capability to `agent-cli.toml`. A file the tool made its own is never written: each that the capability's sections change is a finding naming it, with `"diff"` beside its `finding` and `fix`, what those sections change in what `agent-cli new` writes there, a unified diff from the repository's root that `git apply` takes while the file is still as `new` wrote it but the header. `jobs` brings `db`. Run again, it writes nothing more. It answers as `upgrade` does, and refuses as it does, or with `unknown_capability`.
 
 ##### Usage
 

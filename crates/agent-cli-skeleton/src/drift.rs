@@ -508,6 +508,7 @@ pub(crate) fn of_new(tree: &impl Tree, pins: &Pins) -> Vec<Finding> {
     doctor(tree, pins)
         .into_iter()
         .map(|drift| Finding {
+            diff: None,
             finding: drift.finding,
             fix: drift.fix,
         })

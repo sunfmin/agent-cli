@@ -53,6 +53,7 @@ pub(crate) fn succeed(
 /// The finding that `program args` failed in `dir`, saying `why`.
 pub(crate) fn failed(program: &str, args: &[&str], dir: &Path, why: &str, fix: &str) -> Finding {
     Finding {
+        diff: None,
         finding: format!(
             "`{program} {}` failed in {}: {why}",
             args.join(" "),
