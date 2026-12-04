@@ -185,7 +185,7 @@ verify --gate && fail "a gate run passed a function hidden from Flux"
 said "must not hide code from Flux"
 said "crates/one/src/lib.rs:1"
 verify || fail "a run by hand refused a function hidden from Flux"
-printf '#[cfg_attr(not(flux), derive(schemars::JsonSchema))]\npub struct Request;\n' >"$tmp/repo/crates/one/src/lib.rs"
+printf '//! A comment may say not(flux).\n#[cfg_attr(not(flux), derive(schemars::JsonSchema))]\npub struct Request;\n' >"$tmp/repo/crates/one/src/lib.rs"
 verify --gate || fail "a gate run refused a JsonSchema derive outside Flux"
 rm -r "$tmp/repo/crates/one/src"
 # A refinement error on crate one stops the run: crate two is not checked.

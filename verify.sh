@@ -158,7 +158,8 @@ fi
 if [ -n "$gate" ]; then
     hidden=$(for manifest in $crates; do
         grep -rn "not(flux)" "${manifest%/Cargo.toml}" --include="*.rs" 2>/dev/null || true
-    done | grep -vF "#[cfg_attr(not(flux), derive(schemars::JsonSchema))]" || true)
+    done | grep -v "^[^:]*:[0-9]*:[[:space:]]*//" |
+        grep -vF "#[cfg_attr(not(flux), derive(schemars::JsonSchema))]" || true)
     [ -z "$hidden" ] || {
         echo "verify: a Flux crate must not hide code from Flux behind not(flux), but a JsonSchema derive (#[cfg_attr(not(flux), derive(schemars::JsonSchema))]):" >&2
         echo "$hidden" >&2
