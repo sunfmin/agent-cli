@@ -14,6 +14,22 @@ use crate::fault::{Fault, Faults};
 /// out: past it, the command is two jobs, or asks for what it could detect.
 pub const MAX_OPTIONS: usize = 9;
 
+/// The help heading of a command's field flags, which [`MAX_OPTIONS`] does
+/// not count: each takes a value and sets one field of the record the command
+/// writes, such as a provider's `--auth-url <URL>`, and chooses nothing of
+/// what the command does. A switch under it still counts.
+///
+/// ```
+/// use clap::{Arg, ArgAction};
+///
+/// let auth_url = Arg::new("auth_url")
+///     .long("auth-url")
+///     .help_heading(agent_help::FIELDS)
+///     .action(ArgAction::Set);
+/// assert_eq!(auth_url.get_help_heading(), Some("Fields"));
+/// ```
+pub const FIELDS: &str = "Fields";
+
 /// `--dry-run`: the command decides and answers as it would, and writes
 /// nothing. Flatten it into a command that writes:
 ///
@@ -127,7 +143,7 @@ pub fn env_name(name: &str, what: &str) -> String {
 
 /// Pushes a fault for each command of `tree`, a built command tree, that
 /// declares a shared flag by hand, or takes more than [`MAX_OPTIONS`]
-/// options of its own.
+/// options of its own, its [`FIELDS`] aside.
 pub(crate) fn options(tree: &Command, faults: &mut Faults) {
     let table = table();
     walk(tree, tree.get_name(), &BTreeSet::new(), &table, faults);
@@ -150,7 +166,9 @@ fn walk(
             arg.get_action(),
             ArgAction::Help | ArgAction::HelpShort | ArgAction::HelpLong | ArgAction::Version
         );
-        if clap_s_own || arg.is_positional() || inherited.contains(id) {
+        let field = arg.get_help_heading() == Some(FIELDS)
+            && matches!(arg.get_action(), ArgAction::Set | ArgAction::Append);
+        if clap_s_own || field || arg.is_positional() || inherited.contains(id) {
             continue;
         }
         own = own.saturating_add(1);

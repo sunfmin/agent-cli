@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use agent_help::{All, Db, DryRun, Fault, Help, MAX_OPTIONS, Places, check};
+use agent_help::{All, Db, DryRun, FIELDS, Fault, Help, MAX_OPTIONS, Places, check};
 use clap::{Arg, ArgAction, CommandFactory, Parser, Subcommand};
 
 /// Keeps plans.
@@ -183,6 +183,62 @@ fn a_command_over_the_bound_is_refused_naming_it_and_its_count() {
     check(&Help::new(tool(MAX_OPTIONS))).unwrap();
 
     let error = check(&Help::new(tool(MAX_OPTIONS + 1))).unwrap_err();
+    assert_eq!(
+        error.faults(),
+        [Fault::TooManyOptions {
+            command: "plans add".into(),
+            options: MAX_OPTIONS + 1,
+            most: MAX_OPTIONS,
+        }]
+    );
+}
+
+#[test]
+fn a_command_s_field_flags_do_not_count_and_a_switch_among_them_does() {
+    // Shaped like sesame's `provider add <name>`: a flag per field of the
+    // record it writes, each taking a value, and options of its own beside.
+    let fields = |n: usize| {
+        (0..n).map(|i| {
+            let name = named(format!("f{i}"));
+            let action = if i % 2 == 0 {
+                ArgAction::Set
+            } else {
+                ArgAction::Append
+            };
+            Arg::new(name)
+                .long(name)
+                .help_heading(FIELDS)
+                .action(action)
+        })
+    };
+    let own = |n: usize| {
+        (0..n).map(|i| {
+            let name = named(format!("o{i}"));
+            Arg::new(name).long(name).action(ArgAction::Append)
+        })
+    };
+    let tool = |switch: bool| {
+        let mut add = clap::Command::new("add")
+            .about("Adds a provider.")
+            .next_help_heading("Run by the agent")
+            .arg(Arg::new("name").help("The name."))
+            .args(fields(31))
+            .args(own(MAX_OPTIONS));
+        if switch {
+            add = add.arg(
+                Arg::new("fast")
+                    .long("fast")
+                    .help_heading(FIELDS)
+                    .action(ArgAction::SetTrue),
+            );
+        }
+        clap::Command::new("plans")
+            .about("Keeps plans.")
+            .subcommand(add)
+    };
+    check(&Help::new(tool(false))).unwrap();
+
+    let error = check(&Help::new(tool(true))).unwrap_err();
     assert_eq!(
         error.faults(),
         [Fault::TooManyOptions {
