@@ -341,7 +341,9 @@ fn help_openapi_has_each_path_help_api_lists_and_no_other() {
         .filter_map(|line| line.split('`').next())
         .collect();
     listed.sort_unstable();
-    let (openapi, code) = run(Command::new(BINARY).args(["help", "openapi"]));
+    let mut openapi = Command::new(BINARY);
+    openapi.args(["help", "openapi"]);
+    let (openapi, code) = run(openapi);
     let paths = openapi["paths"].as_object().expect("its paths");
     let paths: Vec<&str> = paths.keys().map(String::as_str).collect();
     assert_eq!((paths, code), (listed, 0));
