@@ -127,6 +127,7 @@ It answers `{"findings": [{"rule": "…", "finding": "…", "fix": "…", "files
 - `skill`: There is no `skills/<name>/SKILL.md`.
 - `release`: The tool is released, and there is no `packaging/release.sh`.
 - `compose`: A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
+- `remote_shell`: A source of the tool runs a program that carries bytes to another machine, a remote shell or copy (ssh, scp, sftp, rsync): another machine is its caller's to reach, through a pipe or the tool's own `serve`.
 - `departure`: A `[[departure]]` names no rule of this table, or its `adr` is no file of the repository: it declares nothing.
 
 ##### Usage
@@ -281,6 +282,14 @@ A command's answer may become another command's input: a command that takes one 
 - A key that names a thing the next command takes as an argument is named as that argument: an answer's `id` feeds `--id`, not `entry_id`.
 - `agent_cli_runtime::input` (the runtime's `input` feature) is the one reader: `input::read::<T>(path)` reads `T`, a type of the pure crate that implements `input::Format` (its `KIND` and `VERSION`), refusing with the runtime's codes `bad_input`, `unknown_kind`, `unknown_version` and `unknown_field`; the producer's `Answer` holds it as `input::Stamped<T>`, which prints its kind and version. The skeleton's `db` pattern composes `add` into `get -` so.
 - A source that parses JSON from stdin other than through that reader is drift, `compose` ([alignment](help:alignment)).
+
+#### Another machine
+
+A tool reaches no other machine itself: how bytes get to another machine is its caller's choice, not the tool's.
+
+- A tool reads and writes the machine it runs on. Another machine is reached by its caller, through a pipe, `<tool> … | ssh <host> <tool> … -`, or through the tool's own `serve` and its HTTP transport ([serve](help:serve)).
+- A tool never runs a remote shell or copy program: `ssh`, `scp`, `sftp`, `rsync` or the like. A tool whose job is to call a service's API over HTTP is not caught by this rule.
+- A source that runs one of them is drift, `remote_shell` ([alignment](help:alignment)), named by its file and line; its tests drive what they like.
 
 ### `agent-cli help manual`
 

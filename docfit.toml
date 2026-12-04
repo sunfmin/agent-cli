@@ -32,4 +32,5 @@ ignore = [
 "docs/adr/0015-new-sets-a-tool-up-whole-and-its-seeds-are-the-tool-s-own.md" = "adr"
 "docs/adr/0016-the-gate-runs-on-the-nightly-the-flux-toolchain-names.md" = "adr"
 "docs/adr/0017-a-command-reads-another-s-answer-as-its-own-type-stamped-and-strict.md" = "adr"
+"docs/adr/0018-a-tool-reaches-no-other-machine-itself-its-caller-does.md" = "adr"
 "skills/agent-cli/.skill-spec.md" = "skill"
