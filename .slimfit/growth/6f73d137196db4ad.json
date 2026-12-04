@@ -1,0 +1,10 @@
+{
+  "tree": "a667c4c0a7db2a0eeb4a84f00cca4d1def6c818b+d1fba762150c532c",
+  "lines": 22,
+  "serves": "agent-cli#51",
+  "considered": "Reusing db.rs/pg.rs alone for the job SQL (they are the stores, not the job tables); one SQL text in the subset both dialects run; a generic Jobs<S> in place of a Queue trait object; keeping jobs on SQLite only, which the issue rules out",
+  "reviewer": "codex:01a23f9a-976b-7a81-9ff1-73336c45cfd4:default",
+  "author": "claude-code:c0887ab8-916c-59fa-a01c-d709db796021:opus",
+  "cut": "In jobs/sqlite.rs and jobs/postgres.rs, share the enqueue, event-read, claim, finish, and heartbeat SQL. SQLite already uses RETURNING for claims, so reuse the enqueue RETURNING query and bind shared placeholders by name. In jobs/run.rs and both adapters, replace the claim and before_step callbacks with shared functions called inside the existing transactions, then delete Pick and the Jobs::before_step wrapper. In agent-cli-runtime-pure/src/lib.rs, use may_start with the running count, then search queued or lost jobs for the preferred ID or fall back to the first eligible row. In tests/tool.rs, share the command setup between Via::run and streamed.",
+  "answer": "Made: the claim and before_step callbacks are now shared functions, to_take and still_runs, that each store calls inside its transaction; Pick and the Jobs::before_step wrapper are deleted. Made: Via::args builds a command's arguments for both Via::run and streamed. Not made: shared SQL between the stores. rusqlite and postgres bind parameters and read rows through different traits, so each statement still needs a body per store, and one shared text would save only the strings while tying every statement to the subset both dialects accept (no ::bigint, no SELECT FROM, booleans as 1 or true). Not made: the pure rewrite. job_to_take already calls may_start on the running count, and its single loop over the rows is what Flux checks (1 checked, 0 errors)."
+}
