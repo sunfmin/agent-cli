@@ -58,9 +58,9 @@ impl<'de, T: Format> Deserialize<'de> for Stamped<T> {
 pub fn read<T: Format>(from: &str) -> Result<T, Refusal> {
     let mut bytes = Vec::new();
     let read = if from == "-" {
-        std::io::stdin().lock().read_to_end(&mut bytes)
+        std::io::stdin().lock().read_to_end(&mut bytes).map(|_| ())
     } else {
-        std::fs::File::open(from).and_then(|mut file| file.read_to_end(&mut bytes))
+        std::fs::read(from).map(|read| bytes = read)
     };
     let from = if from == "-" { "on stdin" } else { from };
     read.map_err(|error| bad(from, error))?;

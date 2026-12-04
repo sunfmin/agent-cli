@@ -26,16 +26,14 @@ use agent_help::Help;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, error::ErrorKind};
 
 // Apart from the imports above, so its place does not hang on the name.
+// {{#db}}
+use {{crate}}_core::Added;
+// {{/db}}
 // {{#serve}}
 #[cfg(feature = "remote")]
 use {{crate}}_core::SERVER;
 // {{/serve}}
-// {{^db}}
 use {{crate}}_core::{Answer, Refusal, Request};
-// {{/db}}
-// {{#db}}
-use {{crate}}_core::{Added, Answer, Refusal, Request};
-// {{/db}}
 #[cfg(feature = "local")]
 use {{crate}}_service as service;
 

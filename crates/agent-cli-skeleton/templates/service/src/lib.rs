@@ -37,18 +37,16 @@ use agent_cli_runtime::jobs::{JobCommand, Jobs, Steps};
 use agent_cli_runtime::stream::Events;
 // {{/stream|jobs}}
 // {{#db}}
+use rusqlite::OptionalExtension;
 use rusqlite::TransactionBehavior::{Deferred, Immediate};
 // {{/db}}
 
 // Apart from the imports above, so its place does not hang on the name.
 // {{/db|stream}}
-// {{^db}}
-use {{crate}}_core::{Answer, Request};
-// {{/db}}
 // {{#db}}
-use {{crate}}_core::{Added, Answer, Request};
-use {{crate}}_core::{BINARY, Finding, STEPS};
+use {{crate}}_core::{Added, BINARY, Finding, STEPS};
 // {{/db}}
+use {{crate}}_core::{Answer, Request};
 // {{#db}}
 
 /// What the process that runs `handle` was given, on its own machine: where
@@ -204,11 +202,8 @@ fn get(process: &Process, id: i64) -> Result<Answer, Refusal> {
         .query_row("SELECT text FROM entry WHERE id = ?1", [id], |row| {
             row.get(0)
         })
-        .map(Some)
-        .or_else(|error| match error {
-            rusqlite::Error::QueryReturnedNoRows => Ok(None),
-            error => Err(failed(error)),
-        })?;
+        .optional()
+        .map_err(failed)?;
     Ok(Answer::Entry { id, text })
 }
 
