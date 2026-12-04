@@ -17,6 +17,7 @@ use agent_cli_runtime::jobs::{JobCommand, Reply, Wait};
 // {{#db|serve|stream}}
 use agent_cli_runtime::{Outcome, Refused};
 // {{/db|serve|stream}}
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The binary's name, as its messages write it.
@@ -38,7 +39,7 @@ pub const STEPS: &[&str] =
 // {{/db}}
 
 /// A command, as data: what the binary parsed, and the body of its HTTP call.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum Request {
     /// `{{name}} doctor`.
@@ -71,7 +72,7 @@ pub enum Request {
 }
 
 /// What a command answers: the one JSON object it prints.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Answer {
     /// `doctor`'s answer: each finding with its fix.
@@ -127,7 +128,7 @@ pub enum Answer {
 /// `add`'s answer: the entry's id, whether the store changed (or, with
 /// `--dry-run`, would), and, when it did, its undo (`agent-cli help
 /// state`). `get` reads it (`agent-cli help compose`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Added {
     pub id: i64,
@@ -143,14 +144,14 @@ impl Format for Added {
 
 // {{/db}}
 /// What `doctor` found, and the line that fixes it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Finding {
     pub finding: String,
     pub fix: String,
 }
 
 /// One reason a command was refused: its code, what happened, its fix.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Fault {
     pub code: Refusal,
     pub message: String,
@@ -158,7 +159,9 @@ pub struct Fault {
 }
 
 /// Why `{{name}}` refused a command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, agent_help::Help)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, agent_help::Help, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {
     /// The arguments do not parse: the message names what is wrong, and the command's `--help` says what it takes.

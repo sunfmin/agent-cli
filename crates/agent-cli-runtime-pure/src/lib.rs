@@ -15,7 +15,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use agent_help::{Db, Help, Table};
+use agent_help::{Db, Help};
+
+/// A table of refusals, such as [`Refusal`], and each of its entries: what a
+/// tool's `help openapi` lists its codes from.
+pub use agent_help::{Entry, Table};
 
 /// The exit code of every refusal: a refusal exits non-zero, and the runtime
 /// has no command whose job is to fail a hook.
@@ -28,6 +32,12 @@ pub const TIMED_OUT: u8 = 3;
 /// The one method of a tool's HTTP API: every command is a `POST` of its
 /// `Request` to its path.
 pub const METHOD: &str = "POST";
+
+/// The content type of a command's request and answer bodies.
+pub const JSON: &str = "application/json";
+
+/// The content type of a stream command's bodies: one JSON value per line.
+pub const NDJSON: &str = "application/x-ndjson";
 
 /// Why agent-cli-runtime refused: the codes a tool with `db` or `serve` may
 /// answer besides its own, each with its fix.

@@ -1,0 +1,199 @@
+//! `help openapi`: the HTTP API as an OpenAPI 3.1 document, derived from
+//! the tool's clap tree, as `help api` is, and from its `Request` and
+//! `Answer` types, by `schemars`. `notes` (`tests/bin/notes.rs`) answers
+//! it; `tests/openapi` holds OpenAPI 3.1's own schemas, so it is checked
+//! against them without the network.
+
+use std::process::Command;
+
+use agent_cli_runtime::{Entry, Refusal, Table, serve::Api};
+use schemars::JsonSchema;
+use serde_json::Value;
+
+/// Runs `notes help <topic>`: what it printed.
+fn help(topic: &str) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_notes"))
+        .args(["help", topic])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "notes help {topic} failed");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn openapi() -> Value {
+    serde_json::from_str(&help("openapi")).unwrap()
+}
+
+/// OpenAPI 3.1's schema of a document whose schemas are JSON Schema
+/// 2020-12 (its "schema-base"), each file of it under the URL it names.
+fn oas_schema() -> (boon::Schemas, boon::SchemaIndex) {
+    let files = [
+        include_str!("openapi/schema.json"),
+        include_str!("openapi/schema-base.json"),
+        include_str!("openapi/dialect-base.json"),
+        include_str!("openapi/meta-base.json"),
+    ];
+    let mut compiler = boon::Compiler::new();
+    for file in files {
+        let schema: Value = serde_json::from_str(file).unwrap();
+        let url = schema["$id"].as_str().unwrap().to_owned();
+        compiler.add_resource(&url, schema).unwrap();
+    }
+    let mut schemas = boon::Schemas::new();
+    let base = "https://spec.openapis.org/oas/3.1/schema-base/2022-10-07";
+    let index = compiler.compile(base, &mut schemas).unwrap();
+    (schemas, index)
+}
+
+#[test]
+fn notes_openapi_is_an_openapi_3_1_document() {
+    let (schemas, index) = oas_schema();
+    let document = openapi();
+    if let Err(error) = schemas.validate(&document, index) {
+        panic!("not an OpenAPI 3.1 document: {error:#}");
+    }
+}
+
+#[test]
+fn the_schema_refuses_what_is_not_an_openapi_3_1_document() {
+    let (schemas, index) = oas_schema();
+    let mut document = openapi();
+    document["openapi"] = Value::from("3.0.3");
+    assert!(schemas.validate(&document, index).is_err());
+    let mut document = openapi();
+    document["components"]["schemas"]["Request"] = Value::from(1);
+    assert!(schemas.validate(&document, index).is_err());
+}
+
+#[test]
+fn openapi_has_each_path_help_api_lists_and_no_other() {
+    let listed: Vec<String> = help("api")
+        .lines()
+        .map(|line| {
+            let path = line.strip_prefix("- `POST ").unwrap();
+            path[..path.find('`').unwrap()].to_owned()
+        })
+        .collect();
+    let document = openapi();
+    let paths: Vec<String> = document["paths"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect();
+    let mut sorted = listed.clone();
+    sorted.sort();
+    assert_eq!(paths, sorted);
+    assert_eq!(listed.len(), 11);
+    for path in &listed {
+        let operation = &document["paths"][path]["post"];
+        assert_eq!(operation["operationId"], path.as_str());
+    }
+}
+
+#[test]
+fn each_operation_takes_the_request_and_answers_the_answer_or_a_refusal() {
+    let document = openapi();
+    let add = &document["paths"]["/note/add"]["post"];
+    assert_eq!(add["summary"], "Adds a note.");
+    let json = |schema: &str| serde_json::json!({ "application/json": { "schema": { "$ref": format!("#/components/schemas/{schema}") } } });
+    assert_eq!(add["requestBody"]["content"], json("Request"));
+    assert_eq!(add["responses"]["200"]["content"], json("Answer"));
+    assert_eq!(add["responses"]["4XX"]["content"], json("Refusal"));
+    assert_eq!(add["responses"]["5XX"]["content"], json("Refusal"));
+    let count = &document["paths"]["/note/count"]["post"];
+    let ndjson = &count["requestBody"]["content"]["application/x-ndjson"]["schema"];
+    assert_eq!(ndjson["$ref"], "#/components/schemas/Request");
+    let request = &document["components"]["schemas"]["Request"]["oneOf"][0];
+    assert_eq!(request["properties"]["command"]["const"], "note_add");
+    assert_eq!(request["properties"]["text"]["type"], "string");
+}
+
+/// The codes a fault of `refusal` may have.
+fn codes(refusal: &Value) -> Vec<String> {
+    let code = &refusal["properties"]["faults"]["items"]["properties"]["code"];
+    let codes = code["enum"].as_array().unwrap();
+    codes
+        .iter()
+        .map(|code| code.as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_refusal_s_codes_are_the_runtime_s_then_the_tool_s_own() {
+    let runtime: Vec<String> = Refusal::ENTRIES
+        .iter()
+        .map(|entry| entry.name.to_owned())
+        .collect();
+    let document = openapi();
+    assert_eq!(
+        codes(&document["components"]["schemas"]["Refusal"]),
+        runtime
+    );
+    let own = [
+        Entry {
+            name: "usage",
+            markdown: "The arguments do not parse.",
+        },
+        Entry {
+            name: "store",
+            markdown: "The runtime's own code, listed once.",
+        },
+    ];
+    let document = Api::new(&tool(), &[]).openapi::<before::Request, Answer>(&own);
+    let mut expected = runtime;
+    expected.push("usage".to_owned());
+    assert_eq!(
+        codes(&document["components"]["schemas"]["Refusal"]),
+        expected
+    );
+}
+
+fn tool() -> clap::Command {
+    clap::Command::new("tool")
+        .version("1.2.3")
+        .about("Does one thing.")
+        .subcommand(clap::Command::new("add").about("Adds one."))
+}
+
+/// A tool's answer.
+#[derive(JsonSchema)]
+#[allow(dead_code)]
+struct Answer {
+    id: i64,
+}
+
+/// A tool's request, before a field is added to it.
+mod before {
+    #[derive(schemars::JsonSchema)]
+    #[serde(tag = "command", rename_all = "snake_case")]
+    #[allow(dead_code)]
+    pub enum Request {
+        Add { text: String },
+    }
+}
+
+/// The same request, `tag` added to `add`.
+mod after {
+    #[derive(schemars::JsonSchema)]
+    #[serde(tag = "command", rename_all = "snake_case")]
+    #[allow(dead_code)]
+    pub enum Request {
+        Add { text: String, tag: Option<String> },
+    }
+}
+
+#[test]
+fn a_field_added_to_the_request_is_in_the_document_and_nothing_else() {
+    let api = Api::new(&tool(), &[]);
+    let before = api.openapi::<before::Request, Answer>(&[]);
+    let mut after = api.openapi::<after::Request, Answer>(&[]);
+    assert_ne!(after, before);
+    let add = &mut after["components"]["schemas"]["Request"]["oneOf"][0]["properties"];
+    let tag = add.as_object_mut().unwrap().remove("tag").unwrap();
+    assert_eq!(tag["type"], serde_json::json!(["string", "null"]));
+    assert_eq!(after, before);
+    assert_eq!(after["info"]["title"], "tool");
+    assert_eq!(after["info"]["version"], "1.2.3");
+    assert_eq!(after["paths"]["/add"]["post"]["summary"], "Adds one.");
+}

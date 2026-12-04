@@ -25,6 +25,9 @@ input = ["dep:serde_json"]
 [dependencies]
 agent-cli-runtime-pure = { path = "../agent-cli-runtime-pure" }
 serde = { version = "1", features = ["derive"] }
+# The JSON Schema of every type a tool's answer holds, derived, for the
+# tool's `help openapi`.
+schemars = "1"
 serde_json = { version = "1", optional = true }
 clap = { version = "4.5", default-features = false, features = ["std"], optional = true }
 # The one SQLite every tool with `db` runs, compiled in.
@@ -48,6 +51,9 @@ doc = false
 bench = false
 
 [dev-dependencies]
+# Validates `help openapi` against OpenAPI 3.1's own schema, read from
+# tests/openapi, not the network.
+boon = "0.6"
 # Its own tests run with every feature, the test tool's included.
 agent-cli-runtime = { path = ".", features = ["db", "postgres", "serve", "jobs", "stream", "input"] }
 clap = { version = "4.5", features = ["derive"] }
