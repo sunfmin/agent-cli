@@ -1,0 +1,29 @@
+{
+  "tip": "d934f68698648d3c53564dd6b492165f2880089b",
+  "from": "b8c6e383cf8abe04e570ba411a13acab77241823",
+  "pool": 31,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:507:5: replace request_id -> Option<&str> with Some(\"\")",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:475:38: replace ^ with | in Network::contains",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:460:31: replace match guard prefix <= most with true in Network::parse",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:471:13: delete match arm (IpAddr::V4(network), IpAddr::V4(address)) in Network::contains",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:509:59: replace && with || in request_id",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
