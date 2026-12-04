@@ -1,0 +1,10 @@
+{
+  "tree": "cf8612b3128e4b830493806b326787303f31feeb+68eb0f5cfa608ca6",
+  "lines": 66,
+  "serves": "agent-cli#66",
+  "considered": "drift::pins and drift::manifests (they read root and crates/* manifests from the tree, not the manifests upgrade is about to write, so reused as is they miss a member upgrade rewrites); merged the two TOML section readers into one entries(); dropped per-dependency grouping of members and the uncovered fallback closure",
+  "reviewer": "codex:01a2402f-64bc-7340-bde6-10749df137b9:default",
+  "author": "claude-code:a1184075-a5d2-51ec-a393-e91d067001e2:opus",
+  "cut": "In crates/agent-cli-skeleton/src/align.rs, shorten the regression test by saving the headerless root manifest before removing schemars, restoring that saved text for the final check, and comparing upgrade and doctor findings against one borrowed (finding, fix) pair to eliminate the owned tuple projection.",
+  "answer": "done: the test saves the headerless root and restores it for the final check, and compares upgrade's and doctor's findings against one borrowed (finding, fix) pair"
+}
