@@ -381,6 +381,28 @@ fn a_plan_past_its_time_is_refused() {
 }
 
 #[test]
+fn a_plan_is_confirmable_for_five_minutes_unless_the_tool_says() {
+    let dir = tempdir("lifetime");
+    let tool = Tool::new(sqlite(&dir));
+    let ms = || {
+        let since = std::time::UNIX_EPOCH.elapsed().unwrap();
+        i64::try_from(since.as_millis()).unwrap()
+    };
+    let before = ms();
+    let answer = tool.run(&by("sam", "support"), "/refund", refund("A1", None));
+    let after = ms();
+    let Answer::Operator(Reply::Planned(planned)) = answer else {
+        panic!("not a plan: {answer:?}");
+    };
+    let five_minutes = 5 * 60 * 1000;
+    assert!(
+        (before + five_minutes..=after + five_minutes).contains(&planned.plan_expires),
+        "{} not 5 minutes after {before}..={after}",
+        planned.plan_expires
+    );
+}
+
+#[test]
 fn a_plan_whose_world_changed_is_refused() {
     let dir = tempdir("world");
     let operators = sqlite(&dir);

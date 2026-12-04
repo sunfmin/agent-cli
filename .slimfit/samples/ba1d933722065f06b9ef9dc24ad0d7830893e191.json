@@ -1,0 +1,33 @@
+{
+  "tip": "ba1d933722065f06b9ef9dc24ad0d7830893e191",
+  "from": "5a0774f83e5ac225c2b803baeca2381ddda1c117",
+  "pool": 141,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:376:9: delete match arm \"store_newer\" | \"not_lost\" | \"job_ended\" | \"job_lost\" | \"lost_unrepeatable\" | \"job_cancelled\" | \"plan_used\" | \"plan_expired\" | \"plan_changed\" in status_of",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:368:5: replace status_of -> u16 with 0",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/operator.rs:73:9: replace Needs::audited -> bool with false",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/operator.rs:199:23: delete ! in summary_len",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:203:5: replace align -> Result<Plan, Vec<Fault>> with Ok(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli/src/history.rs:46:9: replace <impl History for Cargo>::read -> Option<String> with Some(String::new())",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
