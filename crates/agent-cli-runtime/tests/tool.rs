@@ -195,9 +195,10 @@ impl Via {
 }
 
 /// The directory a job is given as `note import --hold`: its step `n`
-/// holds, once begun, while the file `n` is in it, so a test sets the
-/// state it asserts on (a runner in its second step, a first job still
-/// running) instead of betting on time. Dropped, it holds no step.
+/// holds, once begun, while the file `n` is in it, and writes `n.held` as
+/// it holds, so a test sets the state it asserts on (a runner in its second
+/// step, a first job still running) instead of betting on time. Dropped,
+/// it holds no step.
 struct Hold(PathBuf);
 
 impl Hold {
@@ -215,6 +216,16 @@ impl Hold {
     /// Its `--hold`.
     fn arg(&self) -> &str {
         self.0.to_str().unwrap()
+    }
+
+    /// Waits, at most [`UNTIL`], until a runner holds in step `step`: begun,
+    /// every step before it checkpointed.
+    fn reached(&self, step: u32) {
+        let start = Instant::now();
+        while !self.0.join(format!("{step}.held")).exists() {
+            assert!(start.elapsed() < UNTIL, "step {step} never held");
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// Lets step `step` go on.
@@ -464,7 +475,9 @@ fn held_in_its_second_step(via: &Via, args: &[&str]) -> (String, Hold) {
 /// for the runner that resumes it.
 #[cfg(unix)]
 fn lose_in_its_second_step(via: &Via, job: &str, hold: &Hold) -> (Value, Value) {
-    let state = via.until(job, |state| state["steps"] == 1);
+    hold.reached(1);
+    let state = via.show(job);
+    assert_eq!(state["steps"], 1, "{state}");
     let runner = state["runner"].clone();
     assert!(
         Command::new("kill")
@@ -537,7 +550,7 @@ fn a_job_lost_in_a_step_that_cannot_be_repeated_fails_there(db: &Db) {
     let job = job.as_str();
     lose_in_its_second_step(&via, job, &hold);
     let (refused, code) = via.run(&["job", "resume", job, "--wait"]);
-    assert_eq!(code, REFUSED);
+    assert_eq!(code, REFUSED, "{refused}");
     assert_eq!(refused["faults"][0]["code"], "lost_unrepeatable");
     assert_eq!(
         refused["faults"][0]["fix"],
@@ -574,7 +587,8 @@ fn a_second_job_waits_for_the_first(via: &Via, cap: &[&str]) {
     // the second in its first until its runner is seen.
     let (hold_first, hold_second) = (Hold::steps(&[1]), Hold::steps(&[0]));
     let first = submit(&["note", "import", "2", "--hold", hold_first.arg()]);
-    let runner = via.until(&first, |state| state["steps"] == 1)["runner"].clone();
+    hold_first.reached(1);
+    let runner = via.show(&first)["runner"].clone();
     let second = submit(&["note", "import", "1", "--hold", hold_second.arg()]);
     // Time for a runner that broke the cap to take it.
     thread::sleep(Duration::from_millis(100));
@@ -582,7 +596,8 @@ fn a_second_job_waits_for_the_first(via: &Via, cap: &[&str]) {
     assert_eq!(via.show(&first)["status"], "running");
     hold_first.release(1);
 
-    let running = via.until(&second, |state| state["status"] != "queued");
+    hold_second.reached(0);
+    let running = via.show(&second);
     assert_eq!(running["runner"], runner, "{running}");
     hold_second.release(0);
     assert_eq!(
@@ -622,7 +637,7 @@ fn a_job_cancelled_answers_job_cancelled(db: &Db) {
     let hold = Hold::steps(&[0]);
     let (queued, _) = via.run(&["note", "import", "3", "--hold", hold.arg()]);
     let job = queued["job"].as_str().unwrap();
-    via.until(job, |state| state["status"] == "running");
+    hold.reached(0);
     let (asked, code) = via.run(&["job", "cancel", job]);
     assert_eq!((&asked["changed"], code), (&json!(true), 0));
     hold.release(0);

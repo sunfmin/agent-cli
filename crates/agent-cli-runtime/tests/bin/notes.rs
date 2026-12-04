@@ -85,7 +85,8 @@ enum NoteCommand {
         #[arg(long)]
         once: bool,
         /// Holds step `n`, once it has begun, while a file named `n` is in
-        /// this directory: a test sets a job's state by it, not by time.
+        /// this directory, writing `n.held` there as it holds: a test sets
+        /// a job's state by it, not by time.
         #[arg(long)]
         hold: Option<PathBuf>,
         /// Runs it as a quick command, in this process.
@@ -446,12 +447,13 @@ fn answer(
 }
 
 /// Imports note `step`, idempotently: it records that it ran, waits while
-/// `hold` holds the file named `step`, takes `step_ms`, and answers the
-/// note's id.
+/// `hold` holds the file named `step` (saying so in `<step>.held`), takes
+/// `step_ms`, and answers the note's id.
 fn import(db: Option<&Path>, step: u32, step_ms: u64, hold: Option<&Path>) -> Result<i64, Refusal> {
     let mut notes = Notes::open(db)?;
     notes.ran(step)?;
-    if let Some(hold) = hold {
+    if let Some(hold) = hold.filter(|hold| hold.join(step.to_string()).exists()) {
+        std::fs::write(hold.join(format!("{step}.held")), "").map_err(failed)?;
         while hold.join(step.to_string()).exists() {
             thread::sleep(Duration::from_millis(10));
         }
