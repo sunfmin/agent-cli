@@ -32,19 +32,30 @@ sh tests/postgres.sh >/dev/null
 
 cargo clippy --workspace --all-targets --quiet -- -D warnings
 
+# {{^in_repo}}
 # The documents: each registered under its kind, within its budget, and what
 # it points at there (`docfit check --help`).
 docfit check
+# {{/in_repo}}
 
 # Each stand-in truefit.toml declares answers its cases (`truefit --help`,
 # "truefit contract"); with none declared yet, the first one declared is
 # held here.
 truefit contract
 
+# {{^in_repo}}
 # The tests, the real binary's among them, run by slimfit in place of
 # `cargo nextest run`: it holds the change to its baseline (`slimfit help
 # factorium`).
 slimfit check
+# {{/in_repo}}
+# {{#in_repo}}
+# The tests, the real binary's among them. slimfit and docfit keep their
+# configuration and baselines at the repository's root, whose gate runs this
+# one, then `docfit check` and `slimfit check` once for the whole repository:
+# slimfit runs these tests again there, measured against its baseline.
+cargo nextest run --workspace
+# {{/in_repo}}
 # {{#serve}}
 
 # The three builds of the one binary: all-in-one and the client, which links

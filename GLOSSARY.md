@@ -129,7 +129,7 @@ The files `agent-cli new` writes for a new tool: its workspace, gate and agent-c
 _Avoid_: scaffold, boilerplate, template (a template is one file of it)
 
 **Seed**:
-A file `agent-cli new` writes once, unheaded, the tool's own from the start, which `upgrade` never writes: `agent-cli.toml`, `.gitignore`, `factorium.toml`, `slimfit.toml`, `truefit.toml`, the CI workflow.
+A file `agent-cli new` writes once, unheaded, the tool's own from the start, which `upgrade` never writes: `agent-cli.toml`, `.gitignore`, `factorium.toml`, `slimfit.toml`, `truefit.toml`, the CI workflow; a tool written `--in-repo` has the repository root's `factorium.toml`, `slimfit.toml` and CI in place of its own.
 _Avoid_: default, initial file
 
 **Section**:
@@ -141,5 +141,5 @@ A capability's code in the skeleton that is not the tool's own, such as `db`'s t
 _Avoid_: sample, example, demo
 
 **Sample**:
-The skeleton as `agent-cli new demo` writes it, whose own gate this repo's gate runs: the bare sample, with no capability, and the full sample, `--with db,serve,jobs,stream`.
+The skeleton as `agent-cli new demo` writes it, whose own gate this repo's gate runs: the bare sample, with no capability, the full sample on each store, `--with db,serve,jobs,stream` and `--with postgres,serve,jobs,stream`, and the in-repo sample, `--in-repo --with db,serve` in a scratch repository's `server/`.
 _Avoid_: example, fixture
