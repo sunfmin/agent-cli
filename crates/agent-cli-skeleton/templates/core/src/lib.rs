@@ -8,18 +8,14 @@ extern crate flux_alloc;
 extern crate flux_core;
 
 // {{#db}}
+use agent_cli_runtime::Undo;
 use agent_cli_runtime::input::{Format, Stamped};
 // {{/db}}
 // {{#jobs}}
 use agent_cli_runtime::jobs::{JobCommand, Reply, Wait};
 // {{/jobs}}
 // {{#db|serve|stream}}
-// {{^db}}
 use agent_cli_runtime::{Outcome, Refused};
-// {{/db}}
-// {{#db}}
-use agent_cli_runtime::{Outcome, Refused, Undo};
-// {{/db}}
 // {{/db|serve|stream}}
 use serde::{Deserialize, Serialize};
 
@@ -88,9 +84,8 @@ pub enum Answer {
     },
     /// `add`'s answer, with its kind and version: another command reads it.
     Added(Stamped<Added>),
-    /// `remove`'s answer: the entry's id, whether the store changed, and
-    /// its undo.
-    Removed(Removed),
+    /// `remove`'s answer, of `add`'s shape, unstamped.
+    Removed(Added),
     /// `get`'s answer: the entry, its text none when it is not there.
     Entry { id: i64, text: Option<String> },
     // {{/db}}
@@ -144,17 +139,6 @@ pub struct Added {
 impl Format for Added {
     const KIND: &'static str = "{{name}}.added";
     const VERSION: u32 = 1;
-}
-
-/// `remove`'s answer: the entry's id, whether the store changed (or, with
-/// `--dry-run`, would), and, when it did, its undo.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Removed {
-    pub id: i64,
-    pub changed: bool,
-    #[serde(default, skip_serializing_if = "Undo::is_unchanged")]
-    pub undo: Undo,
 }
 
 // {{/db}}
@@ -315,19 +299,12 @@ impl Answer {
     /// back, its id and text as they were. A write and its dry run answer it
     /// alike.
     pub fn removed(id: i64, text: Option<&str>) -> Answer {
-        let removed = match text {
-            Some(text) => Removed {
-                id,
-                changed: true,
-                undo: Undo::Lines(vec![format!("{BINARY} add --id {id} -- {}", quoted(text))]),
-            },
-            None => Removed {
-                id,
-                changed: false,
-                undo: Undo::Unchanged,
-            },
+        let undo = match text {
+            Some(text) => Undo::Lines(vec![format!("{BINARY} add --id {id} -- {}", quoted(text))]),
+            None => Undo::Unchanged,
         };
-        Answer::Removed(removed)
+        let changed = text.is_some();
+        Answer::Removed(Added { id, changed, undo })
     }
 
     /// The answer when `add --id` asks for `id`, which another entry has.

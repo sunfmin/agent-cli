@@ -44,7 +44,7 @@ use rusqlite::TransactionBehavior::{Deferred, Immediate};
 // Apart from the imports above, so its place does not hang on the name.
 // {{/db|stream}}
 // {{#db}}
-use {{crate}}_core::{Added, BINARY, Finding, Removed, STEPS};
+use {{crate}}_core::{Added, BINARY, Finding, STEPS};
 // {{/db}}
 use {{crate}}_core::{Answer, Request};
 // {{#db}}
@@ -182,17 +182,13 @@ fn add(process: &Process, text: &str, id: Option<i64>, dry_run: bool) -> Result<
         )
         .map_err(failed)?;
     let answer = Answer::added(existing, next, id, taken);
-    if let (
-        false,
-        Answer::Added(Stamped(Added {
-            id, changed: true, ..
-        })),
-    ) = (dry_run, &answer)
+    if let (false, Answer::Added(Stamped(added))) = (dry_run, &answer)
+        && added.changed
     {
         transaction
             .execute(
                 "INSERT INTO entry (id, text) VALUES (?1, ?2)",
-                rusqlite::params![id, text],
+                rusqlite::params![added.id, text],
             )
             .map_err(failed)?;
         transaction.commit().map_err(failed)?;
@@ -206,14 +202,9 @@ fn add(process: &Process, text: &str, id: Option<i64>, dry_run: bool) -> Result<
 fn remove(process: &Process, id: i64, dry_run: bool) -> Result<Answer, Refusal> {
     let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
     let transaction = write(&mut store, dry_run)?;
-    let text: Option<String> = transaction
-        .query_row("SELECT text FROM entry WHERE id = ?1", [id], |row| {
-            row.get(0)
-        })
-        .optional()
-        .map_err(failed)?;
+    let text = text(&transaction, id)?;
     let answer = Answer::removed(id, text.as_deref());
-    if let (false, Answer::Removed(Removed { changed: true, .. })) = (dry_run, &answer) {
+    if let (false, Answer::Removed(Added { changed: true, .. })) = (dry_run, &answer) {
         transaction
             .execute("DELETE FROM entry WHERE id = ?1", [id])
             .map_err(failed)?;
@@ -235,14 +226,18 @@ fn write(store: &mut Store, dry_run: bool) -> Result<rusqlite::Transaction<'_>, 
 /// `get`: the entry `id`, its text none when it is not there.
 fn get(process: &Process, id: i64) -> Result<Answer, Refusal> {
     let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
-    let text = store
-        .connection()
+    let text = text(store.connection(), id)?;
+    Ok(Answer::Entry { id, text })
+}
+
+/// The text of entry `id`, none when it is not there.
+fn text(connection: &rusqlite::Connection, id: i64) -> Result<Option<String>, Refusal> {
+    connection
         .query_row("SELECT text FROM entry WHERE id = ?1", [id], |row| {
             row.get(0)
         })
         .optional()
-        .map_err(failed)?;
-    Ok(Answer::Entry { id, text })
+        .map_err(failed)
 }
 
 /// What SQLite refused, as the runtime's refusal.
