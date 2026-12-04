@@ -1,0 +1,10 @@
+{
+  "tree": "c566389dc309b77af2d27eff895ece902162716c+d1fba762150c532c",
+  "lines": 168,
+  "serves": "agent-cli#69",
+  "considered": "session's issue.rs (its Place, token helpers and Ledger per store): the token helpers moved to one token.rs both use; its Ledger was written twice, once per store, so operators' SQL is written once through one Sql seam over both drivers instead; the skeleton's new --with operators is filed as its own follow-up, not added here",
+  "reviewer": "codex:01a240eb-a3cf-70e1-aaf4-18d9158f03c2:default",
+  "author": "claude-code:de09bbf3-16f4-5ea1-ba20-36c0a26b307e:opus",
+  "cut": "In crates/agent-cli-runtime/src/operator/sql.rs and operator/guard.rs, decode the drivers’ native rows through typed getters directly into credential, plan and audit records, deleting Cell and the intermediate Vec<Vec<Cell>> conversion. In operator.rs and operator/guard.rs, share the nonempty AI_SESSION lookup between client and local identity, and move the request into the run handler, cloning only when a confirmation needs both plan and run. In crates/agent-cli-runtime-pure/src/operator.rs, start summary_len at the smaller of the byte limit and the answer length, then step back to a UTF-8 boundary. In crates/agent-cli-runtime/tests/operators.rs, build the operator test routes from OperatorCommand’s clap subcommands. Workspace access failed, so these cuts were identified from the supplied diff.",
+  "answer": "All five made: Cell and Vec<Vec<Cell>> gone, each row decoded by rusqlite's and postgres's typed getters through a Got trait into its record; ai_session() shared by headers() and Operators::local(); dispatch moves the request into its run and clones it only for a confirm, which plans and runs; summary_len starts at min(SUMMARY_MAX, len) and steps back to a char boundary; the test's routes come from OperatorCommand::augment_subcommands"
+}
