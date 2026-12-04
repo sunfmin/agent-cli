@@ -49,42 +49,53 @@ macro_rules! audit {
     };
 }
 
+/// The step, on either store, that marks each audit row whose answer was
+/// revealed whole, its personal fields unmasked: none before it was.
+const REVEALED: &str =
+    "ALTER TABLE operator_audit ADD COLUMN revealed boolean NOT NULL DEFAULT false;";
+
 /// The runtime's own migration steps of the operator tables on SQLite, run
 /// after the tool's on every open: the audit refuses every update and
 /// delete, so its rowid id is never reused, with no AUTOINCREMENT. Only
 /// ever appended.
 #[cfg(feature = "db")]
-pub(crate) const SQLITE_STEPS: &[&str] = &[concat!(
-    common!(),
-    "
+pub(crate) const SQLITE_STEPS: &[&str] = &[
+    concat!(
+        common!(),
+        "
     CREATE TABLE operator_audit (
         id INTEGER PRIMARY KEY,
         ",
-    audit!(),
-    "
+        audit!(),
+        "
     CREATE TRIGGER operator_audit_no_update BEFORE UPDATE ON operator_audit
     BEGIN SELECT RAISE(ABORT, 'operator_audit is only ever appended to'); END;
     CREATE TRIGGER operator_audit_no_delete BEFORE DELETE ON operator_audit
     BEGIN SELECT RAISE(ABORT, 'operator_audit is only ever appended to'); END;"
-)];
+    ),
+    REVEALED,
+];
 
 /// The same on Postgres: the audit refuses every update, delete and
 /// truncate.
 #[cfg(feature = "postgres")]
-pub(crate) const POSTGRES_STEPS: &[&str] = &[concat!(
-    common!(),
-    "
+pub(crate) const POSTGRES_STEPS: &[&str] = &[
+    concat!(
+        common!(),
+        "
     CREATE TABLE operator_audit (
         id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
         ",
-    audit!(),
-    "
+        audit!(),
+        "
     CREATE FUNCTION operator_audit_appended_only() RETURNS trigger LANGUAGE plpgsql AS
     $$ BEGIN RAISE EXCEPTION 'operator_audit is only ever appended to'; END $$;
     CREATE TRIGGER operator_audit_appended_only
     BEFORE UPDATE OR DELETE OR TRUNCATE ON operator_audit
     FOR EACH STATEMENT EXECUTE FUNCTION operator_audit_appended_only();"
-)];
+    ),
+    REVEALED,
+];
 
 /// A statement's parameter.
 #[derive(Clone, Copy, Debug)]
@@ -92,6 +103,7 @@ pub(super) enum Param<'a> {
     Text(&'a str),
     Maybe(Option<&'a str>),
     Int(i64),
+    Bool(bool),
 }
 
 /// One row read, its columns by index, each through the driver's own typed
@@ -144,6 +156,7 @@ mod sqlite {
                 }
                 Param::Maybe(None) => ToSqlOutput::Owned(Value::Null),
                 Param::Int(int) => ToSqlOutput::Owned(Value::Integer(*int)),
+                Param::Bool(bool) => ToSqlOutput::Owned(Value::Integer(i64::from(*bool))),
             })
         }
     }
@@ -212,6 +225,7 @@ mod postgres {
                     Param::Text(text) => text,
                     Param::Maybe(maybe) => maybe,
                     Param::Int(int) => int,
+                    Param::Bool(bool) => bool,
                 }
             })
             .collect()

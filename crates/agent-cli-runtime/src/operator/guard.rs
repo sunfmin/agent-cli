@@ -11,18 +11,20 @@
 use std::path::PathBuf;
 use std::{path::Path, time::Duration};
 
-use serde::Serialize;
+use schemars::JsonSchema;
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use super::{
-    AI_SESSION_HEADER, Audit, Credentials, Held, ISSUED_IRREVERSIBLE, Issued, Mode, Operated,
-    Operator, OperatorCommand, Planned, REVOKED_IRREVERSIBLE, Reply, Revoked, Row, TOKEN_HEADER,
-    ai_session,
+    AI_MODEL_HEADER, AI_SESSION_HEADER, Audit, Credentials, Held, ISSUED_IRREVERSIBLE, Issued,
+    Mode, Operated, Operator, OperatorCommand, Planned, REVEAL_HEADER, REVOKED_IRREVERSIBLE, Reply,
+    Revoked, Row, TOKEN_HEADER, ai_model, ai_session, redact,
     sql::{Param, Sql, rows},
 };
 use crate::{
     Credential, HeldPlan, Kind, OPERATOR_MS, Outcome, PLAN_MS, Plan, ROLES, Refusal, Refused, Undo,
-    admits_operator, confirms, expiry, known_role, permits,
+    admits_operator, confirms, env_name, expiry, known_role, model_allowed, models, permits,
+    reveals,
     serve::{Authenticator, Headers},
     summary_len,
     token::{fresh_token, hash, now},
@@ -48,6 +50,8 @@ pub struct Operators {
     steps: &'static [&'static str],
     roles: &'static [&'static str],
     plan_ms: i64,
+    reveal_role: Option<&'static str>,
+    models: Vec<String>,
 }
 
 impl Operators {
@@ -86,7 +90,24 @@ impl Operators {
             steps,
             roles: &ROLES,
             plan_ms: PLAN_MS,
+            reveal_role: None,
+            models: models(std::env::var(env_name(name, "AI_MODELS")).ok().as_deref()),
         }
+    }
+
+    /// The same operators, the personal fields of an answer revealed to
+    /// `role` and the roles above it: the tool's highest unless it says.
+    pub fn revealing_to(mut self, role: &'static str) -> Operators {
+        self.reveal_role = Some(role);
+        self
+    }
+
+    /// The same operators, admitting only the clients driven by one of
+    /// `models`, in place of those `<NAME>_AI_MODELS` lists (comma-separated;
+    /// none listed admits any).
+    pub fn admitting_models(mut self, models: &[&str]) -> Operators {
+        self.models = models.iter().map(|model| (*model).to_owned()).collect();
+        self
     }
 
     /// The same operators, `roles` the tool's own, least first, each
@@ -115,6 +136,8 @@ impl Operators {
             name: format!("local:{user}"),
             role: self.top().to_owned(),
             ai_session: ai_session(&self.name),
+            ai_model: ai_model(&self.name),
+            reveal: false,
         }
     }
 
@@ -226,7 +249,7 @@ impl Operators {
     pub fn audit(&self, operator: Option<&str>, limit: u32) -> Result<Audit, Refusal> {
         let rows = rows(
             &mut *self.store()?,
-            "SELECT at, operator, role, ai_session, command, request, answer, plan \
+            "SELECT at, operator, role, ai_session, command, request, answer, plan, revealed \
              FROM operator_audit WHERE ($1 = '' OR operator = $1) ORDER BY id DESC LIMIT $2",
             &[
                 Param::Text(operator.unwrap_or_default()),
@@ -241,6 +264,7 @@ impl Operators {
                 request: row.text(5),
                 answer: row.text(6),
                 plan: row.maybe(7),
+                revealed: row.bool(8),
             },
         )?;
         Ok(Audit { rows })
@@ -286,56 +310,86 @@ impl Operators {
     /// is run as a [`Mode::Plan`] and answers that plan and its id; with
     /// it, the plan is run again and, if the same operator, command,
     /// request and plan still hold within its time, and it ran never
-    /// before, the command runs. Every call of a write, answered or
-    /// refused, is appended to the audit; one that cannot be is logged,
-    /// one JSON line on stderr.
+    /// before, the command runs.
+    ///
+    /// A client driven by a model these operators do not admit is refused
+    /// `model_not_allowed` before anything runs. The answer's personal
+    /// fields, those `A` marks, are masked ([`redact`]) unless `by` asked
+    /// to reveal them: a role that may is answered them whole, and one that
+    /// may not is refused `reveal_forbidden`. Every call of a write, and
+    /// every call that asked to reveal, answered or refused, is appended to
+    /// the audit with its answer masked; one that cannot be is logged, one
+    /// JSON line on stderr.
     pub fn dispatch<Q, A, H>(&self, by: &Operator, command: &str, mut request: Q, handle: H) -> A
     where
         Q: Operated + Serialize + Clone,
-        A: Serialize + Outcome + From<Reply> + From<Refused>,
+        A: Serialize + DeserializeOwned + JsonSchema + Outcome + From<Reply> + From<Refused>,
         H: Fn(Q, Mode) -> A,
     {
         let needs = request.needs();
         let confirm = request.confirm();
         let json = serde_json::to_string(&request).unwrap_or_default();
         let mut plan = confirm.clone();
-        let answered = permits(self.roles, &by.role, needs.role).and_then(|()| {
-            if needs.kind != Kind::Irreversible {
-                return Ok(handle(request, Mode::Run));
-            }
-            // A confirm plans and runs the request; a plan only plans it.
-            let (planning, running) = match confirm {
-                None => (request, None),
-                Some(_) => (request.clone(), Some(request)),
-            };
-            let planned = handle(planning, Mode::Plan);
-            if planned.exit_code() != 0 {
-                return Ok(planned);
-            }
-            let planned = serde_json::to_value(&planned).unwrap_or_default();
-            let given = Plan {
-                operator: by.name.clone(),
-                command: command.to_owned(),
-                request: hash(&json),
-                plan: hash(&planned.to_string()),
-            };
-            match (&confirm, running) {
-                (Some(id), Some(request)) => {
-                    self.take(id, &given)?;
-                    Ok(handle(request, Mode::Run))
+        // Whether the answer is given whole: a reveal its role admits, of a
+        // command that ran.
+        let mut revealed = false;
+        let reveal = if by.reveal {
+            reveals(self.roles, &by.role, self.reveal_role.unwrap_or(self.top()))
+        } else {
+            Ok(())
+        };
+        let answered = model_allowed(&self.models, by.ai_model.as_deref())
+            .and_then(|()| permits(self.roles, &by.role, needs.role))
+            .and(reveal)
+            .and_then(|()| {
+                revealed = by.reveal;
+                if needs.kind != Kind::Irreversible {
+                    return Ok(handle(request, Mode::Run));
                 }
-                _ => {
-                    let answer = self.plan(&given, planned)?;
-                    plan = Some(answer.plan_id.clone());
-                    Ok(A::from(Reply::Planned(answer)))
+                // A confirm plans and runs the request; a plan only plans it.
+                let (planning, running) = match confirm {
+                    None => (request, None),
+                    Some(_) => (request.clone(), Some(request)),
+                };
+                let planned = handle(planning, Mode::Plan);
+                if planned.exit_code() != 0 {
+                    return Ok(planned);
                 }
-            }
-        });
+                let planned = serde_json::to_value(&planned).unwrap_or_default();
+                let given = Plan {
+                    operator: by.name.clone(),
+                    command: command.to_owned(),
+                    request: hash(&json),
+                    plan: hash(&planned.to_string()),
+                };
+                match (&confirm, running) {
+                    (Some(id), Some(request)) => {
+                        self.take(id, &given)?;
+                        Ok(handle(request, Mode::Run))
+                    }
+                    _ => {
+                        let answer = self.plan(&given, planned)?;
+                        plan = Some(answer.plan_id.clone());
+                        Ok(A::from(Reply::Planned(answer)))
+                    }
+                }
+            });
         let answer = answered.unwrap_or_else(|refusal| A::from(Refused::from(refusal)));
-        if needs.audited() {
-            self.append(by, command, &json, &answer, plan.as_deref());
+        let whole = serde_json::to_value(&answer).unwrap_or_default();
+        let mut masked = whole.clone();
+        redact::<A>(&mut masked);
+        if needs.audited() || by.reveal {
+            self.append(by, command, &json, &masked, plan.as_deref(), revealed);
         }
-        answer
+        if revealed || masked == whole {
+            return answer;
+        }
+        serde_json::from_value(masked).unwrap_or_else(|error| {
+            let refusal = Refusal::Unredactable {
+                message: error.to_string(),
+            };
+            A::from(Refused::from(refusal))
+        })
     }
 
     /// The authenticator of a server whose tool has these operators: a
@@ -415,24 +469,26 @@ impl Operators {
         Ok(())
     }
 
-    /// Appends a call of a write to the audit: `by` called `command` with
-    /// `request`, answered `answer`, of the plan `plan`.
-    fn append<A: Serialize>(
+    /// Appends a call to the audit: `by` called `command` with `request`,
+    /// answered `answer`, its personal fields masked, of the plan `plan`,
+    /// and whether it was `revealed` whole.
+    fn append(
         &self,
         by: &Operator,
         command: &str,
         request: &str,
-        answer: &A,
+        answer: &Value,
         plan: Option<&str>,
+        revealed: bool,
     ) {
-        let answer = serde_json::to_string(answer).unwrap_or_default();
+        let answer = answer.to_string();
         let summary = &answer[..summary_len(&answer)];
         let at = now();
         let appended = self.store().and_then(|mut store| {
             store.write(
                 "INSERT INTO operator_audit \
-                 (at, operator, role, ai_session, command, request, answer, plan) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                 (at, operator, role, ai_session, command, request, answer, plan, revealed) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
                 &[
                     Param::Int(at),
                     Param::Text(&by.name),
@@ -442,6 +498,7 @@ impl Operators {
                     Param::Text(request),
                     Param::Text(summary),
                     Param::Maybe(plan),
+                    Param::Bool(revealed),
                 ],
             )
         });
@@ -506,6 +563,8 @@ impl Authenticator for Guard {
             name,
             role,
             ai_session: headers.get(AI_SESSION_HEADER).map(str::to_owned),
+            ai_model: headers.get(AI_MODEL_HEADER).map(str::to_owned),
+            reveal: headers.get(REVEAL_HEADER) == Some("true"),
         }))
     }
 }

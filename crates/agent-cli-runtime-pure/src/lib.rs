@@ -3,7 +3,8 @@
 //! address may be listened on, which path a command has, what a job's status
 //! is and what each job command may do with it, what a session admits and
 //! what a refresh does, what an operator's role admits and whether a plan
-//! may be confirmed, and every refusal with its
+//! may be confirmed, what a personal field shows unrevealed and which AI
+//! models a server admits, and every refusal with its
 //! fix, HTTP status and exit code. `agent-cli-runtime` reads the
 //! world, asks these functions, and acts.
 
@@ -24,6 +25,8 @@ pub use operator::{
     Credential, HeldPlan, Kind, Needs, OPERATOR_MS, PLAN_MS, Plan, ROLES, SUMMARY_MAX,
     admits_operator, confirms, known_role, permits, summary_len,
 };
+mod personal;
+pub use personal::{PERSONAL, REDACTED, mask, model_allowed, models, reveals};
 mod session;
 pub use session::{
     ACCESS_MS, Held, KEY_MIN, REFRESH_MS, Refresh, SESSION_OPEN, admits, expiry, is_key_id,
@@ -107,6 +110,12 @@ pub enum Refusal {
     RoleNeeded { needs: String, has: String },
     /// The role is not one of the tool's: an operator's credential is issued for one of the roles it lists, least first.
     UnknownRole { role: String, roles: String },
+    /// The operator asked to reveal personal fields, and their role does not admit it: it needs the role named, or one above it among the tool's roles. Without the reveal the same command answers them masked.
+    RevealForbidden { needs: String, has: String },
+    /// The server admits clients driven only by the AI models it lists, and this client declared none of them: the model it named, or none.
+    ModelNotAllowed { model: String, allowed: String },
+    /// The answer could not be read back as its own type once its personal fields were masked: nothing of it was sent. The tool's marks are wrong, such as one on a field that is not text.
+    Unredactable { message: String },
     /// No plan has this id: the plan-id given to `--confirm` is not one an irreversible command answered, or the store dropped it.
     NoPlan { plan: String },
     /// The plan was confirmed once already: a plan runs once.
@@ -250,6 +259,22 @@ impl Refusal {
                 format!("{role} is not one of the tool's roles: {roles}"),
                 format!("give one of {roles}"),
             ),
+            Refusal::RevealForbidden { needs, has } => (
+                format!("the operator's role is {has}, and revealing personal fields needs {needs} or a role above it"),
+                format!("call it without the reveal for its personal fields masked, or as an operator whose role is {needs} or above"),
+            ),
+            Refusal::ModelNotAllowed { model, allowed } => (
+                if model.is_empty() {
+                    format!("the client declares no model, and the server admits only clients driven by {allowed}")
+                } else {
+                    format!("the client is driven by {model}, and the server admits only {allowed}")
+                },
+                "drive the client with a model the server admits, and declare it as <NAME>_AI_MODEL".to_owned(),
+            ),
+            Refusal::Unredactable { message } => (
+                format!("the answer could not be masked as its own type: {message}"),
+                "mark only text fields personal, then run the command again".to_owned(),
+            ),
             Refusal::NoPlan { plan } => (
                 format!("no plan has the id {plan}"),
                 "run the command again without --confirm for its plan, then confirm that plan's id".to_owned(),
@@ -370,7 +395,7 @@ pub fn status_of(code: &str) -> u16 {
         | "bad_request" | "bad_file" | "bad_cap" | "bad_lease" | "bad_input" | "unknown_kind"
         | "unknown_version" | "unknown_field" | "unknown_role" => 400,
         "no_credential" | "bad_credential" | "credential_expired" | "refresh_reused" => 401,
-        "forbidden" | "role_needed" => 403,
+        "forbidden" | "role_needed" | "reveal_forbidden" | "model_not_allowed" => 403,
         "too_large" => 413,
         "unknown_path" | "no_such_job" | "no_plan" => 404,
         "store_newer" | "not_lost" | "job_ended" | "job_lost" | "lost_unrepeatable"
