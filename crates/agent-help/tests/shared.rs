@@ -34,25 +34,6 @@ enum PlanCommand {
     },
 }
 
-/// Hand-written: its own `--dry-run`.
-#[derive(Parser)]
-#[command(name = "plans", verbatim_doc_comment)]
-struct HandWritten {
-    #[command(subcommand)]
-    command: HandWrittenCommand,
-}
-
-#[derive(Subcommand)]
-enum HandWrittenCommand {
-    /// Adds a plan.
-    #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
-    Add {
-        /// Answers what it would add.
-        #[arg(long, verbatim_doc_comment)]
-        dry_run: bool,
-    },
-}
-
 #[test]
 fn the_shared_flags_through_their_types_are_accepted_and_parsed() {
     let help = Help::new(Plans::command());
@@ -87,7 +68,20 @@ fn a_shared_flag_s_help_is_written_once_and_names_the_tool_s_environment_variabl
 
 #[test]
 fn a_hand_written_dry_run_is_refused() {
-    let error = check(&Help::new(HandWritten::command())).unwrap_err();
+    let tool = clap::Command::new("plans")
+        .about("Keeps plans.")
+        .subcommand(
+            clap::Command::new("add")
+                .about("Adds a plan.")
+                .next_help_heading("Run by the agent")
+                .arg(
+                    Arg::new("dry_run")
+                        .long("dry-run")
+                        .action(ArgAction::SetTrue)
+                        .help("Answers what it would add."),
+                ),
+        );
+    let error = check(&Help::new(tool)).unwrap_err();
     assert_eq!(
         error.faults(),
         [Fault::HandWrittenFlag {
