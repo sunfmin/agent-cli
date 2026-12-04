@@ -28,6 +28,7 @@ use std::path::PathBuf;
 use agent_cli_runtime::Refusal;
 // {{#db}}
 use agent_cli_runtime::db::Store;
+use agent_cli_runtime::input::Stamped;
 // {{/db}}
 // {{#jobs}}
 use agent_cli_runtime::jobs::{JobCommand, Jobs, Steps};
@@ -41,8 +42,11 @@ use rusqlite::TransactionBehavior::{Deferred, Immediate};
 
 // Apart from the imports above, so its place does not hang on the name.
 // {{/db|stream}}
+// {{^db}}
 use {{crate}}_core::{Answer, Request};
+// {{/db}}
 // {{#db}}
+use {{crate}}_core::{Added, Answer, Request};
 use {{crate}}_core::{BINARY, Finding, STEPS};
 // {{/db}}
 // {{#db}}
@@ -103,6 +107,7 @@ pub fn handle(
         Request::Doctor => doctor(process),
         Request::DbExport => export(process).unwrap_or_else(Answer::from),
         Request::Add { text, dry_run } => add(process, &text, dry_run).unwrap_or_else(Answer::from),
+        Request::Get { id } => get(process, id).unwrap_or_else(Answer::from),
         // {{/db}}
         // {{#jobs}}
         Request::Fill { wait } => match jobs(process) {
@@ -179,7 +184,7 @@ fn add(process: &Process, text: &str, dry_run: bool) -> Result<Answer, Refusal> 
         )
         .map_err(failed)?;
     let answer = Answer::added(existing, next);
-    if let (false, Answer::Added { id, changed: true }) = (dry_run, &answer) {
+    if let (false, Answer::Added(Stamped(Added { id, changed: true }))) = (dry_run, &answer) {
         transaction
             .execute(
                 "INSERT INTO entry (id, text) VALUES (?1, ?2)",
@@ -189,6 +194,22 @@ fn add(process: &Process, text: &str, dry_run: bool) -> Result<Answer, Refusal> 
         transaction.commit().map_err(failed)?;
     }
     Ok(answer)
+}
+
+/// `get`: the entry `id`, its text none when it is not there.
+fn get(process: &Process, id: i64) -> Result<Answer, Refusal> {
+    let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
+    let text = store
+        .connection()
+        .query_row("SELECT text FROM entry WHERE id = ?1", [id], |row| {
+            row.get(0)
+        })
+        .map(Some)
+        .or_else(|error| match error {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            error => Err(failed(error)),
+        })?;
+    Ok(Answer::Entry { id, text })
 }
 
 /// What SQLite refused, as the runtime's refusal.

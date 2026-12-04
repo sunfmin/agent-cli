@@ -30,7 +30,12 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, error::ErrorKind}
 #[cfg(feature = "remote")]
 use {{crate}}_core::SERVER;
 // {{/serve}}
+// {{^db}}
 use {{crate}}_core::{Answer, Refusal, Request};
+// {{/db}}
+// {{#db}}
+use {{crate}}_core::{Added, Answer, Refusal, Request};
+// {{/db}}
 #[cfg(feature = "local")]
 use {{crate}}_service as service;
 
@@ -130,6 +135,15 @@ enum Command {
         /// Decides from the store and writes nothing: the answer is the write's.
         #[arg(long, verbatim_doc_comment)]
         dry_run: bool,
+    },
+    /// Answers the entry an `add` answered: it reads `add`'s answer, as `{{name}} add <text> | {{name}} get -`.
+    ///
+    /// It answers `{"id": <n>, "text": "…"}`, `"text": null` when the entry is not there. An answer of another kind, version or field is refused (`agent-cli help compose`).
+    #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
+    Get {
+        /// The file that holds `add`'s answer; `-` reads it from stdin.
+        #[arg(verbatim_doc_comment)]
+        answer: String,
     },
     // {{/db}}
     // {{#jobs}}
@@ -403,6 +417,10 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         // {{#db}}
         Command::Db(DbCommand::Export) => Request::DbExport,
         Command::Add { text, dry_run } => Request::Add { text, dry_run },
+        Command::Get { answer } => match agent_cli_runtime::input::read::<Added>(&answer) {
+            Ok(added) => Request::Get { id: added.id },
+            Err(refusal) => return Printed::Answer(refusal.into()),
+        },
         // {{/db}}
         // {{#jobs}}
         Command::Fill { wait } => Request::Fill { wait },

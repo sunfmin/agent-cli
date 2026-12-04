@@ -31,6 +31,9 @@ serde_json.workspace = true
 [dependencies.agent-cli-runtime]
 workspace = true
 features = [
+    # {{#db}}
+    "input",
+    # {{/db}}
     # {{#jobs}}
     "job-command",
     # {{/jobs}}

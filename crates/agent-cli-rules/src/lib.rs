@@ -38,6 +38,7 @@ topics! {
     Crates "crates",
     Flux "flux",
     Output "output",
+    Compose "compose",
     Manual "manual",
     State "state",
     Handle "handle",
