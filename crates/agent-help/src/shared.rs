@@ -86,6 +86,22 @@ impl Db {
     }
 }
 
+/// `--db <URL>`, global: the tool's store on Postgres, a connection string.
+/// Flatten it into the top command of a tool whose store is Postgres, in
+/// place of [`Db`]: the runtime's `pg::Store` reads it, else `<NAME>_DB`.
+#[derive(Args, Clone, Debug, Default, PartialEq, Eq)]
+pub struct DbUrl {
+    /// The store, a Postgres connection string (`postgres://user@host/db`, or `host=/run/postgresql dbname=db`); else the environment variable `{const:DB_ENV}`.
+    #[arg(
+        id = "agent_help::db_url",
+        long = "db",
+        global = true,
+        value_name = "URL",
+        verbatim_doc_comment
+    )]
+    pub db: Option<PathBuf>,
+}
+
 /// What may say where a tool's store is besides `--db`, first one given
 /// first, for [`Db::path`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -147,6 +163,7 @@ fn table() -> Vec<(Arg, &'static str)> {
     let types = [
         (DryRun::augment_args(Command::new("")), "DryRun"),
         (Db::augment_args(Command::new("")), "Db"),
+        (DbUrl::augment_args(Command::new("")), "DbUrl"),
         (All::augment_args(Command::new("")), "All"),
     ];
     let mut table = Vec::new();
@@ -198,14 +215,18 @@ fn walk(
         if arg.is_global_set() {
             globals.insert(id.to_owned());
         }
-        let shared = table
-            .iter()
-            .find(|(shared, _)| shared.get_long().is_some() && shared.get_long() == arg.get_long());
-        if let Some((shared, name)) = shared {
-            let same = shared.get_id() == arg.get_id()
+        // A long flag may be shared by more than one type, `--db` by `Db`
+        // and `DbUrl`: the argument is one of them, whole.
+        let long = |(shared, _): &&(Arg, &'static str)| {
+            shared.get_long().is_some() && shared.get_long() == arg.get_long()
+        };
+        let same = |(shared, _): &&(Arg, &'static str)| {
+            shared.get_id() == arg.get_id()
                 && shared.get_help().map(ToString::to_string)
-                    == arg.get_help().map(ToString::to_string);
-            if !same {
+                    == arg.get_help().map(ToString::to_string)
+        };
+        if let Some((shared, name)) = table.iter().find(long) {
+            if !table.iter().filter(long).any(|entry| same(&entry)) {
                 faults.push(Fault::HandWrittenFlag {
                     command: title.to_owned(),
                     flag: format!("--{}", shared.get_long().unwrap_or_default()),

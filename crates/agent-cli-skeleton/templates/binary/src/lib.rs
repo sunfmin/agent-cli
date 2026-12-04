@@ -26,9 +26,9 @@ use agent_help::Help;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, error::ErrorKind};
 
 // Apart from the imports above, so its place does not hang on the name.
-// {{#db}}
+// {{#db|postgres}}
 use {{crate}}_core::Added;
-// {{/db}}
+// {{/db|postgres}}
 // {{#serve}}
 #[cfg(feature = "remote")]
 use {{crate}}_core::SERVER;
@@ -58,35 +58,40 @@ const VERSION: &str = match option_env!("{{env}}RELEASE") {
 /// Every command prints one JSON object on stdout. A refused command prints `{"error": "…", "faults": [{"code", "message", "fix"}]}` and exits non-zero; its codes:
 ///
 /// {table:refusal}
-// {{#db|serve|stream}}
+// {{#db|postgres|serve|stream}}
 ///
 /// A command the runtime refused exits 1, its codes:
 ///
 /// {table:runtime_refusal}
-// {{/db|serve|stream}}
+// {{/db|postgres|serve|stream}}
 ///
 /// Run `{{name}} <command> --help` before a command's first run; start with `{{name}} doctor`.
 #[derive(Parser)]
 #[command(name = "{{name}}", version = VERSION)]
 #[command(verbatim_doc_comment, disable_help_subcommand = true)]
 struct Cli {
-    // {{#db|serve}}
+    // {{#db|postgres|serve}}
     #[command(flatten)]
     global: Global,
-    // {{/db|serve}}
+    // {{/db|postgres|serve}}
     #[command(subcommand)]
     command: Command,
 }
-// {{#db|serve}}
+// {{#db|postgres|serve}}
 
 /// The flags every command takes.
 #[derive(clap::Args)]
 struct Global {
-    // {{#db}}
+    // {{#db|postgres}}
     #[cfg(feature = "local")]
     #[command(flatten)]
+    // {{#db}}
     db: agent_help::Db,
     // {{/db}}
+    // {{#postgres}}
+    db: agent_help::DbUrl,
+    // {{/postgres}}
+    // {{/db|postgres}}
     // {{#jobs}}
     /// How many jobs may run at once, kept in the store; else `{{env}}JOBS`, else half the cores.
     #[cfg(feature = "local")]
@@ -100,20 +105,20 @@ struct Global {
     server: Option<String>,
     // {{/serve}}
 }
-// {{/db|serve}}
+// {{/db|postgres|serve}}
 
 #[derive(Subcommand)]
 enum Command {
     /// Reads everything {{name}} needs, changes nothing, and names the fix of each finding.
     ///
     /// It reads the machine `handle` runs on. It answers `{"findings": [{"finding": "…", "fix": "…"}]}`, an empty list when all is well, and exits 0 either way.
-    // {{#db}}
+    // {{#db|postgres}}
     ///
     /// It opens the store, migrating it, and reads its table: a store it cannot is a finding.
-    // {{/db}}
+    // {{/db|postgres}}
     #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
     Doctor,
-    // {{#db}}
+    // {{#db|postgres}}
     /// Works with the store.
     #[command(
         subcommand,
@@ -155,7 +160,7 @@ enum Command {
         #[arg(verbatim_doc_comment)]
         answer: String,
     },
-    // {{/db}}
+    // {{/db|postgres}}
     // {{#jobs}}
     /// Adds the entries `one` and `two`, a checkpointed step each: a job.
     ///
@@ -210,7 +215,7 @@ enum Command {
         topic: Option<String>,
     },
 }
-// {{#db}}
+// {{#db|postgres}}
 
 #[derive(Subcommand)]
 enum DbCommand {
@@ -220,18 +225,18 @@ enum DbCommand {
     #[command(verbatim_doc_comment)]
     Export,
 }
-// {{/db}}
+// {{/db|postgres}}
 
 /// The manual: every command, and the refusal codes.
 fn help() -> Help {
-    // {{^db|serve|stream}}
+    // {{^db|postgres|serve|stream}}
     Help::new(Cli::command()).table::<Refusal>("refusal")
-    // {{/db|serve|stream}}
-    // {{#db|serve|stream}}
+    // {{/db|postgres|serve|stream}}
+    // {{#db|postgres|serve|stream}}
     Help::new(Cli::command())
         .table::<Refusal>("refusal")
         .table::<agent_cli_runtime::Refusal>("runtime_refusal")
-    // {{/db|serve|stream}}
+    // {{/db|postgres|serve|stream}}
 }
 // {{#serve}}
 
@@ -315,7 +320,7 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         Ok(cli) => cli,
         Err(error) => return usage(error),
     };
-    // {{#db}}
+    // {{#db|postgres}}
     #[cfg(feature = "local")]
     let process = service::Process {
         db: cli.global.db.db.clone(),
@@ -323,9 +328,9 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         jobs: cli.global.jobs.clone(),
         // {{/jobs}}
     };
-    // {{/db}}
+    // {{/db|postgres}}
     // Carries a request to `handle` in this process.
-    // {{^db}}
+    // {{^db|postgres}}
     // {{^stream}}
     #[cfg(feature = "local")]
     let local = service::handle;
@@ -337,8 +342,8 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         service::handle(request, input, &mut stream::Events::to(output))
     };
     // {{/stream}}
-    // {{/db}}
-    // {{#db}}
+    // {{/db|postgres}}
+    // {{#db|postgres}}
     // {{^stream|jobs}}
     #[cfg(feature = "local")]
     let local = |request| service::handle(&process, request);
@@ -350,7 +355,7 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         service::handle(&process, request, input, &mut stream::Events::to(output))
     };
     // {{/stream|jobs}}
-    // {{/db}}
+    // {{/db|postgres}}
     // {{#serve}}
     #[cfg(not(feature = "local"))]
     let local = |_: Request| Answer::no_server();
@@ -370,7 +375,7 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
     // {{/serve}}
     // {{#stream|jobs}}
     // Runs a stream command in this process, its lines printed as they come.
-    // {{^db}}
+    // {{^db|postgres}}
     #[cfg(feature = "local")]
     let here = |request| {
         let (input, output) = (&mut io::stdin().lock(), &mut io::stdout());
@@ -378,8 +383,8 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
             service::handle(request, input, events)
         }))
     };
-    // {{/db}}
-    // {{#db}}
+    // {{/db|postgres}}
+    // {{#db|postgres}}
     #[cfg(feature = "local")]
     let here = |request| {
         let (input, output) = (&mut io::stdin().lock(), &mut io::stdout());
@@ -387,7 +392,7 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
             service::handle(&process, request, input, events)
         }))
     };
-    // {{/db}}
+    // {{/db|postgres}}
     // {{#serve}}
     #[cfg(not(feature = "local"))]
     let here = |_: Request| Printed::Answer(Answer::no_server());
@@ -431,7 +436,7 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
             };
         }
         Command::Doctor => Request::Doctor,
-        // {{#db}}
+        // {{#db|postgres}}
         Command::Db(DbCommand::Export) => Request::DbExport,
         Command::Add {
             text,
@@ -446,7 +451,7 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
             Ok(added) => Request::Get { id: added.id },
             Err(refusal) => return Printed::Answer(refusal.into()),
         },
-        // {{/db}}
+        // {{/db|postgres}}
         // {{#jobs}}
         Command::Fill { wait } => Request::Fill { wait },
         // `run` is this binary's own: it is never sent to a server.
@@ -463,12 +468,12 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         // {{/stream}}
         // {{#serve}}
         #[cfg(feature = "serve")]
-        // {{^db}}
+        // {{^db|postgres}}
         Command::Serve { listen } => return serve(&listen),
-        // {{/db}}
-        // {{#db}}
+        // {{/db|postgres}}
+        // {{#db|postgres}}
         Command::Serve { listen } => return serve(process.clone(), &listen),
-        // {{/db}}
+        // {{/db|postgres}}
         // {{/serve}}
     };
     Printed::Answer(transport(request))
@@ -478,12 +483,12 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
 /// `{{name}} serve`: listens on `listen`, prints where, and answers each
 /// request with the `handle` of this process until it is killed.
 #[cfg(feature = "serve")]
-// {{^db}}
+// {{^db|postgres}}
 fn serve(listen: &str) -> Printed {
-// {{/db}}
-// {{#db}}
+// {{/db|postgres}}
+// {{#db|postgres}}
 fn serve(process: service::Process, listen: &str) -> Printed {
-// {{/db}}
+// {{/db|postgres}}
     let server = match agent_cli_runtime::serve::Server::bind(listen) {
         Ok(server) => server,
         Err(refusal) => return Printed::Answer(refusal.into()),
@@ -500,15 +505,15 @@ fn serve(process: service::Process, listen: &str) -> Printed {
     };
     // {{/jobs}}
     let _ = write!(io::stdout().lock(), "{}", json(&first));
-    // {{^db}}
+    // {{^db|postgres}}
     // {{^stream}}
     server.run(&api(), service::handle);
     // {{/stream}}
     // {{#stream}}
     server.run_streams(&api(), service::handle);
     // {{/stream}}
-    // {{/db}}
-    // {{#db}}
+    // {{/db|postgres}}
+    // {{#db|postgres}}
     // {{^stream|jobs}}
     server.run(&api(), move |request| service::handle(&process, request));
     // {{/stream|jobs}}
@@ -517,7 +522,7 @@ fn serve(process: service::Process, listen: &str) -> Printed {
         service::handle(&process, request, input, events)
     });
     // {{/stream|jobs}}
-    // {{/db}}
+    // {{/db|postgres}}
     Printed::Done(0)
 }
 // {{/serve}}

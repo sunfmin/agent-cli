@@ -6,22 +6,28 @@
 //! from the all-in-one build, and they answer as they do in-process.
 // {{/serve}}
 
-// {{#db|stream}}
+// {{#postgres}}
+use agent_cli_runtime::cluster::Cluster;
+// {{/postgres}}
+// {{#db|postgres|stream}}
 use std::io::Write;
-// {{/db|stream}}
+// {{/db|postgres|stream}}
 // {{#db}}
 use std::path::PathBuf;
 // {{/db}}
-// {{^db|stream}}
+// {{#postgres}}
+use std::path::Path;
+// {{/postgres}}
+// {{^db|postgres|stream}}
 use std::process::Command;
-// {{/db|stream}}
-// {{#db|stream}}
+// {{/db|postgres|stream}}
+// {{#db|postgres|stream}}
 use std::process::{Command, Stdio};
-// {{/db|stream}}
+// {{/db|postgres|stream}}
 
 /// The binary cargo built for these tests.
 const BINARY: &str = env!("CARGO_BIN_EXE_{{name}}");
-// {{#db}}
+// {{#db|postgres}}
 
 /// The environment variable that says where the store is.
 const DB: &str = "{{env}}DB";
@@ -31,7 +37,7 @@ const ADDED: &str = "{{name}}.added";
 
 /// The tool's name, the first word of each line of an `undo`.
 const NAME: &str = "{{name}}";
-// {{/db}}
+// {{/db|postgres}}
 // {{#db}}
 
 /// A store of one test's own, in a directory removed when it ends; the
@@ -45,6 +51,11 @@ impl Store {
         std::fs::create_dir_all(&dir).expect("the store's directory");
         Store(dir)
     }
+
+    /// Its file, as `{{env}}DB` holds it.
+    fn db(&self) -> PathBuf {
+        self.0.join("store.db")
+    }
 }
 
 impl Drop for Store {
@@ -53,22 +64,41 @@ impl Drop for Store {
     }
 }
 // {{/db}}
+// {{#postgres}}
+
+/// A store of one test's own, a throwaway Postgres cluster stopped and
+/// removed when it ends, which ../../tests/postgres.sh starts; the binary
+/// finds it by `{{env}}DB` (a server, by its own).
+struct Store(Cluster);
+
+impl Store {
+    fn new(test: &str) -> Store {
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/postgres.sh");
+        Store(Cluster::start(Path::new(script), test))
+    }
+
+    /// Its connection string, as `{{env}}DB` holds it.
+    fn db(&self) -> String {
+        self.0.url()
+    }
+}
+// {{/postgres}}
 
 /// The binary, to run with `args`.
-// {{^db}}
+// {{^db|postgres}}
 fn binary(args: &[&str]) -> Command {
     let mut command = Command::new(BINARY);
     command.args(args);
     command
 }
-// {{/db}}
-// {{#db}}
+// {{/db|postgres}}
+// {{#db|postgres}}
 fn binary(store: &Store, args: &[&str]) -> Command {
     let mut command = Command::new(BINARY);
-    command.args(args).env(DB, store.0.join("store.db"));
+    command.args(args).env(DB, store.db());
     command
 }
-// {{/db}}
+// {{/db|postgres}}
 
 /// Runs `command`: its stdout, as JSON, and its exit code.
 fn run(mut command: Command) -> (serde_json::Value, i32) {
@@ -77,7 +107,7 @@ fn run(mut command: Command) -> (serde_json::Value, i32) {
     let answer = serde_json::from_str(&stdout).expect("one JSON object");
     (answer, output.status.code().expect("the binary exits"))
 }
-// {{#db|stream}}
+// {{#db|postgres|stream}}
 
 /// Runs `command` with `stdin`: each line of its stdout, as
 /// JSON, and its exit code.
@@ -98,16 +128,16 @@ fn lines(mut command: Command, stdin: &str) -> (Vec<serde_json::Value>, i32) {
     let code = output.status.code().expect("the binary exits");
     (lines.collect(), code)
 }
-// {{/db|stream}}
+// {{/db|postgres|stream}}
 
 #[test]
 fn doctor_answers_its_findings_and_exits_0() {
-    // {{^db}}
+    // {{^db|postgres}}
     let answer = run(binary(&["doctor"]));
-    // {{/db}}
-    // {{#db}}
+    // {{/db|postgres}}
+    // {{#db|postgres}}
     let answer = run(binary(&Store::new("doctor"), &["doctor"]));
-    // {{/db}}
+    // {{/db|postgres}}
     assert_eq!(answer, (serde_json::json!({ "findings": [] }), 0));
 }
 
@@ -123,12 +153,12 @@ fn version_answers_the_release_it_was_built_as() {
 
 #[test]
 fn an_unknown_argument_is_refused_with_its_fix_and_exits_2() {
-    // {{^db}}
+    // {{^db|postgres}}
     let (answer, code) = run(binary(&["doctor", "--nope"]));
-    // {{/db}}
-    // {{#db}}
+    // {{/db|postgres}}
+    // {{#db|postgres}}
     let (answer, code) = run(binary(&Store::new("unknown"), &["doctor", "--nope"]));
-    // {{/db}}
+    // {{/db|postgres}}
     assert_eq!(code, 2);
     assert_eq!(answer["faults"][0]["code"], "usage");
     assert!(
@@ -143,7 +173,7 @@ fn an_unknown_argument_is_refused_with_its_fix_and_exits_2() {
         "{answer}"
     );
 }
-// {{#db}}
+// {{#db|postgres}}
 
 #[test]
 fn db_export_answers_the_store_migrated() {
@@ -197,7 +227,7 @@ fn undo(store: &Store, answer: &serde_json::Value) -> Vec<(serde_json::Value, i3
         let args = line.strip_prefix(NAME).expect("a line of this tool");
         let mut command = Command::new("sh");
         command.args(["-c", &format!("\"$0\"{args}"), BINARY]);
-        command.env(DB, store.0.join("store.db"));
+        command.env(DB, store.db());
         run(command)
     };
     lines.iter().map(line).collect()
@@ -271,7 +301,7 @@ fn get_reads_add_s_answer_and_refuses_another_kind() {
         "{refused:?}"
     );
 }
-// {{/db}}
+// {{/db|postgres}}
 // {{#jobs}}
 
 /// `fill --wait`'s answer: the two entries' ids.
@@ -310,13 +340,13 @@ fn fill_answers_its_job_queued_and_job_follow_prints_each_step() {
 
 #[test]
 fn count_prints_an_event_each_line_then_its_answer() {
-    // {{^db}}
+    // {{^db|postgres}}
     let command = binary(&["count", "--every", "1"]);
-    // {{/db}}
-    // {{#db}}
+    // {{/db|postgres}}
+    // {{#db|postgres}}
     let store = Store::new("count");
     let command = binary(&store, &["count", "--every", "1"]);
-    // {{/db}}
+    // {{/db|postgres}}
     let (lines, code) = lines(command, "a\nb\n");
     assert_eq!(code, 0, "{lines:?}");
     assert_eq!(

@@ -125,17 +125,22 @@ pub(crate) fn survey(
     let then = files(&tool.name(), &tool.chosen, release, &pinned(tree));
     let unheaded = tool.record.skeleton.unwrap_or(VERSION) < HEADED_SINCE;
     let mut surveyed = Vec::new();
-    for (file, old) in current.into_iter().zip(then) {
+    for file in current {
         if file.seed {
             continue;
         }
+        // What the tool's own choice wrote there, none for a file only the
+        // capability added keeps.
+        let old = then.iter().find(|old| old.path == file.path);
         let kind = match tree.read(&file.path) {
             None => Kind::Missing,
             Some(text) if text == file.contents => Kind::Current,
             Some(text) => match generated::state(&text) {
                 (State::Skeleton, _) => Kind::Stale,
                 (State::Edited, _) => Kind::Edited,
-                (State::Own, body) if unheaded && body == old.contents => Kind::Stale,
+                (State::Own, body) if unheaded && old.is_some_and(|old| body == old.contents) => {
+                    Kind::Stale
+                }
                 (State::Own, _) => Kind::Own,
             },
         };

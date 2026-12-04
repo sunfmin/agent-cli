@@ -24,16 +24,16 @@ clap.workspace = true
 serde_json.workspace = true
 {{name}}-core = { path = "../{{name}}-core" }
 {{name}}-service = { path = "../{{name}}-service", optional = true }
-# {{#db|serve|stream}}
+# {{#db|postgres|serve|stream}}
 
 # The runtime's refusals, transports and `job` command: never its store, which
 # only `{{name}}-service` takes, so the client build has none.
 [dependencies.agent-cli-runtime]
 workspace = true
 features = [
-    # {{#db}}
+    # {{#db|postgres}}
     "input",
-    # {{/db}}
+    # {{/db|postgres}}
     # {{#jobs}}
     "job-command",
     # {{/jobs}}
@@ -41,4 +41,12 @@ features = [
     "stream",
     # {{/stream|jobs}}
 ]
-# {{/db|serve|stream}}
+# {{/db|postgres|serve|stream}}
+# {{#postgres}}
+
+# Each test's throwaway Postgres cluster, which ../../tests/postgres.sh
+# starts and stops.
+[dev-dependencies.agent-cli-runtime]
+workspace = true
+features = ["cluster"]
+# {{/postgres}}

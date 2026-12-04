@@ -25,7 +25,7 @@ pub mod record;
 
 /// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
 /// raised whenever a template changes what a new tool gets.
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 
 /// The longest name a tool may have.
 pub const MAX_NAME: usize = 40;
@@ -41,8 +41,9 @@ enum Mode {
     Skeleton,
     /// The same, executable.
     Executable,
-    /// Executable, and written only for a tool that is released.
-    Released,
+    /// Executable, and written only for a tool that keeps the sections
+    /// of the name: `release`, or a capability.
+    Only(&'static str),
     /// A seed: `new` writes it unheaded, the tool's own from the start,
     /// which the tool, a fit or rolesmith goes on editing; `upgrade` never
     /// writes it.
@@ -55,12 +56,12 @@ enum Mode {
 /// git dependency, parses every file named `Cargo.toml` in it
 /// (../../tests/manifests.sh holds that none is a template).
 macro_rules! templates {
-    ($(($path:literal, $template:literal, $mode:ident)),* $(,)?) => {
-        [$(($path, include_str!(concat!("../templates/", $template)), Mode::$mode)),*]
+    ($(($path:literal, $template:literal, $mode:ident $(($only:literal))?)),* $(,)?) => {
+        [$(($path, include_str!(concat!("../templates/", $template)), Mode::$mode $(($only))?)),*]
     };
 }
 
-const TEMPLATES: [(&str, &str, Mode); 20] = templates![
+const TEMPLATES: [(&str, &str, Mode); 21] = templates![
     (".gitignore", "gitignore", Seed),
     ("Cargo.toml", "Cargo.toml.tmpl", Skeleton),
     ("agent-cli.toml", "agent-cli.toml", Seed),
@@ -80,7 +81,15 @@ const TEMPLATES: [(&str, &str, Mode); 20] = templates![
     (
         "packaging/release.sh",
         "../../../packaging/release.sh",
-        Released
+        Only("release")
+    ),
+    // This repo's own, not a template: it finds, starts and stops the
+    // throwaway Postgres cluster the tests and the gate run on. Kept only
+    // by a tool with `postgres`.
+    (
+        "tests/postgres.sh",
+        "../../../tests/postgres.sh",
+        Only("postgres")
     ),
     (
         "crates/{{name}}-core/Cargo.toml",
@@ -125,8 +134,10 @@ const TEMPLATES: [(&str, &str, Mode); 20] = templates![
 pub enum Refusal {
     /// The name is not one a tool can have: lowercase ASCII letters, digits and single `-` between them, starting with a letter, at most {const:MAX_NAME} characters, since it names the binary and its crates.
     BadName,
-    /// `--with` names a capability there is not: the capabilities are `db`, `serve`, `jobs` and `stream`.
+    /// `--with` names a capability there is not: the capabilities are `db`, `postgres`, `serve`, `jobs` and `stream`.
     UnknownCapability,
+    /// `--with` names both stores, `db` and `postgres`, or `add` adds one to a tool that has the other: a tool has one store, its migration steps written in one SQL dialect. Choose `db`, SQLite, for data on the machine the tool runs on, or `postgres` for many servers sharing one database.
+    TwoStores,
     /// The target directory exists and holds something: `new` writes only into a directory that is missing or empty, so it never overwrites anything.
     NotEmpty,
     /// The target is a file, not a directory.
@@ -247,8 +258,9 @@ pub enum Target {
 /// Each capability a tool may choose beyond the core, in the order
 /// `agent-cli.toml` lists them: its name, as `--with` writes it, and the
 /// topic of agent-cli's manual that says how to make it the tool's own.
-const CAPABILITIES: [Capability; 4] = [
+const CAPABILITIES: [Capability; 5] = [
     ("db", "database"),
+    ("postgres", "database"),
     ("serve", "serve"),
     ("jobs", "jobs"),
     ("stream", "streams"),
@@ -347,10 +359,11 @@ pub fn plan(
     }
 }
 
-/// The capabilities `with` names, in their order, `db` added for `jobs`;
-/// a fault for each name that is none.
+/// The capabilities `with` names, in their order, `db` added for `jobs`
+/// without `postgres`; a fault for each name that is none, and one when it
+/// names both stores.
 fn capabilities(with: &[String], faults: &mut Vec<Fault>) -> Vec<Capability> {
-    let mut named = [false; 4];
+    let mut named = [false; 5];
     'names: for name in with {
         for (index, (capability, _)) in CAPABILITIES.iter().enumerate() {
             if let (true, Some(slot)) = (*capability == name.as_str(), named.get_mut(index)) {
@@ -361,13 +374,27 @@ fn capabilities(with: &[String], faults: &mut Vec<Fault>) -> Vec<Capability> {
         faults.push(Fault {
             code: Refusal::UnknownCapability,
             message: format!("--with names `{name}`, which is no capability"),
-            fix: String::from("choose from db, serve, jobs and stream, comma-separated"),
+            fix: String::from("choose from db, postgres, serve, jobs and stream, comma-separated"),
+        });
+    }
+    let db = named.first() == Some(&true);
+    let postgres = named.get(1) == Some(&true);
+    let jobs = named.get(3) == Some(&true);
+    if db && postgres {
+        faults.push(Fault {
+            code: Refusal::TwoStores,
+            message: String::from(
+                "the tool would have both stores, `db` and `postgres`: it has one or the other",
+            ),
+            fix: String::from(
+                "keep `db`, SQLite, for data on the machine the tool runs on, or `postgres` for many servers sharing one database, not both",
+            ),
         });
     }
     let mut chosen = Vec::new();
     for (index, capability) in CAPABILITIES.iter().enumerate() {
-        // `jobs` brings `db`.
-        let jobs_needs_db = index == 0 && named.get(2) == Some(&true);
+        // `jobs` brings a store: `db`, unless it has `postgres`.
+        let jobs_needs_db = index == 0 && jobs && !postgres;
         if named.get(index) == Some(&true) || jobs_needs_db {
             chosen.push(*capability);
         }
@@ -384,7 +411,7 @@ fn files(tool: &Name, chosen: &[Capability], release: bool, pins: &Pins) -> Vec<
         files.push(File {
             path,
             contents: sections(&template, &on),
-            executable: matches!(mode, Mode::Executable | Mode::Released),
+            executable: matches!(mode, Mode::Executable | Mode::Only(_)),
             seed: mode == Mode::Seed,
         });
     }
@@ -417,9 +444,12 @@ fn filled(
         ("{{flux}}", pins.flux.as_str()),
         ("{{tap}}", pins.tap.as_deref().unwrap_or(NO_TAP)),
     ];
+    let on = keeps(chosen, release);
     let mut filled = Vec::new();
     for (path, template, mode) in TEMPLATES {
-        if mode == Mode::Released && !release {
+        if let Mode::Only(name) = mode
+            && !on(name)
+        {
             continue;
         }
         filled.push((fill(path, &values), fill(template, &values), mode));
@@ -608,7 +638,9 @@ fn patterns(chosen: &[Capability]) -> Vec<Finding> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CAPABILITIES, Name, Pins, RELEASE, TEMPLATES, files, sections, sections_diff};
+    use super::{
+        CAPABILITIES, Capability, Name, Pins, RELEASE, TEMPLATES, files, sections, sections_diff,
+    };
 
     /// A section is kept when one of its names is chosen, and its inverse
     /// when none is: no other capability chosen keeps it.
@@ -703,12 +735,15 @@ mod tests {
     /// writes with the choice is what it writes with the one more too, and
     /// there is a diff only where they differ:
     /// none for verify.sh, which has no section, and none for gate.sh when
-    /// serve is chosen already and db is added.
+    /// serve is chosen already and db is added. A file only the one more
+    /// keeps `add` writes whole; a choice of both stores is none.
     #[test]
     fn a_capability_s_diff_applied_is_what_new_writes_with_it() {
         let tool = Name("demo");
         let pins = Pins::current();
-        for set in 0..16u32 {
+        let stores =
+            |set: &[Capability]| set.iter().filter(|(_, topic)| *topic == "database").count();
+        for set in 0..32u32 {
             let then: Vec<_> = CAPABILITIES
                 .iter()
                 .enumerate()
@@ -721,10 +756,14 @@ mod tests {
                     .filter(|c| then.contains(c) || *c == capability)
                     .copied()
                     .collect();
+                if stores(&now) > 1 {
+                    continue;
+                }
                 for release in [true, false] {
                     let before = files(&tool, &then, release, &pins);
                     let after = files(&tool, &now, release, &pins);
-                    for (old, new) in before.iter().zip(&after).filter(|(old, _)| !old.seed) {
+                    for old in before.iter().filter(|old| !old.seed) {
+                        let new = after.iter().find(|new| new.path == old.path).unwrap();
                         let diff = sections_diff(&tool, &then, &now, release, &pins, &old.path);
                         let at = format!("{} {then:?} + {capability:?}", old.path);
                         match diff {
@@ -737,8 +776,8 @@ mod tests {
                 }
             }
         }
-        let serve = [CAPABILITIES[1]];
-        let db_serve = [CAPABILITIES[0], CAPABILITIES[1]];
+        let serve = [CAPABILITIES[2]];
+        let db_serve = [CAPABILITIES[0], CAPABILITIES[2]];
         for path in ["gate.sh", "verify.sh"] {
             assert_eq!(
                 sections_diff(&tool, &serve, &db_serve, true, &pins, path),
