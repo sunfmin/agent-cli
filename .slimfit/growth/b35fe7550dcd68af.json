@@ -1,0 +1,10 @@
+{
+  "tree": "f55dfbe76bad73c045cf00d95c918cc77ca70d4b+d1fba762150c532c",
+  "lines": 109,
+  "serves": "agent-cli#52",
+  "considered": "the runtime's tests/cluster/mod.rs (moved into the runtime's cluster module, now the tool's tests use it too), a per-backend copy of add/remove/get in the service template, the indexed boolean array in capabilities(), agent-help's existing shared-flag table (DbUrl added to it, not a second check)",
+  "reviewer": "codex:01a24004-75f4-7492-a53a-d377d5ceb23b:default",
+  "author": "claude-code:3a739c9c-bfc0-5ec8-9207-1cffeab1a498:opus",
+  "cut": "In crates/agent-cli-skeleton/templates/service/src/lib.rs, share the store opening, answer decisions, and dry-run handling for add and remove, keeping backend sections for the transaction and SQL. In crates/agent-cli-runtime/src/cluster.rs, reuse one stop-and-remove helper from reap and Drop. In crates/agent-help/src/shared.rs, filter by long name and use any to check the matching definitions, retaining the first match for the fault. In crates/agent-cli-skeleton/src/lib.rs, use CAPABILITIES and named membership checks to validate and select capabilities, eliminating the indexed boolean array.",
+  "answer": "Made: add, remove and get are one function each with sections only for their SQL and client (f55dfbe); reap and Drop share stop(); capabilities() checks names against CAPABILITIES through names(), the indexed array gone. Not made: the filter/any form in agent-help's shared-flag check, the first version written, makes Flux's checker crash (internal compiler error, crates/flux-infer/src/projections.rs:401 'impossible case reached' at that expression) and agent-help is a crate Flux checks whole, so it stays a plain loop. The rest of the growth is the Postgres capability the issue asks for: its template sections, the refusal, the DbUrl flag, and the cluster reaping that the landing's red gate showed is needed."
+}
