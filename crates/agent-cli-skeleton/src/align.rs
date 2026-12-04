@@ -268,38 +268,33 @@ mod tests {
     #[test]
     fn a_workspace_dependency_the_tool_s_own_root_lacks_is_a_finding_naming_its_line() {
         let made = plan("demo", &[], true, "demo", Target::Missing, &Pins::current()).unwrap();
+        let mut root = String::new();
         let mut files: Vec<File> = made
             .files
             .into_iter()
             .filter(|file| file.path != "crates/demo-core/Cargo.toml")
             .map(|file| match file.path.as_str() {
-                "Cargo.toml" => File {
-                    contents: generated::state(&file.contents)
-                        .1
-                        .replace("schemars = \"1\"\n", ""),
-                    ..file
-                },
+                "Cargo.toml" => {
+                    root = generated::state(&file.contents).1;
+                    let contents = root.replace("schemars = \"1\"\n", "");
+                    File { contents, ..file }
+                }
                 _ => file,
             })
             .collect();
+        let expected = (
+            "crates/demo-core/Cargo.toml takes `schemars` from the workspace, and Cargo.toml, the tool's own, has no `schemars` in [workspace.dependencies]",
+            "add `schemars = \"1\"` under [workspace.dependencies] in Cargo.toml, as the skeleton's writes it",
+        );
         let upgraded = align(&Written(&files), None, &Pins::current()).unwrap();
         let written: Vec<&str> = upgraded.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(written, ["crates/demo-core/Cargo.toml"]);
-        let named: Vec<(&str, &str)> = upgraded
+        let named: Vec<_> = upgraded
             .findings
             .iter()
-            .filter(|f| f.finding.contains("[workspace.dependencies]"))
             .map(|f| (f.finding.as_str(), f.fix.as_str()))
             .collect();
-        assert_eq!(
-            named,
-            [(
-                "crates/demo-core/Cargo.toml takes `schemars` from the workspace, and Cargo.toml, the tool's own, has no `schemars` in [workspace.dependencies]",
-                "add `schemars = \"1\"` under [workspace.dependencies] in Cargo.toml, as the skeleton's writes it",
-            )],
-            "{:?}",
-            upgraded.findings
-        );
+        assert!(named.contains(&expected), "{named:?}");
         files.extend(upgraded.files);
         let workspace = |files: &[File]| -> Vec<(String, String)> {
             drift::doctor(&Written(files), &Pins::current())
@@ -308,19 +303,14 @@ mod tests {
                 .map(|d| (d.finding, d.fix))
                 .collect()
         };
-        let after = workspace(&files);
-        let expected: Vec<(String, String)> = named
-            .iter()
-            .map(|(finding, fix)| (String::from(*finding), String::from(*fix)))
-            .collect();
-        assert_eq!(after, expected);
-        for file in &mut files {
-            if file.path == "Cargo.toml" {
-                file.contents = file
-                    .contents
-                    .replace("serde = { version", "schemars = \"1\"\nserde = { version");
-            }
-        }
+        assert_eq!(
+            workspace(&files),
+            [(String::from(expected.0), String::from(expected.1))]
+        );
+        files
+            .iter_mut()
+            .filter(|f| f.path == "Cargo.toml")
+            .for_each(|f| f.contents = root.clone());
         assert_eq!(workspace(&files), []);
     }
 
