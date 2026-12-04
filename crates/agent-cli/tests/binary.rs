@@ -856,6 +856,72 @@ fn upgrade_brings_a_skeleton_made_before_headers_to_this_one() {
     fs::remove_dir_all(&current).unwrap();
 }
 
+/// A file the tool made its own, at an older skeleton, is a finding whose
+/// fix is the `agent-cli new` that writes it now: `--with` its capabilities
+/// when it has some, none for a tool with none, which `new` would refuse
+/// empty; that command, run, writes the file.
+#[test]
+fn upgrade_s_fix_for_a_tool_s_own_file_is_a_new_that_runs() {
+    for (with, named) in [
+        (&[][..], None),
+        (&["--with", "db,serve"][..], Some("db,serve")),
+    ] {
+        let dir = scratch("own-fix");
+        let at = dir.to_str().unwrap();
+        run_json(&[&["new", "demo", "--dir", at][..], with].concat());
+        let record = fs::read_to_string(dir.join("agent-cli.toml")).unwrap();
+        let older = format!("skeleton = {}", agent_cli_skeleton::VERSION - 1);
+        let current = format!("skeleton = {}", agent_cli_skeleton::VERSION);
+        fs::write(dir.join("agent-cli.toml"), record.replace(&current, &older)).unwrap();
+        let manifest = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+        fs::write(dir.join("Cargo.toml"), unheaded(&manifest)).unwrap();
+        let (answer, code) = run_json(&["upgrade", "--dir", at, "--dry-run"]);
+        assert_eq!(code, 0, "{answer}");
+        let finding = answer["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|finding| {
+                finding["finding"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("Cargo.toml ")
+            })
+            .unwrap_or_else(|| panic!("{answer}"));
+        let chosen = match named {
+            Some(_) => "with [\"db\", \"serve\"] may change it",
+            None => "with no capability may change it",
+        };
+        assert!(
+            finding["finding"].as_str().unwrap().ends_with(chosen),
+            "{finding}"
+        );
+        let fix = finding["fix"].as_str().unwrap();
+        let command = fix
+            .split('`')
+            .find(|part| part.starts_with("agent-cli new "))
+            .unwrap_or_else(|| panic!("{fix}"));
+        let expected = match named {
+            Some(names) => format!("agent-cli new demo --with {names} --dir <scratch>"),
+            None => String::from("agent-cli new demo --dir <scratch>"),
+        };
+        assert_eq!(command, expected, "{fix}");
+        let fresh = scratch("own-fix-new");
+        let args: Vec<String> = command
+            .replace("<scratch>", fresh.to_str().unwrap())
+            .split(' ')
+            .skip(1)
+            .map(String::from)
+            .collect();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let (answer, code) = run_json(&args);
+        assert_eq!(code, 0, "{answer}");
+        assert!(fresh.join("Cargo.toml").is_file(), "{answer}");
+        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&fresh).unwrap();
+    }
+}
+
 /// Flux is pinned at the revision the installed flux-toolchain was built
 /// from, the one verify.sh requires: with none installed, `new` pins this
 /// agent-cli's own and says so; `upgrade` then moves the pin to the
