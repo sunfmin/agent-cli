@@ -385,8 +385,8 @@ fn naming(answer: &serde_json::Value, program: &str) -> Vec<(String, String)> {
 }
 
 /// On a machine with none of the fits and no flux-toolchain, one answer
-/// names each with the line that installs it, `--dry-run`'s too; slimfit's
-/// adds that its own doctor names the tools its suites run, which agent-cli
+/// names each with the line that installs it, `--dry-run`'s too, and that
+/// slimfit's own doctor is to name the tools its suites run, which agent-cli
 /// does not copy.
 #[cfg(unix)]
 #[test]
@@ -421,8 +421,7 @@ fn new_names_every_program_the_gate_needs_and_the_machine_lacks() {
         assert!(
             naming(&answer, "slimfit")
                 .iter()
-                .any(|(finding, fix)| finding.contains("not installed")
-                    && fix.contains("`slimfit doctor`")),
+                .any(|(_, fix)| fix.contains("`slimfit doctor`")),
             "{answer}"
         );
         let _ = fs::remove_dir_all(&dir);

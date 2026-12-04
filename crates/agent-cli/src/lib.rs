@@ -1,6 +1,6 @@
 //! `agent-cli`, the effect crate: it reads its arguments, asks the manual
 //! `agent_cli_rules` assembles or the skeleton `agent_cli_skeleton` plans,
-//! and prints the answer or writes the files.
+//! and prints the answer or writes the     plan.findings.extend(needs::missing(dir, &plan.files));s.
 
 use std::{
     ffi::OsString,
@@ -250,12 +250,7 @@ fn new(
     let mut plan =
         agent_cli_skeleton::plan(name, with, release, &shown, target, &pins).map_err(refused)?;
     plan.findings.extend(unpinned);
-    let slimfit_toml = plan
-        .files
-        .iter()
-        .find(|file| file.path == "slimfit.toml")
-        .map_or("", |file| file.contents.as_str());
-    plan.findings.extend(needs::missing(dir, slimfit_toml));
+    plan.findings.extend(needs::missing(dir, &plan.files));
     if !dry_run {
         write(dir, &plan.files).map_err(failed)?;
         plan.findings.extend(set_up(dir));
