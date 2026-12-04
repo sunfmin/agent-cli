@@ -1,0 +1,22 @@
+{
+  "tree": "4019eca4762ba973504c1f78b0e0c829b47f270f+f97cd3cba712bcde",
+  "picker": "codex:01a23f3a-43c3-7fe1-ab60-40e75eb921f5:default",
+  "author": "claude-code:8783cd53-6e1d-54c8-8ed1-886786febde7:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/lexed.rs:43:13: delete match arm LiteralKind::Int{..} | LiteralKind::Float{..} in piece_of",
+        "why": "The lexer fixtures assert that strings and characters are masked and lifetimes are preserved, but contain no integer or float tokens to check that those stay intact.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-help/src/shared.rs:122:17: replace && with || in walk",
+        "why": "The accepted flags match both ID and help, and the rejected flag matches neither, so the tests leave open whether matching just one is enough to pass.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 257
+}
