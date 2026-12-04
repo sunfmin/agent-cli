@@ -17,11 +17,12 @@ use serde_json::Value;
 use super::{
     AI_SESSION_HEADER, Audit, Credentials, Held, ISSUED_IRREVERSIBLE, Issued, Mode, Operated,
     Operator, OperatorCommand, Planned, REVOKED_IRREVERSIBLE, Reply, Revoked, Row, TOKEN_HEADER,
-    sql::{Param, Sql},
+    ai_session,
+    sql::{Param, Sql, rows},
 };
 use crate::{
     Credential, HeldPlan, Kind, OPERATOR_MS, Outcome, PLAN_MS, Plan, ROLES, Refusal, Refused, Undo,
-    admits_operator, confirms, env_name, expiry, known_role, permits,
+    admits_operator, confirms, expiry, known_role, permits,
     serve::{Authenticator, Headers},
     summary_len,
     token::{fresh_token, hash, now},
@@ -113,9 +114,7 @@ impl Operators {
         Operator {
             name: format!("local:{user}"),
             role: self.top().to_owned(),
-            ai_session: std::env::var(env_name(&self.name, "AI_SESSION"))
-                .ok()
-                .filter(|session| !session.is_empty()),
+            ai_session: ai_session(&self.name),
         }
     }
 
@@ -152,21 +151,25 @@ impl Operators {
     /// The operator `token`, a credential, was issued to, and their role,
     /// if it admits now: issued, not revoked, not expired.
     pub fn verify(&self, token: &str) -> Result<(String, String), Refusal> {
-        let rows = self.store()?.read(
+        let found = rows(
+            &mut *self.store()?,
             "SELECT operator, role, expires, revoked FROM operator_credential WHERE hash = $1",
             &[Param::Text(&hash(token))],
+            |row| {
+                let held = Credential {
+                    expires: row.int(2),
+                    revoked: row.bool(3),
+                };
+                (row.text(0), row.text(1), held)
+            },
         )?;
-        let Some(row) = rows.first() else {
+        let Some((operator, role, held)) = found.into_iter().next() else {
             return Err(Refusal::BadCredential {
                 message: String::from("no operator was issued this credential"),
             });
         };
-        let held = Credential {
-            expires: row[2].int(),
-            revoked: row[3].bool(),
-        };
         admits_operator(held, now())?;
-        Ok((row[0].text(), row[1].text()))
+        Ok((operator, role))
     }
 
     /// Revokes every live credential of `operator`, or with `dry_run` says
@@ -174,11 +177,13 @@ impl Operators {
     pub fn revoke(&self, operator: &str, dry_run: bool) -> Result<Revoked, Refusal> {
         let mut store = self.store()?;
         let revoked = if dry_run {
-            let rows = store.read(
+            let live = rows(
+                &mut *store,
                 "SELECT count(*) FROM operator_credential WHERE operator = $1 AND NOT revoked",
                 &[Param::Text(operator)],
+                |row| row.int(0),
             )?;
-            u64::try_from(rows.first().map_or(0, |row| row[0].int())).unwrap_or(0)
+            u64::try_from(live.first().copied().unwrap_or_default()).unwrap_or(0)
         } else {
             store.write(
                 "UPDATE operator_credential SET revoked = true WHERE operator = $1 AND NOT revoked",
@@ -200,48 +205,44 @@ impl Operators {
 
     /// Every credential, never its token.
     pub fn credentials(&self) -> Result<Credentials, Refusal> {
-        let rows = self.store()?.read(
+        let credentials = rows(
+            &mut *self.store()?,
             "SELECT operator, role, issued, expires, revoked FROM operator_credential \
              ORDER BY operator, issued",
             &[],
+            |row| Held {
+                operator: row.text(0),
+                role: row.text(1),
+                issued: row.int(2),
+                expires: row.int(3),
+                revoked: row.bool(4),
+            },
         )?;
-        let credentials = rows
-            .iter()
-            .map(|row| Held {
-                operator: row[0].text(),
-                role: row[1].text(),
-                issued: row[2].int(),
-                expires: row[3].int(),
-                revoked: row[4].bool(),
-            })
-            .collect();
         Ok(Credentials { credentials })
     }
 
     /// The audit, newest first, at most `limit` rows, only `operator`'s
     /// when it names one.
     pub fn audit(&self, operator: Option<&str>, limit: u32) -> Result<Audit, Refusal> {
-        let rows = self.store()?.read(
+        let rows = rows(
+            &mut *self.store()?,
             "SELECT at, operator, role, ai_session, command, request, answer, plan \
              FROM operator_audit WHERE ($1 = '' OR operator = $1) ORDER BY id DESC LIMIT $2",
             &[
                 Param::Text(operator.unwrap_or_default()),
                 Param::Int(i64::from(limit)),
             ],
+            |row| Row {
+                at: row.int(0),
+                who: row.text(1),
+                role: row.text(2),
+                ai_session: row.maybe(3),
+                command: row.text(4),
+                request: row.text(5),
+                answer: row.text(6),
+                plan: row.maybe(7),
+            },
         )?;
-        let rows = rows
-            .iter()
-            .map(|row| Row {
-                at: row[0].int(),
-                who: row[1].text(),
-                role: row[2].text(),
-                ai_session: row[3].maybe(),
-                command: row[4].text(),
-                request: row[5].text(),
-                answer: row[6].text(),
-                plan: row[7].maybe(),
-            })
-            .collect();
         Ok(Audit { rows })
     }
 
@@ -300,9 +301,14 @@ impl Operators {
         let mut plan = confirm.clone();
         let answered = permits(self.roles, &by.role, needs.role).and_then(|()| {
             if needs.kind != Kind::Irreversible {
-                return Ok(handle(request.clone(), Mode::Run));
+                return Ok(handle(request, Mode::Run));
             }
-            let planned = handle(request.clone(), Mode::Plan);
+            // A confirm plans and runs the request; a plan only plans it.
+            let (planning, running) = match confirm {
+                None => (request, None),
+                Some(_) => (request.clone(), Some(request)),
+            };
+            let planned = handle(planning, Mode::Plan);
             if planned.exit_code() != 0 {
                 return Ok(planned);
             }
@@ -313,15 +319,15 @@ impl Operators {
                 request: hash(&json),
                 plan: hash(&planned.to_string()),
             };
-            match &confirm {
-                None => {
+            match (&confirm, running) {
+                (Some(id), Some(request)) => {
+                    self.take(id, &given)?;
+                    Ok(handle(request, Mode::Run))
+                }
+                _ => {
                     let answer = self.plan(&given, planned)?;
                     plan = Some(answer.plan_id.clone());
                     Ok(A::from(Reply::Planned(answer)))
-                }
-                Some(id) => {
-                    self.take(id, &given)?;
-                    Ok(handle(request.clone(), Mode::Run))
                 }
             }
         });
@@ -378,21 +384,24 @@ impl Operators {
     /// at once, one marks it, and the other is refused `plan_used`.
     fn take(&self, id: &str, given: &Plan) -> Result<(), Refusal> {
         let mut store = self.store()?;
-        let rows = store.read(
+        let held = rows(
+            &mut *store,
             "SELECT operator, command, request, plan, expires, used FROM operator_plan \
              WHERE id = $1",
             &[Param::Text(id)],
-        )?;
-        let held = rows.first().map(|row| HeldPlan {
-            planned: Plan {
-                operator: row[0].text(),
-                command: row[1].text(),
-                request: row[2].text(),
-                plan: row[3].text(),
+            |row| HeldPlan {
+                planned: Plan {
+                    operator: row.text(0),
+                    command: row.text(1),
+                    request: row.text(2),
+                    plan: row.text(3),
+                },
+                expires: row.int(4),
+                used: row.bool(5),
             },
-            expires: row[4].int(),
-            used: row[5].bool(),
-        });
+        )?
+        .into_iter()
+        .next();
         confirms(id, held.as_ref(), given, now())?;
         let taken = store.write(
             "UPDATE operator_plan SET used = true WHERE id = $1 AND NOT used",

@@ -328,9 +328,7 @@ pub fn headers(name: &str) -> Vec<(&'static str, String)> {
         .ok()
         .filter(|token| !token.is_empty())
         .or_else(|| optokens(name, &var));
-    let session = std::env::var(env_name(name, "AI_SESSION"))
-        .ok()
-        .filter(|session| !session.is_empty());
+    let session = ai_session(name);
     let mut headers = Vec::new();
     if let Some(token) = token {
         headers.push((TOKEN_HEADER, token));
@@ -339,6 +337,14 @@ pub fn headers(name: &str) -> Vec<(&'static str, String)> {
         headers.push((AI_SESSION_HEADER, session));
     }
     headers
+}
+
+/// The id of the AI session that runs tool `name`'s command, as
+/// `<NAME>_AI_SESSION` says; none when it is unset or empty.
+fn ai_session(name: &str) -> Option<String> {
+    std::env::var(env_name(name, "AI_SESSION"))
+        .ok()
+        .filter(|session| !session.is_empty())
 }
 
 /// The field `field` of the optokens profile `profile`, if optokens is

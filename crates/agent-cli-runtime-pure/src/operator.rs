@@ -192,15 +192,12 @@ pub fn confirms(id: &str, held: Option<&HeldPlan>, given: &Plan, now: i64) -> Re
 }
 
 /// How many bytes of `answer` its audit row keeps: all of it up to
-/// [`SUMMARY_MAX`], else the longest run of whole characters within it.
+/// [`SUMMARY_MAX`], else the most within it that end on a character's
+/// boundary.
 pub fn summary_len(answer: &str) -> usize {
-    let mut kept = 0;
-    for (at, character) in answer.char_indices() {
-        let end = at.saturating_add(character.len_utf8());
-        if end > SUMMARY_MAX {
-            break;
-        }
-        kept = end;
+    let mut kept = SUMMARY_MAX.min(answer.len());
+    while kept > 0 && !answer.is_char_boundary(kept) {
+        kept -= 1;
     }
     kept
 }

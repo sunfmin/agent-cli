@@ -94,55 +94,46 @@ pub(super) enum Param<'a> {
     Int(i64),
 }
 
-/// A column's value read: a boolean is an [`Cell::Int`], 0 or 1.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Cell {
-    Text(String),
-    Int(i64),
-    Null,
-}
-
-impl Cell {
-    pub(super) fn text(&self) -> String {
-        match self {
-            Cell::Text(text) => text.clone(),
-            Cell::Int(int) => int.to_string(),
-            Cell::Null => String::new(),
-        }
-    }
-
-    pub(super) fn maybe(&self) -> Option<String> {
-        match self {
-            Cell::Null => None,
-            cell => Some(cell.text()),
-        }
-    }
-
-    pub(super) fn int(&self) -> i64 {
-        match self {
-            Cell::Int(int) => *int,
-            _ => 0,
-        }
-    }
-
-    pub(super) fn bool(&self) -> bool {
-        self.int() != 0
-    }
+/// One row read, its columns by index, each through the driver's own typed
+/// getter: the runtime's own tables, so a column is always of the type
+/// asked.
+pub(super) trait Got {
+    fn text(&self, column: usize) -> String;
+    fn maybe(&self, column: usize) -> Option<String>;
+    fn int(&self, column: usize) -> i64;
+    fn bool(&self, column: usize) -> bool;
 }
 
 /// One open store, read and written one statement at a time.
 pub(super) trait Sql {
     /// Runs `sql`, a write: how many rows it changed.
     fn write(&mut self, sql: &str, params: &[Param<'_>]) -> Result<u64, Refusal>;
-    /// Runs `sql`, a read: its rows, each its columns in order.
-    fn read(&mut self, sql: &str, params: &[Param<'_>]) -> Result<Vec<Vec<Cell>>, Refusal>;
+    /// Runs `sql`, a read, handing `each` its rows in order.
+    fn read(
+        &mut self,
+        sql: &str,
+        params: &[Param<'_>],
+        each: &mut dyn FnMut(&dyn Got),
+    ) -> Result<(), Refusal>;
+}
+
+/// The rows `sql` reads from `store`, each decoded by `decode`.
+pub(super) fn rows<T>(
+    store: &mut dyn Sql,
+    sql: &str,
+    params: &[Param<'_>],
+    decode: impl Fn(&dyn Got) -> T,
+) -> Result<Vec<T>, Refusal> {
+    let mut rows = Vec::new();
+    store.read(sql, params, &mut |row| rows.push(decode(row)))?;
+    Ok(rows)
 }
 
 #[cfg(feature = "db")]
 mod sqlite {
     use rusqlite::types::{ToSqlOutput, Value, ValueRef};
 
-    use super::{Cell, Param, Sql};
+    use super::{Got, Param, Sql};
     use crate::{Refusal, db::Store, store_failed as failed};
 
     impl rusqlite::ToSql for Param<'_> {
@@ -167,36 +158,49 @@ mod sqlite {
             Ok(u64::try_from(changed).unwrap_or(0))
         }
 
-        fn read(&mut self, sql: &str, params: &[Param<'_>]) -> Result<Vec<Vec<Cell>>, Refusal> {
+        fn read(
+            &mut self,
+            sql: &str,
+            params: &[Param<'_>],
+            each: &mut dyn FnMut(&dyn Got),
+        ) -> Result<(), Refusal> {
             let sql = sql.replace('$', "?");
             let connection = self.connection();
             let mut statement = connection.prepare(&sql).map_err(failed)?;
-            let columns = statement.column_count();
-            let rows = statement
-                .query_map(rusqlite::params_from_iter(params), |row| {
-                    (0..columns)
-                        .map(|column| {
-                            Ok(match row.get_ref(column)? {
-                                ValueRef::Integer(int) => Cell::Int(int),
-                                ValueRef::Text(text) => {
-                                    Cell::Text(String::from_utf8_lossy(text).into_owned())
-                                }
-                                _ => Cell::Null,
-                            })
-                        })
-                        .collect::<rusqlite::Result<Vec<Cell>>>()
-                })
+            let mut rows = statement
+                .query(rusqlite::params_from_iter(params))
                 .map_err(failed)?;
-            rows.collect::<rusqlite::Result<_>>().map_err(failed)
+            while let Some(row) = rows.next().map_err(failed)? {
+                each(row);
+            }
+            Ok(())
+        }
+    }
+
+    impl Got for rusqlite::Row<'_> {
+        fn text(&self, column: usize) -> String {
+            self.get(column).unwrap_or_default()
+        }
+
+        fn maybe(&self, column: usize) -> Option<String> {
+            self.get(column).unwrap_or_default()
+        }
+
+        fn int(&self, column: usize) -> i64 {
+            self.get(column).unwrap_or_default()
+        }
+
+        fn bool(&self, column: usize) -> bool {
+            self.get(column).unwrap_or_default()
         }
     }
 }
 
 #[cfg(feature = "postgres")]
 mod postgres {
-    use postgres::types::{ToSql, Type};
+    use postgres::types::ToSql;
 
-    use super::{Cell, Param, Sql};
+    use super::{Got, Param, Sql};
     use crate::{Refusal, pg::Store, store_failed as failed};
 
     /// `params` as the client binds them.
@@ -218,28 +222,34 @@ mod postgres {
             self.client().execute(sql, &bound(params)).map_err(failed)
         }
 
-        fn read(&mut self, sql: &str, params: &[Param<'_>]) -> Result<Vec<Vec<Cell>>, Refusal> {
-            let rows = self.client().query(sql, &bound(params)).map_err(failed)?;
-            Ok(rows
-                .iter()
-                .map(|row| {
-                    (0..row.len())
-                        .map(|column| {
-                            let kind = row.columns()[column].type_();
-                            if *kind == Type::BOOL {
-                                row.get::<_, Option<bool>>(column)
-                                    .map_or(Cell::Null, |held| Cell::Int(i64::from(held)))
-                            } else if *kind == Type::INT8 {
-                                row.get::<_, Option<i64>>(column)
-                                    .map_or(Cell::Null, Cell::Int)
-                            } else {
-                                row.get::<_, Option<String>>(column)
-                                    .map_or(Cell::Null, Cell::Text)
-                            }
-                        })
-                        .collect()
-                })
-                .collect())
+        fn read(
+            &mut self,
+            sql: &str,
+            params: &[Param<'_>],
+            each: &mut dyn FnMut(&dyn Got),
+        ) -> Result<(), Refusal> {
+            for row in self.client().query(sql, &bound(params)).map_err(failed)? {
+                each(&row);
+            }
+            Ok(())
+        }
+    }
+
+    impl Got for postgres::Row {
+        fn text(&self, column: usize) -> String {
+            self.try_get(column).unwrap_or_default()
+        }
+
+        fn maybe(&self, column: usize) -> Option<String> {
+            self.try_get(column).unwrap_or_default()
+        }
+
+        fn int(&self, column: usize) -> i64 {
+            self.try_get(column).unwrap_or_default()
+        }
+
+        fn bool(&self, column: usize) -> bool {
+            self.try_get(column).unwrap_or_default()
         }
     }
 }

@@ -22,7 +22,7 @@ use agent_cli_runtime::{
     },
     serve::{Api, Call, Server, call_with},
 };
-use clap::Command;
+use clap::{Command, Subcommand};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -147,13 +147,9 @@ fn api() -> Api {
         .subcommand(Command::new("show"))
         .subcommand(Command::new("note"))
         .subcommand(Command::new("refund"))
-        .subcommand(
-            Command::new("operator")
-                .subcommand(Command::new("issue"))
-                .subcommand(Command::new("revoke"))
-                .subcommand(Command::new("list"))
-                .subcommand(Command::new("audit")),
-        );
+        .subcommand(OperatorCommand::augment_subcommands(Command::new(
+            "operator",
+        )));
     Api::new(&command, &[])
 }
 
