@@ -74,6 +74,8 @@ fn matched<'t>(old: &[&'t str], new: &[&'t str]) -> Vec<(char, &'t str)> {
                 i = i.saturating_add(1);
                 j = j.saturating_add(1);
             }
+            // A line only `old` has, where dropping it keeps as many shared
+            // lines as adding `new`'s.
             (Some(a), Some(_))
                 if at(&longest, i.saturating_add(1), j) >= at(&longest, i, j.saturating_add(1)) =>
             {

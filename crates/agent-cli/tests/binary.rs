@@ -955,20 +955,11 @@ fn upgrade_answers_an_own_file_s_diff_from_the_older_skeleton_it_was_written_by(
     let work = scratch("older-own-work");
     let schemars = "schemars = \"1\"\n";
     let before = "serde = { version = \"1\"";
-    for path in git(
-        &repo,
-        &[
-            "ls-files",
-            "crates/agent-cli-skeleton/templates",
-            "verify.sh",
-            "packaging/release.sh",
-            "tests/postgres.sh",
-        ],
-    )
-    .lines()
-    {
+    let root = "crates/agent-cli-skeleton/templates/Cargo.toml.tmpl";
+    let core = "crates/agent-cli-skeleton/templates/core/src/lib.rs";
+    for path in [root, core] {
         let mut text = fs::read_to_string(repo.join(path)).unwrap();
-        if path.ends_with("templates/Cargo.toml.tmpl") {
+        if path == root {
             text = text.replacen(before, &format!("{schemars}{before}"), 1);
         }
         fs::create_dir_all(work.join(path).parent().unwrap()).unwrap();

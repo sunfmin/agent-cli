@@ -123,7 +123,8 @@ pub(crate) fn survey(
 ) -> Vec<Surveyed> {
     let release = tool.record.release;
     let current = headed(files(&tool.name(), now, release, pins));
-    let then = files(&tool.name(), &tool.chosen, release, &pinned(tree));
+    let manifest = tree.read("Cargo.toml").unwrap_or_default();
+    let then = files(&tool.name(), &tool.chosen, release, &pinned(&manifest));
     let unheaded = tool.record.skeleton.unwrap_or(VERSION) < HEADED_SINCE;
     let mut surveyed = Vec::new();
     for file in current {
@@ -150,14 +151,13 @@ pub(crate) fn survey(
     surveyed
 }
 
-/// What `tree`'s files are pinned to: its Cargo.toml's agent-cli commit and
-/// Flux revision; this binary's where it names none.
-fn pinned(tree: &impl Tree) -> Pins {
-    let manifest = tree.read("Cargo.toml").unwrap_or_default();
+/// What a tool's files are pinned to: its Cargo.toml's, `manifest`'s,
+/// agent-cli commit and Flux revision; this binary's where it names none.
+fn pinned(manifest: &str) -> Pins {
     let current = Pins::current();
     Pins {
-        agent_cli: rev(&manifest, "agent-help").unwrap_or(current.agent_cli),
-        flux: rev(&manifest, "flux-core").unwrap_or(current.flux),
+        agent_cli: rev(manifest, "agent-help").unwrap_or(current.agent_cli),
+        flux: rev(manifest, "flux-core").unwrap_or(current.flux),
         ..current
     }
 }
@@ -215,7 +215,7 @@ pub fn align(
         findings: Vec::new(),
     };
     let release = tool.record.release;
-    let then_pins = pinned(tree);
+    let then_pins = pinned(&manifest);
     // What this skeleton writes, at the pins the tool holds: a pin that moved
     // is a finding of its own (`drift::pins`).
     let at_then_pins = files(&tool.name(), &now, release, &then_pins);
@@ -258,6 +258,11 @@ pub fn align(
                         &file.path,
                     ),
                 };
+                // At an older skeleton whose templates are not at hand, any
+                // file may have changed.
+                if diff.is_none() && !(older && then.is_none()) {
+                    continue;
+                }
                 let chosen = match new_names.as_slice() {
                     [] => String::from("no capability"),
                     names => record::written(names),
@@ -287,11 +292,7 @@ pub fn align(
                         }
                     ),
                 };
-                // At an older skeleton whose templates are not at hand, any
-                // file may have changed.
-                if diff.is_some() || (older && then.is_none()) {
-                    plan.findings.push(Finding { finding, fix, diff });
-                }
+                plan.findings.push(Finding { finding, fix, diff });
             }
         }
     }
@@ -412,10 +413,12 @@ mod tests {
         fn read(&self, commit: &str, path: &str) -> Option<String> {
             let (_, template, text, _) = crate::TEMPLATES
                 .iter()
-                .find(|(_, template, ..)| crate::source(template) == path)?;
+                .find(|(_, template, ..)| *template == path)?;
             match *template {
                 _ if commit != self.0 => None,
-                "Cargo.toml.tmpl" => Some(text.replacen(BEFORE, &format!("{SCHEMARS}{BEFORE}"), 1)),
+                "crates/agent-cli-skeleton/templates/Cargo.toml.tmpl" => {
+                    Some(text.replacen(BEFORE, &format!("{SCHEMARS}{BEFORE}"), 1))
+                }
                 _ => Some(String::from(*text)),
             }
         }

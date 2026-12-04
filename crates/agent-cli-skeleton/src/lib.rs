@@ -51,81 +51,121 @@ enum Mode {
 }
 
 /// Each file of the skeleton: where it goes (a template itself), its
-/// template's file under `templates/` ([`source`] names it from agent-cli's
-/// root), what that file holds, and how it is written. A template
+/// template's file from agent-cli's root, where an older commit holds it
+/// too, what that file holds, and how it is written. A template
 /// that is a manifest is `Cargo.toml.tmpl`: cargo, fetching this repo as a
 /// git dependency, parses every file named `Cargo.toml` in it
 /// (../../tests/manifests.sh holds that none is a template).
 macro_rules! templates {
     ($(($path:literal, $template:literal, $mode:ident $(($only:literal))?)),* $(,)?) => {
-        [$(($path, $template, include_str!(concat!("../templates/", $template)), Mode::$mode $(($only))?)),*]
+        [$(($path, $template, include_str!(concat!("../../../", $template)), Mode::$mode $(($only))?)),*]
     };
 }
 
 const TEMPLATES: [(&str, &str, &str, Mode); 21] = templates![
-    (".gitignore", "gitignore", Seed),
-    ("Cargo.toml", "Cargo.toml.tmpl", Skeleton),
-    ("agent-cli.toml", "agent-cli.toml", Seed),
-    ("gate.sh", "gate.sh", Executable),
+    (
+        ".gitignore",
+        "crates/agent-cli-skeleton/templates/gitignore",
+        Seed
+    ),
+    (
+        "Cargo.toml",
+        "crates/agent-cli-skeleton/templates/Cargo.toml.tmpl",
+        Skeleton
+    ),
+    (
+        "agent-cli.toml",
+        "crates/agent-cli-skeleton/templates/agent-cli.toml",
+        Seed
+    ),
+    (
+        "gate.sh",
+        "crates/agent-cli-skeleton/templates/gate.sh",
+        Executable
+    ),
     // This repo's own, not a template.
-    ("verify.sh", "../../../verify.sh", Executable),
-    ("factorium.toml", "factorium.toml", Seed),
-    ("slimfit.toml", "slimfit.toml", Seed),
-    ("truefit.toml", "truefit.toml", Seed),
-    (".github/workflows/gate.yml", "gate.yml", Seed),
+    ("verify.sh", "verify.sh", Executable),
+    (
+        "factorium.toml",
+        "crates/agent-cli-skeleton/templates/factorium.toml",
+        Seed
+    ),
+    (
+        "slimfit.toml",
+        "crates/agent-cli-skeleton/templates/slimfit.toml",
+        Seed
+    ),
+    (
+        "truefit.toml",
+        "crates/agent-cli-skeleton/templates/truefit.toml",
+        Seed
+    ),
+    (
+        ".github/workflows/gate.yml",
+        "crates/agent-cli-skeleton/templates/gate.yml",
+        Seed
+    ),
     // Written before `docfit init`, which registers them under `readme` and
     // `skill`: the gate is green on the tree `new` stages.
-    ("README.md", "README.md", Seed),
-    ("skills/{{name}}/SKILL.md", "skill/SKILL.md", Seed),
+    (
+        "README.md",
+        "crates/agent-cli-skeleton/templates/README.md",
+        Seed
+    ),
+    (
+        "skills/{{name}}/SKILL.md",
+        "crates/agent-cli-skeleton/templates/skill/SKILL.md",
+        Seed
+    ),
     // This repo's own, not a template: it reads the tool's name from
     // agent-cli.toml. Kept only by a tool that is released.
     (
         "packaging/release.sh",
-        "../../../packaging/release.sh",
+        "packaging/release.sh",
         Only("release")
     ),
     // This repo's own, not a template: it finds, starts and stops the
     // throwaway Postgres cluster the tests and the gate run on. Kept only
     // by a tool with `postgres`.
-    (
-        "tests/postgres.sh",
-        "../../../tests/postgres.sh",
-        Only("postgres")
-    ),
+    ("tests/postgres.sh", "tests/postgres.sh", Only("postgres")),
     (
         "crates/{{name}}-core/Cargo.toml",
-        "core/Cargo.toml.tmpl",
+        "crates/agent-cli-skeleton/templates/core/Cargo.toml.tmpl",
         Skeleton
     ),
     (
         "crates/{{name}}-core/src/lib.rs",
-        "core/src/lib.rs",
+        "crates/agent-cli-skeleton/templates/core/src/lib.rs",
         Skeleton
     ),
     (
         "crates/{{name}}-service/Cargo.toml",
-        "service/Cargo.toml.tmpl",
+        "crates/agent-cli-skeleton/templates/service/Cargo.toml.tmpl",
         Skeleton
     ),
     (
         "crates/{{name}}-service/src/lib.rs",
-        "service/src/lib.rs",
+        "crates/agent-cli-skeleton/templates/service/src/lib.rs",
         Skeleton
     ),
     (
         "crates/{{name}}/Cargo.toml",
-        "binary/Cargo.toml.tmpl",
+        "crates/agent-cli-skeleton/templates/binary/Cargo.toml.tmpl",
         Skeleton
     ),
-    ("crates/{{name}}/src/lib.rs", "binary/src/lib.rs", Skeleton),
+    (
+        "crates/{{name}}/src/lib.rs",
+        "crates/agent-cli-skeleton/templates/binary/src/lib.rs",
+        Skeleton
+    ),
     (
         "crates/{{name}}/src/main.rs",
-        "binary/src/main.rs",
+        "crates/agent-cli-skeleton/templates/binary/src/main.rs",
         Skeleton
     ),
     (
         "crates/{{name}}/tests/binary.rs",
-        "binary/tests/binary.rs",
+        "crates/agent-cli-skeleton/templates/binary/tests/binary.rs",
         Skeleton
     ),
 ];
@@ -484,15 +524,6 @@ fn values(
     ]
 }
 
-/// Where the template file `template` of [`TEMPLATES`] is from agent-cli's
-/// root: under the skeleton's `templates/`, or a file of agent-cli's own.
-fn source(template: &str) -> String {
-    match template.strip_prefix("../../../") {
-        Some(own) => String::from(own),
-        None => format!("crates/agent-cli-skeleton/templates/{template}"),
-    }
-}
-
 /// What an older skeleton, `skeleton`, wrote at `path` for `tool` choosing
 /// `chosen`, pinned to `pins`, unheaded: its template as `history` holds it
 /// at the agent-cli commit of `pins`, filled and its sections kept as this
@@ -510,7 +541,7 @@ fn written_at(
     let (_, template, _, _) = TEMPLATES
         .iter()
         .find(|(at, ..)| fill(at, &values) == path)?;
-    let text = history.read(&pins.agent_cli, &source(template))?;
+    let text = history.read(&pins.agent_cli, template)?;
     Some(sections(&fill(&text, &values), &keeps(chosen, release)))
 }
 
@@ -697,7 +728,6 @@ fn patterns(chosen: &[Capability]) -> Vec<Finding> {
 mod tests {
     use super::{
         CAPABILITIES, Capability, Name, Pins, RELEASE, TEMPLATES, files, sections, sections_diff,
-        source,
     };
 
     /// A section is kept when one of its names is chosen, and its inverse
@@ -745,17 +775,6 @@ mod tests {
                 }
             }
             assert!(open.is_empty(), "{path}: {open:?} never closed");
-        }
-    }
-
-    /// Each template's file is where [`source`] says from agent-cli's root,
-    /// so an older commit's is read at the same path.
-    #[test]
-    fn each_template_is_at_its_source() {
-        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../");
-        for (_, template, text, _) in TEMPLATES {
-            let path = format!("{root}{}", source(template));
-            assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "{path}");
         }
     }
 
