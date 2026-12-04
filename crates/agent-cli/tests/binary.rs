@@ -346,8 +346,141 @@ fn a_tap_head_that_is_no_full_commit_is_a_finding() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
-/// `--dry-run` writes and runs nothing: it answers what `new` writes, and
-/// what the skeleton lacks, but not what the programs it runs would find.
+/// A directory of its own for `name`, holding each of `programs` under its
+/// name, a link to the stand-in of that name or, for `git`, to the real one:
+/// a PATH on which every other program is missing.
+#[cfg(unix)]
+fn bin(name: &str, programs: &[&str]) -> std::path::PathBuf {
+    let bin = scratch(name);
+    fs::create_dir_all(&bin).unwrap();
+    let standins = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/standins");
+    let path = std::env::var("PATH").unwrap_or_default();
+    let git = std::env::split_paths(&path)
+        .map(|dir| dir.join("git"))
+        .find(|git| git.is_file())
+        .expect("git is on PATH");
+    std::os::unix::fs::symlink(git, bin.join("git")).unwrap();
+    for program in programs {
+        std::os::unix::fs::symlink(standins.join(program), bin.join(program)).unwrap();
+    }
+    bin
+}
+
+/// The findings of `answer` that name `program`, each as `finding` and
+/// `fix`.
+#[cfg(unix)]
+fn naming(answer: &serde_json::Value, program: &str) -> Vec<(String, String)> {
+    answer["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| {
+            (
+                finding["finding"].as_str().unwrap().to_owned(),
+                finding["fix"].as_str().unwrap().to_owned(),
+            )
+        })
+        .filter(|(finding, fix)| finding.contains(program) || fix.contains(program))
+        .collect()
+}
+
+/// On a machine with none of the fits and no flux-toolchain, one answer
+/// names each with the line that installs it, `--dry-run`'s too; slimfit's
+/// adds that its own doctor names the tools its suites run, which agent-cli
+/// does not copy.
+#[cfg(unix)]
+#[test]
+fn new_names_every_program_the_gate_needs_and_the_machine_lacks() {
+    let bin = bin("bare-bin", &["brew", "rolesmith"]);
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    for dry in [true, false] {
+        let dir = scratch(&format!("bare-{dry}"));
+        let mut args = vec!["new", "demo", "--dir", dir.to_str().unwrap()];
+        if dry {
+            args.push("--dry-run");
+        }
+        let (answer, code) = json(run_with(
+            Path::new("."),
+            &args,
+            &[("PATH", &path), ("FAKE_BREW_FAULT", "no-toolchain")],
+        ));
+        assert_eq!(code, 0, "{answer}");
+        for (program, install) in [
+            ("docfit", "brew install sunfmin/tap/docfit"),
+            ("slimfit", "brew install sunfmin/tap/slimfit"),
+            ("truefit", "brew install sunfmin/tap/truefit"),
+            ("flux-toolchain", "brew install sunfmin/tap/flux-toolchain"),
+        ] {
+            assert!(
+                naming(&answer, program)
+                    .iter()
+                    .any(|(_, fix)| fix.starts_with(install)),
+                "{program}, dry {dry}: {answer}"
+            );
+        }
+        assert!(
+            naming(&answer, "slimfit")
+                .iter()
+                .any(|(finding, fix)| finding.contains("not installed")
+                    && fix.contains("`slimfit doctor`")),
+            "{answer}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+    fs::remove_dir_all(&bin).unwrap();
+}
+
+/// What slimfit's doctor says the suites of the new tool's slimfit.toml run
+/// and this machine lacks is a finding with its doctor's fix, beside the
+/// fits that are missing, in one answer, `--dry-run`'s too.
+#[cfg(unix)]
+#[test]
+fn new_names_the_tools_slimfit_s_doctor_finds_missing() {
+    let bin = bin("lacking-bin", &["brew", "rolesmith", "slimfit"]);
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    for dry in [true, false] {
+        let dir = scratch(&format!("lacking-{dry}"));
+        let mut args = vec!["new", "demo", "--dir", dir.to_str().unwrap()];
+        if dry {
+            args.push("--dry-run");
+        }
+        let (answer, code) = json(run_with(
+            Path::new("."),
+            &args,
+            &[
+                ("PATH", &path),
+                ("FAKE_BREW_FAULT", "no-toolchain"),
+                ("FAKE_SLIMFIT_FAULT", "lacking"),
+            ],
+        ));
+        assert_eq!(code, 0, "{answer}");
+        for (program, install) in [
+            ("docfit", "brew install sunfmin/tap/docfit"),
+            ("truefit", "brew install sunfmin/tap/truefit"),
+            ("flux-toolchain", "brew install sunfmin/tap/flux-toolchain"),
+            ("cargo-llvm-cov", "`cargo install cargo-llvm-cov --locked`"),
+        ] {
+            assert!(
+                naming(&answer, program)
+                    .iter()
+                    .any(|(_, fix)| fix.starts_with(install)),
+                "{program}, dry {dry}: {answer}"
+            );
+        }
+        assert!(
+            naming(&answer, "slimfit")
+                .iter()
+                .all(|(finding, _)| !finding.starts_with("slimfit is not installed")),
+            "{answer}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+    fs::remove_dir_all(&bin).unwrap();
+}
+
+/// `--dry-run` writes nothing and runs no program that sets the tool up: it
+/// answers what `new` writes, what the skeleton lacks and the programs the
+/// machine lacks, but not what the programs it runs would find.
 #[test]
 fn new_dry_run_writes_nothing_and_answers_the_same() {
     let dir = scratch("dry-run");

@@ -76,7 +76,7 @@ const RULES: [Rule; 14] = [
 ];
 
 /// The fits every gate runs.
-const FITS: [&str; 3] = ["slimfit", "truefit", "docfit"];
+pub const FITS: [&str; 3] = ["slimfit", "truefit", "docfit"];
 
 /// One drift: the rule, what departs from it, the fix, and the files the fix
 /// changes.
