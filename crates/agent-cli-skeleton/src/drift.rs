@@ -8,6 +8,7 @@ use crate::{
     Finding, Pins, Tree, VERSION,
     align::{self, Kind},
     generated,
+    lexed::{self, Piece},
     record::{self, Record},
 };
 
@@ -374,10 +375,13 @@ fn unrefined(tree: &impl Tree, manifests: &[(String, String)]) -> Vec<Drift> {
 }
 
 /// A drift for each source of the tool, its tests' aside, that parses JSON
-/// from stdin: in one statement, or from a binding it read from stdin.
+/// from stdin: in one statement, or from a binding it read from stdin, its
+/// string literals no statement's words. Each source is read alone: a read
+/// in one file passed to a parse in another is not found.
 fn raw_stdin(code: &[(String, String)]) -> Vec<Drift> {
     let mut drifts = Vec::new();
     for (path, code) in code {
+        let code = lexed::blanked(code, Piece::Literal);
         let mut from_stdin: Vec<&str> = Vec::new();
         let parsed = code.split([';', '{', '}']).any(|statement| {
             let reads = statement.contains("stdin");
@@ -411,15 +415,12 @@ fn raw_stdin(code: &[(String, String)]) -> Vec<Drift> {
 /// a tool runs none of them.
 const REMOTES: [&str; 4] = ["ssh", "scp", "sftp", "rsync"];
 
-/// A drift for each line of a source of the tool, its tests' and comments
-/// aside, that runs a program of `REMOTES`.
+/// A drift for each line of a source of the tool, its tests aside, that
+/// runs a program of `REMOTES`.
 fn remotes(code: &[(String, String)]) -> Vec<Drift> {
     let mut drifts = Vec::new();
     for (path, code) in code {
         for (at, line) in code.lines().enumerate() {
-            if line.trim_start().starts_with("//") {
-                continue;
-            }
             if let Some(program) = runs(line) {
                 drifts.push(Drift::new(
                     Rule::RemoteShell,
@@ -452,15 +453,17 @@ fn runs(line: &str) -> Option<&'static str> {
 }
 
 /// The code of each source of the tool's own crates, at `src/` or
-/// `crates/*/src/`, with its path: its tests aside, its test crates and its
-/// test module, by convention the file's last, which drive what they like.
+/// `crates/*/src/`, with its path: its comments blanked, its lines as
+/// written, and its tests aside, its test crates and its test module, by
+/// convention the file's last, which drive what they like.
 fn tool_code(tree: &impl Tree) -> Vec<(String, String)> {
     let krates = tree.entries("crates").into_iter();
     std::iter::once(String::from("src"))
         .chain(krates.map(|krate| format!("crates/{krate}/src")))
         .flat_map(|dir| sources(tree, dir))
         .map(|(path, text)| {
-            let code = text.split("#[cfg(test)]").next().unwrap_or_default();
+            let code = lexed::blanked(&text, Piece::Comment);
+            let code = code.split("#[cfg(test)]").next().unwrap_or_default();
             (path, String::from(code))
         })
         .collect()
@@ -913,6 +916,14 @@ mod tests {
         assert!(reading(through, None).is_empty());
         let elsewhere = "fn main() {\n    let input = &mut io::stdin().lock();\n    let config: Config = serde_json::from_str(&file)?;\n}\n#[cfg(test)]\nmod tests {\n    fn t() { serde_json::from_reader(std::io::stdin()); }\n}\n";
         assert!(reading(elsewhere, None).is_empty());
+        // The word in a comment or a string literal is no read of stdin: a
+        // doc comment above a binding, a block comment and a message.
+        let doc = "/// With stdin not a terminal, it reads its prompt there.\nconst HEADLESS: &[&str] = &[\"--print\"];\n\nfn main() {\n    let out = run(HEADLESS);\n    let answer: Answer = serde_json::from_str(out.trim())?;\n}\n";
+        assert!(reading(doc, None).is_empty(), "{:?}", reading(doc, None));
+        let block = "/* stdin; it = read */\nfn main() {\n    let it: Answer = serde_json::from_str(&file)?;\n}\n";
+        assert!(reading(block, None).is_empty());
+        let message = "fn piped(input: &str) {\n    let none = |e| Refusal::new(code, format!(\"stdin holds no answer ({e}): {{ x; }}\"));\n    let taken: Taken = serde_json::from_str(input).map_err(none)?;\n}\n";
+        assert!(reading(message, None).is_empty());
     }
 
     #[test]

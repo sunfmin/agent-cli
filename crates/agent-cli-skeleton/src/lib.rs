@@ -20,6 +20,7 @@ pub mod align;
 mod diff;
 pub mod drift;
 pub mod generated;
+mod lexed;
 pub mod record;
 
 /// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
