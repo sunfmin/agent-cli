@@ -1,0 +1,10 @@
+{
+  "tree": "67311031732ebf085e76afa01bceb4397cce10a5+d1fba762150c532c",
+  "lines": 22,
+  "serves": "agent-cli#38",
+  "considered": "Reusing verify.sh's existing inputs.json reading for the nightly (done: --toolchain reads the same file beside the Flux revision); reusing flux.rs's brew read (done: one inputs() feeds both the revision and the nightly); folding the check into the Gate rule instead of a new Nightly rule (rejected: Gate means no gate.sh, and a departure must name this rule alone); deleting Pins.toolchain outright (rejected: doctor needs the toolchain's nightly to name both).",
+  "reviewer": "codex:01a23eeb-bbb5-7bd2-8dec-721ddec46468:default",
+  "author": "claude-code:78792d9a-c289-5deb-b0d2-52d402aa546d:opus",
+  "cut": "In crates/agent-cli/src/flux.rs, populate Pins::current() with the detected nightly once and overwrite only flux when the revision is valid, so both return paths reuse the same Pins. In crates/agent-cli-skeleton/src/drift.rs, use as_deref().unwrap_or(\"none agent-cli could read\") and move “names” into the existing diagnostic format string to remove the match and intermediate allocation.",
+  "answer": "Made both cuts: flux.rs builds one Pins with the nightly and overwrites only flux; drift.rs uses as_deref().unwrap_or with \"names\" in the format string."
+}
