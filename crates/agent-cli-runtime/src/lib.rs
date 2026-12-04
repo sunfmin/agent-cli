@@ -22,6 +22,10 @@
 //!   and stdout, and with `serve` [`stream::call`] carries it to a server,
 //!   which [`serve::Server::run_streams`] answers chunked, byte for byte
 //!   what a local run prints. `jobs` brings it, for `job follow`.
+//! - `input`: [`input::read`], the one reader of another command's answer,
+//!   given as a file or on stdin: its type the producing command's answer,
+//!   its kind and version admitted and every field known, or refused;
+//!   [`input::Stamped`] prints an answer with its kind and version.
 //!
 //! With no feature it is the [`Refusal`] table and the answer it makes.
 //! Everything it decides is in `agent-cli-runtime-pure`, which Flux checks;
@@ -35,6 +39,8 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "db")]
 pub mod db;
+#[cfg(feature = "input")]
+pub mod input;
 #[cfg(feature = "job-command")]
 pub mod jobs;
 #[cfg(feature = "serve")]

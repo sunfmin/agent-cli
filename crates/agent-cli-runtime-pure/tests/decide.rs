@@ -3,9 +3,9 @@
 use std::path::Path;
 
 use agent_cli_runtime_pure::{
-    Cancel, LEASE_MS, Places, Refusal, Replay, Status, api_item, beat_ms, cancel, cap, default_cap,
-    env_name, lease_ms, listen, may_start, next_step, path_of, replay, resume, route, status_of,
-    store_path, waited,
+    Cancel, LEASE_MS, Places, Refusal, Replay, Status, admit, api_item, beat_ms, cancel, cap,
+    default_cap, env_name, lease_ms, listen, may_start, next_step, path_of, replay, resume, route,
+    status_of, store_path, waited,
 };
 use agent_help::Table;
 
@@ -154,6 +154,23 @@ fn every_refusal() -> Vec<Refusal> {
         Refusal::BadCap { given: s() },
         Refusal::BadLease { given: s() },
         Refusal::Closed,
+        Refusal::BadInput {
+            from: s(),
+            message: s(),
+        },
+        Refusal::UnknownKind {
+            kind: s(),
+            known: s(),
+        },
+        Refusal::UnknownVersion {
+            kind: s(),
+            version: s(),
+            known: 1,
+        },
+        Refusal::UnknownField {
+            kind: s(),
+            field: s(),
+        },
     ]
 }
 
@@ -168,7 +185,7 @@ fn every_refusal_has_its_code_status_message_and_fix() {
         statuses,
         [
             409, 400, 500, 400, 500, 400, 404, 400, 502, 502, 404, 409, 409, 409, 409, 409, 400,
-            400, 499
+            400, 499, 400, 400, 400, 400
         ]
     );
     assert_eq!(status_of("a_tool_s_own"), 500);
@@ -198,6 +215,10 @@ fn every_refusal_has_its_code_status_message_and_fix() {
             "s is not a number of jobs above 0 | give a whole number above 0, such as 2",
             "s is not a lease of milliseconds above 0 | give a whole number of milliseconds above 0, such as 10000",
             "the stream's reader closed it before its answer | read a stream to its last line, its answer",
+            "the input s is not one answer this command reads: s | give it the answer, one JSON object, of the command its help names",
+            "the input is a s answer, and this command reads s | give it the answer of the command that answers s",
+            "the input is s at format version s, and this command reads version 1 | run the command that produced it and this one at the same version of the tool",
+            "the input has the field s, which no s answer has | give it a s answer as its producer printed it, at the same version of the tool",
         ]
     );
 }
@@ -296,4 +317,28 @@ fn a_step_runs_answers_what_it_did_or_fails_where_it_cannot_be_repeated() {
             step: 4
         })
     );
+}
+
+#[test]
+fn an_answer_is_admitted_only_at_its_kind_and_version() {
+    assert_eq!(admit(Some("t.moved"), "2", "t.moved", 2), Ok(()));
+    let unknown = |kind: &str| Refusal::UnknownKind {
+        kind: kind.to_owned(),
+        known: "t.moved".to_owned(),
+    };
+    assert_eq!(
+        admit(Some("t.added"), "2", "t.moved", 2),
+        Err(unknown("t.added"))
+    );
+    assert_eq!(admit(None, "2", "t.moved", 2), Err(unknown("kindless")));
+    for version in ["1", "\"2\"", "none"] {
+        assert_eq!(
+            admit(Some("t.moved"), version, "t.moved", 2),
+            Err(Refusal::UnknownVersion {
+                kind: "t.moved".to_owned(),
+                version: version.to_owned(),
+                known: 2,
+            })
+        );
+    }
 }
