@@ -17,7 +17,7 @@ The capability needs a store, `db` or `postgres`, and `serve`: `agent-cli new --
 
 ## The audit
 
-- Every call of a write, answered or refused, is one row of `operator_audit`: `{at, who, role, ai_session, command, request, answer, plan}`, the request's JSON without its `--confirm`, the answer's first 1024 bytes, and the plan it answered or ran. A read is not audited.
+- Every call of a write, and every call that asks to reveal its personal fields (below), answered or refused, is one row of `operator_audit`: `{at, who, role, ai_session, command, request, answer, plan, revealed}`, the request's JSON without its `--confirm`, the answer's first 1024 bytes with its personal fields masked, the plan it answered or ran, and whether the answer was given whole. A read that does not reveal is not audited.
 - The table refuses every update and delete (a trigger on each store, truncate too on Postgres): it is only ever appended to. A row that cannot be written is logged instead, one JSON line on stderr.
 - `operator audit [--operator <name>] [--limit 100]` answers it, newest first.
 - A request carries no secret: its audit row keeps it whole.
@@ -33,3 +33,15 @@ The capability needs a store, `db` or `postgres`, and `serve`: `agent-cli new --
 
 - The client sends `operator::headers(name)` with every call (`serve::call_with`): `X-Operator-Token` from `<NAME>_OPERATOR_TOKEN`, else that field of the tool's optokens profile (`optokens get <name> --field <NAME>_OPERATOR_TOKEN`), and `X-AI-Session` from `<NAME>_AI_SESSION`, the id of the AI session that runs it, which its audit row keeps.
 - A client build takes the runtime's `operator-command` feature: the command, its answers and `headers`, with no store.
+
+## Personal fields
+
+An answer read by the AI that drives a client leaves the server: its personal information goes to the model's maker, and abroad. So every personal field is masked unless revealed.
+
+- A tool marks each field of its `Answer` types that holds personal information in its JSON Schema, `#[schemars(extend("x-personal" = "<kind>"))]`, on the field or on a type of its own; `help openapi` shows the mark. The kinds: `phone` keeps its last 4 digits (`*******5678`), `email` the first character and the domain (`z***@example.com`), `name` its first character (`张**`); any other kind, `text` for free text among them, is replaced whole, `[redacted]`.
+- `Operators::dispatch` masks the answer of every command, by the marks of its `Answer` type, in any variant it could be, and an irreversible command's plan too, before it leaves. A mark on a field that is not text makes the answer `unredactable` (500), and nothing of it is sent.
+- `--reveal` (`operator::Reveal`, flattened into the tool's global arguments) sends `X-Reveal: true`: the fields come whole to a role that may reveal them, the tool's highest unless `Operators::revealing_to(role)` says, and the call is a row of the audit, `revealed` true. A role below it is refused `reveal_forbidden` (403), and that call is a row too.
+
+## The models that may drive a client
+
+- A server whose operators may only reach some models (one in China admits only the models registered there) lists them in `<NAME>_AI_MODELS`, comma-separated, or `Operators::admitting_models`. A client then declares its model, `X-AI-Model` from `<NAME>_AI_MODEL`, which `operator::headers` sends; one not listed, or none declared, is refused `model_not_allowed` (403) before any command runs. With no list, any model is admitted.

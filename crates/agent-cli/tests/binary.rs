@@ -1079,7 +1079,8 @@ fn git(dir: &Path, args: &[&str]) -> String {
 /// skeleton's in one dependency line: `upgrade` answers one finding with a
 /// diff, for that manifest, which `git apply` takes, giving what this
 /// skeleton writes there; its own core, which the older templates wrote as
-/// this skeleton does, is no finding.
+/// this skeleton does, is no finding. Pinned to a ref that is no commit,
+/// it reads no history: no file comes with a diff.
 #[test]
 fn upgrade_answers_an_own_file_s_diff_from_the_older_skeleton_it_was_written_by() {
     let dir = scratch("older-own");
@@ -1146,6 +1147,15 @@ fn upgrade_answers_an_own_file_s_diff_from_the_older_skeleton_it_was_written_by(
             .starts_with("Cargo.toml "),
         "{answer}"
     );
+    let fix = format!(
+        "apply `diff`, what skeleton {} writes there against what skeleton {} wrote, ",
+        agent_cli_skeleton::VERSION,
+        agent_cli_skeleton::VERSION - 1
+    );
+    assert!(
+        diffs[0]["fix"].as_str().unwrap().starts_with(&fix),
+        "{answer}"
+    );
     assert!(
         !findings.iter().any(|f| f["finding"]
             .as_str()
@@ -1168,6 +1178,23 @@ fn upgrade_answers_an_own_file_s_diff_from_the_older_skeleton_it_was_written_by(
     assert_eq!(
         fs::read_to_string(dir.join("Cargo.toml")).unwrap(),
         manifest
+    );
+    // A pin that is no commit (a ref the clone would resolve) reaches no
+    // git: no file comes with a diff.
+    fs::write(dir.join("Cargo.toml"), manifest.replace(older, "HEAD")).unwrap();
+    let (answer, code) = json(run_with(
+        Path::new("."),
+        &["upgrade", "--dir", at, "--dry-run"],
+        &[("CARGO_HOME", home)],
+    ));
+    assert_eq!(code, 0, "{answer}");
+    assert!(
+        !answer["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f.get("diff").is_some()),
+        "{answer}"
     );
     for scratch in [&dir, &cargo, &work] {
         fs::remove_dir_all(scratch).unwrap();

@@ -20,9 +20,13 @@ use crate::{Outcome, Undo, env_name};
 #[cfg(feature = "operators")]
 mod guard;
 #[cfg(feature = "operators")]
+mod personal;
+#[cfg(feature = "operators")]
 mod sql;
 #[cfg(feature = "operators")]
 pub use guard::{Guard, Operators};
+#[cfg(feature = "operators")]
+pub use personal::redact;
 #[cfg(all(feature = "operators", feature = "postgres"))]
 pub(crate) use sql::POSTGRES_STEPS;
 #[cfg(all(feature = "operators", feature = "db"))]
@@ -41,6 +45,15 @@ pub const TOKEN_HEADER: &str = "X-Operator-Token";
 /// The header that carries the id of the AI session that runs the command,
 /// kept in its audit row.
 pub const AI_SESSION_HEADER: &str = "X-AI-Session";
+
+/// The header that names the AI model that drives the client, which a
+/// server that lists the models it admits checks.
+pub const AI_MODEL_HEADER: &str = "X-AI-Model";
+
+/// The header that asks for the personal fields of the answer unmasked:
+/// `true`. A server gives them only to a role that may reveal them, and
+/// keeps the call in its audit.
+pub const REVEAL_HEADER: &str = "X-Reveal";
 
 /// Why an issued credential cannot be undone, as its answer's
 /// `irreversible` says.
@@ -62,6 +75,10 @@ pub struct Operator {
     pub role: String,
     /// The AI session that runs the command for them, as its client said.
     pub ai_session: Option<String>,
+    /// The AI model that drives their client, as it declared it.
+    pub ai_model: Option<String>,
+    /// Whether they asked for the answer's personal fields unmasked.
+    pub reveal: bool,
 }
 
 /// Whether a command runs or only answers its plan, as a tool's `handle`
@@ -105,6 +122,26 @@ impl Confirm {
     /// The plan-id, taken out.
     pub fn take(&mut self) -> Option<String> {
         self.confirm.take()
+    }
+}
+
+/// `--reveal`, which every command of a tool with operators takes: the
+/// tool flattens it into its global arguments (`#[command(flatten)] reveal:
+/// Reveal`), sends [`Reveal::header`] beside [`headers`], and sets
+/// [`Operator::reveal`] of a local run from it.
+#[derive(Args, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reveal {
+    /// Answers the personal fields (phone numbers, emails, names, free
+    /// text) whole instead of masked: only to a role that may reveal them,
+    /// and each such call is a row of the audit.
+    #[arg(long, global = true)]
+    pub reveal: bool,
+}
+
+impl Reveal {
+    /// The header that asks the server to reveal, when `--reveal` was given.
+    pub fn header(self) -> Option<(&'static str, String)> {
+        self.reveal.then(|| (REVEAL_HEADER, "true".to_owned()))
     }
 }
 
@@ -258,10 +295,13 @@ pub struct Row {
     pub command: String,
     /// The request, as JSON, its `--confirm` left out.
     pub request: String,
-    /// The answer, as JSON, its first 1024 bytes.
+    /// The answer, as JSON, its personal fields masked, its first 1024
+    /// bytes.
     pub answer: String,
     /// The plan it answered, or ran.
     pub plan: Option<String>,
+    /// Whether its answer was revealed whole, its personal fields unmasked.
+    pub revealed: bool,
 }
 
 /// What `operator audit` answers.
@@ -321,14 +361,14 @@ impl Outcome for Reply {
 /// operators: the operator's credential, from `<NAME>_OPERATOR_TOKEN`, else
 /// the field of that name in the tool's optokens profile (`optokens get
 /// <name> --field <NAME>_OPERATOR_TOKEN`), and the AI session's id, from
-/// `<NAME>_AI_SESSION`. Each is left out when nothing gives it.
+/// `<NAME>_AI_SESSION`, and the AI model that drives it, from
+/// `<NAME>_AI_MODEL`, which a server that lists the models it admits
+/// checks. Each is left out when nothing gives it.
 pub fn headers(name: &str) -> Vec<(&'static str, String)> {
     let var = env_name(name, "OPERATOR_TOKEN");
-    let token = std::env::var(&var)
-        .ok()
-        .filter(|token| !token.is_empty())
-        .or_else(|| optokens(name, &var));
+    let token = given(name, "OPERATOR_TOKEN").or_else(|| optokens(name, &var));
     let session = ai_session(name);
+    let model = ai_model(name);
     let mut headers = Vec::new();
     if let Some(token) = token {
         headers.push((TOKEN_HEADER, token));
@@ -336,15 +376,30 @@ pub fn headers(name: &str) -> Vec<(&'static str, String)> {
     if let Some(session) = session {
         headers.push((AI_SESSION_HEADER, session));
     }
+    if let Some(model) = model {
+        headers.push((AI_MODEL_HEADER, model));
+    }
     headers
 }
 
 /// The id of the AI session that runs tool `name`'s command, as
 /// `<NAME>_AI_SESSION` says; none when it is unset or empty.
 fn ai_session(name: &str) -> Option<String> {
-    std::env::var(env_name(name, "AI_SESSION"))
+    given(name, "AI_SESSION")
+}
+
+/// The AI model that drives tool `name`'s client, as `<NAME>_AI_MODEL`
+/// says; none when it is unset or empty.
+fn ai_model(name: &str) -> Option<String> {
+    given(name, "AI_MODEL")
+}
+
+/// What tool `name`'s variable of `what` says; none when it is unset or
+/// empty.
+fn given(name: &str, what: &str) -> Option<String> {
+    std::env::var(env_name(name, what))
         .ok()
-        .filter(|session| !session.is_empty())
+        .filter(|value| !value.is_empty())
 }
 
 /// The field `field` of the optokens profile `profile`, if optokens is

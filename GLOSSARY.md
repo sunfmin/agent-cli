@@ -108,6 +108,10 @@ _Avoid_: staff, admin (one of its roles), user (the tool's end users, whose sess
 What an irreversible command answers without `--confirm`: what it would do, and an id that `--confirm` runs once, for the same operator, command and request, while what it would do is the same, within its time.
 _Avoid_: preview, dry run (a write's own flag)
 
+**Personal field**:
+A field of an answer that holds personal information, marked so in its type's JSON Schema (`x-personal`, its kind): a server masks it before the answer leaves, unless an operator whose role may reveal it asks, and that call is a row of the audit.
+_Avoid_: PII, sensitive field, secret (a credential, which no answer carries)
+
 **Event**:
 One line of a stream before its answer, `{"event": …}`; a job's events are rows of its database.
 _Avoid_: message, progress

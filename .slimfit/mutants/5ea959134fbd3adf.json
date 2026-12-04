@@ -1,0 +1,28 @@
+{
+  "tree": "ba1d933722065f06b9ef9dc24ad0d7830893e191+ac9b8f1e8d29827b",
+  "picker": "codex:01a2410a-6c57-7870-9c8f-5f312d075340:default",
+  "author": "claude-code:afcb2698-6728-58d7-9a53-6a452ee39035:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime-pure/src/operator.rs:14:28: replace * with +",
+        "why": "This shortens the default plan lifetime to 65 seconds, which immediate confirmations and the test with a custom lifetime may both miss.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli/src/history.rs:46:30: replace || with && in <impl History for Cargo>::read",
+        "why": "The cached-history fixture uses a valid hex pin, so it may miss that this allows empty or non-hex pins through to Git.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:287:21: delete match arm (Some(_), Some(_), _) in align",
+        "why": "The historical upgrade tests apply the diff directly and may miss that the reported fix falls back to manual regeneration.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 560
+}

@@ -164,6 +164,15 @@ fn every_refusal() -> Vec<Refusal> {
             role: s(),
             roles: s(),
         },
+        Refusal::RevealForbidden {
+            needs: s(),
+            has: s(),
+        },
+        Refusal::ModelNotAllowed {
+            model: s(),
+            allowed: s(),
+        },
+        Refusal::Unredactable { message: s() },
         Refusal::NoPlan { plan: s() },
         Refusal::PlanUsed { plan: s() },
         Refusal::PlanExpired { plan: s() },
@@ -238,8 +247,8 @@ fn every_refusal_has_its_code_status_message_and_fix() {
         statuses,
         [
             409, 400, 400, 500, 400, 500, 400, 400, 503, 401, 401, 401, 403, 401, 500, 500, 403,
-            400, 404, 409, 409, 409, 404, 400, 413, 400, 502, 502, 404, 409, 409, 409, 409, 409,
-            400, 400, 499, 400, 400, 400, 400
+            400, 403, 403, 500, 404, 409, 409, 409, 404, 400, 413, 400, 502, 502, 404, 409, 409,
+            409, 409, 409, 400, 400, 499, 400, 400, 400, 400
         ]
     );
     assert_eq!(status_of("a_tool_s_own"), 500);
@@ -268,6 +277,9 @@ fn every_refusal_has_its_code_status_message_and_fix() {
             "s is not a list of session signing keys: s | set s to `<id>=<key>`, comma-separated, the signing key first, each key at least 32 bytes in base64",
             "the operator's role is s, and the command needs s or a role above it | run it as an operator whose role is s or above, or ask an admin for such a credential",
             "s is not one of the tool's roles: s | give one of s",
+            "the operator's role is s, and revealing personal fields needs s or a role above it | call it without the reveal for its personal fields masked, or as an operator whose role is s or above",
+            "the client is driven by s, and the server admits only s | drive the client with a model the server admits, and declare it as <NAME>_AI_MODEL",
+            "the answer could not be masked as its own type: s | mark only text fields personal, then run the command again",
             "no plan has the id s | run the command again without --confirm for its plan, then confirm that plan's id",
             "the plan s was confirmed once already | run the command again without --confirm for a new plan, if it is to run again",
             "the plan s expired before it was confirmed | run the command again without --confirm for a new plan, read it, then confirm it",
