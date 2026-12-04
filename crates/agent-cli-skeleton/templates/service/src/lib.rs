@@ -36,7 +36,7 @@ use agent_cli_runtime::jobs::{JobCommand, Jobs, Steps};
 use agent_cli_runtime::stream::Events;
 // {{/stream|jobs}}
 // {{#db}}
-use rusqlite::{OptionalExtension, TransactionBehavior};
+use rusqlite::TransactionBehavior::{Deferred, Immediate};
 // {{/db}}
 
 // Apart from the imports above, so its place does not hang on the name.
@@ -166,24 +166,17 @@ fn add(process: &Process, text: &str, dry_run: bool) -> Result<Answer, Refusal> 
     let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
     // A write takes the lock before it reads, so no other write comes
     // between its read and its write; a dry run only reads.
-    let behavior = match dry_run {
-        true => TransactionBehavior::Deferred,
-        false => TransactionBehavior::Immediate,
-    };
+    let behavior = if dry_run { Deferred } else { Immediate };
     let transaction = store
         .connection()
         .transaction_with_behavior(behavior)
         .map_err(failed)?;
-    let existing = transaction
-        .query_row("SELECT id FROM entry WHERE text = ?1", [text], |row| {
-            row.get(0)
-        })
-        .optional()
-        .map_err(failed)?;
-    let next = transaction
-        .query_row("SELECT coalesce(max(id), 0) + 1 FROM entry", [], |row| {
-            row.get(0)
-        })
+    let (existing, next) = transaction
+        .query_row(
+            "SELECT (SELECT id FROM entry WHERE text = ?1), coalesce(max(id), 0) + 1 FROM entry",
+            [text],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
         .map_err(failed)?;
     let answer = Answer::added(existing, next);
     if let (false, Answer::Added { id, changed: true }) = (dry_run, &answer) {
