@@ -331,6 +331,9 @@ fn count_prints_an_event_each_line_then_its_answer() {
 // {{/stream}}
 // {{#serve}}
 
+/// Only a build with `serve` or `remote` has the HTTP API: `gate.sh` runs it
+/// from both.
+#[cfg(any(feature = "serve", feature = "remote"))]
 #[test]
 fn help_openapi_has_each_path_help_api_lists_and_no_other() {
     let api = Command::new(BINARY).args(["help", "api"]).output().unwrap();
