@@ -188,7 +188,7 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
             .collect::<Vec<_>>(),
         [
             "name = \"demo\"",
-            "skeleton = 8",
+            &format!("skeleton = {}", agent_cli_skeleton::VERSION),
             "with = []",
             "release = true"
         ]
@@ -762,9 +762,10 @@ fn upgrade_brings_a_skeleton_made_before_headers_to_this_one() {
     run_json(&[&["new", "demo", "--dir", &at(&dir)][..], &with].concat());
     for (path, text) in tree(&dir) {
         let old = match path.as_str() {
-            "agent-cli.toml" => text
-                .replace("name = \"demo\"\n", "")
-                .replace("skeleton = 8", "skeleton = 2"),
+            "agent-cli.toml" => text.replace("name = \"demo\"\n", "").replace(
+                &format!("skeleton = {}", agent_cli_skeleton::VERSION),
+                "skeleton = 2",
+            ),
             _ => unheaded(&text)
                 .replace(&format!("rev = \"{}\"", commit(&text)), "rev = \"0000000\""),
         };
