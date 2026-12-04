@@ -338,39 +338,26 @@ mod tests {
     /// the source no longer uses it.
     #[test]
     fn a_dependency_the_skeleton_s_manifest_drops_that_an_own_source_uses_is_a_finding() {
-        let bare = plan("demo", &[], true, "demo", Target::Missing, &Pins::current())
+        let mut files = plan("demo", &[], true, "demo", Target::Missing, &Pins::current())
             .unwrap()
             .files;
         let (core, lib) = ("crates/demo-core/Cargo.toml", "crates/demo-core/src/lib.rs");
-        let body = |path: &str| {
-            let file = bare.iter().find(|file| file.path == path).unwrap();
-            generated::state(&file.contents).1
-        };
-        let new_lib = body(lib);
-        // As skeleton 8 wrote them for a tool without serve.
-        let derive = "#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]\n";
-        let old_lib = new_lib.replace(
-            derive,
-            &format!("{derive}#[cfg_attr(not(flux), derive(schemars::JsonSchema))]\n"),
-        );
-        let serde = "serde.workspace = true\n";
-        let old_manifest =
-            body(core).replace(serde, &format!("{serde}schemars.workspace = true\n"));
-        let mut files: Vec<File> = bare
-            .iter()
-            .cloned()
-            .map(|file| match file.path.as_str() {
-                path if path == core => File {
-                    contents: generated::headed(core, &old_manifest),
-                    ..file
-                },
-                path if path == lib => File {
-                    contents: old_lib.clone(),
-                    ..file
-                },
-                _ => file,
-            })
-            .collect();
+        let mut new_lib = String::new();
+        // As skeleton 8 wrote them for a tool without serve: the manifest
+        // the skeleton's, the source the tool's own.
+        for file in files.iter_mut() {
+            let body = generated::state(&file.contents).1;
+            if file.path == core {
+                let serde = "serde.workspace = true\n";
+                let old = body.replace(serde, &format!("{serde}schemars.workspace = true\n"));
+                file.contents = generated::headed(core, &old);
+            } else if file.path == lib {
+                let derive = "#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]\n";
+                let schema = "#[cfg_attr(not(flux), derive(schemars::JsonSchema))]\n";
+                file.contents = body.replace(derive, &format!("{derive}{schema}"));
+                new_lib = body;
+            }
+        }
         let expected = (
             format!(
                 "{core}, the skeleton's, takes no `schemars` as skeleton {} writes it, and {lib}, the tool's own, still uses it: the crate does not build",
@@ -382,14 +369,15 @@ mod tests {
             ),
         );
         let upgraded = align(&Written(&files), None, &Pins::current()).unwrap();
-        let written: Vec<&str> = upgraded.files.iter().map(|f| f.path.as_str()).collect();
-        assert!(written.contains(&core), "{written:?}");
-        let named: Vec<_> = upgraded
-            .findings
-            .iter()
-            .map(|f| (f.finding.clone(), f.fix.clone()))
-            .collect();
-        assert!(named.contains(&expected), "{named:?}");
+        assert!(upgraded.files.iter().any(|f| f.path == core));
+        assert!(
+            upgraded
+                .findings
+                .iter()
+                .any(|f| (&f.finding, &f.fix) == (&expected.0, &expected.1)),
+            "{:?}",
+            upgraded.findings
+        );
         for file in upgraded.files {
             files.retain(|had| had.path != file.path);
             files.push(file);

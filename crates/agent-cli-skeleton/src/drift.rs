@@ -705,13 +705,12 @@ pub(crate) fn dropped(tree: &impl Tree, tool: &align::Tool, surveyed: &[Surveyed
             continue;
         };
         let takes = dependencies(&member.file.contents);
+        let old = tree.read(path).unwrap_or_default();
         let mut had = Vec::new();
-        for (at, template, _) in &every {
-            if at == path {
-                had.extend(dependencies(template));
-            }
+        if let Some((_, template, _)) = every.iter().find(|(at, _, _)| at == path) {
+            had = dependencies(template);
         }
-        had.extend(dependencies(&tree.read(path).unwrap_or_default()));
+        had.extend(dependencies(&old));
         let mut own = Vec::new();
         for dir in ["src", "tests"] {
             for (source, text) in sources(tree, format!("{krate}/{dir}")) {
@@ -721,29 +720,29 @@ pub(crate) fn dropped(tree: &impl Tree, tool: &align::Tool, surveyed: &[Surveyed
                 }
             }
         }
-        let mut seen: Vec<&str> = Vec::new();
-        for (name, line) in &had {
-            if seen.contains(&name.as_str()) || takes.iter().any(|(taken, _)| taken == name) {
+        let mut seen = Vec::new();
+        for (name, line) in had {
+            if seen.contains(&name) || takes.iter().any(|(taken, _)| *taken == name) {
                 continue;
             }
             seen.push(name);
             let ident = name.replace('-', "_");
-            // The manifest, then each source that uses the dependency.
-            let mut files = vec![path];
+            let mut users = Vec::new();
             for (source, code) in &own {
                 if uses(code, &ident) {
-                    files.push(source);
+                    users.push(source.as_str());
                 }
             }
-            let listed = files.get(1..).unwrap_or_default().join(", ");
-            if listed.is_empty() {
+            if users.is_empty() {
                 continue;
             }
+            let listed = users.join(", ");
+            users.insert(0, path);
             drifts.push(Drift::new(
                 Rule::DroppedDependency,
                 format!("{path}, the skeleton's, takes no `{name}` as skeleton {VERSION} writes it, and {listed}, the tool's own, still uses it: the crate does not build"),
                 format!("drop each use of `{name}` from {listed}, as skeleton {VERSION} writes the crate's sources, or make {path} the tool's own (delete its header line) and keep `{line}` in it"),
-                &files,
+                &users,
             ));
         }
     }
@@ -752,12 +751,8 @@ pub(crate) fn dropped(tree: &impl Tree, tool: &align::Tool, surveyed: &[Surveyed
 
 /// Each dependency of `manifest`, in any of its dependency sections: its
 /// name and its line.
-fn dependencies(manifest: &str) -> Vec<(String, String)> {
-    let mut found = Vec::new();
-    for (name, line) in entries(manifest, |section| section.ends_with("dependencies]")) {
-        found.push((String::from(name), String::from(line)));
-    }
-    found
+fn dependencies(manifest: &str) -> Vec<(&str, &str)> {
+    entries(manifest, |section| section.ends_with("dependencies]"))
 }
 
 /// Whether `code`, its comments and literals blanked, names the crate
