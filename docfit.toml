@@ -37,4 +37,5 @@ ignore = [
 "docs/adr/0020-every-write-answers-its-undo-or-says-it-is-irreversible.md" = "adr"
 "docs/adr/0021-the-runtime-has-a-postgres-store-beside-sqlite-a-tool-chooses-one.md" = "adr"
 "docs/adr/0022-jobs-run-in-either-store-and-a-runner-takes-a-lost-job-on.md" = "adr"
+"docs/adr/0023-a-file-parameter-is-a-path-here-and-a-multipart-part-served.md" = "adr"
 "skills/agent-cli/.skill-spec.md" = "skill"

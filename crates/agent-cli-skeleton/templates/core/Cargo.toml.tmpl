@@ -28,9 +28,11 @@ flux-alloc.workspace = true
 flux-core.workspace = true
 flux-rs.workspace = true
 serde.workspace = true
+# {{#serve}}
 # The JSON Schema of the Request and Answer, derived: what `{{name}} help
-# openapi` answers, in a tool with serve.
+# openapi` answers.
 schemars.workspace = true
+# {{/serve}}
 # {{#db}}
 serde_json.workspace = true
 # {{/db}}

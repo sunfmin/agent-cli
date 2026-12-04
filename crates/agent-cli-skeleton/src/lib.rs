@@ -25,7 +25,7 @@ pub mod record;
 
 /// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
 /// raised whenever a template changes what a new tool gets.
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 
 /// The longest name a tool may have.
 pub const MAX_NAME: usize = 40;
@@ -655,6 +655,46 @@ mod tests {
                 }
             }
             assert!(open.is_empty(), "{path}: {open:?} never closed");
+        }
+    }
+
+    /// Only `help openapi` reads a JSON Schema, and only a tool with serve
+    /// has it: a tool without serve has no schemars in any crate, so it
+    /// builds none for nothing; one with serve derives it on its types.
+    #[test]
+    fn only_a_tool_with_serve_has_schemars() {
+        let tool = Name("demo");
+        let pins = Pins::current();
+        for set in 0..16u32 {
+            let chosen: Vec<_> = CAPABILITIES
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| set & (1 << index) != 0)
+                .map(|(_, capability)| *capability)
+                .collect();
+            let serve = chosen.iter().any(|(name, _)| *name == "serve");
+            let files = files(&tool, &chosen, false, &pins);
+            for file in files
+                .iter()
+                .filter(|f| f.path.ends_with(".toml") || f.path.ends_with(".rs"))
+            {
+                if !serve {
+                    assert!(
+                        !file.contents.contains("schemars"),
+                        "{} with {set:04b}",
+                        file.path
+                    );
+                }
+            }
+            let core = files
+                .iter()
+                .find(|f| f.path == "crates/demo-core/src/lib.rs")
+                .unwrap();
+            assert_eq!(
+                core.contents.contains("derive(schemars::JsonSchema)"),
+                serve,
+                "{set:04b}"
+            );
         }
     }
 

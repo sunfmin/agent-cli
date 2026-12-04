@@ -2,9 +2,10 @@
 //! `serve`, `jobs` and `stream` is: clap parses a `Request`, `handle`
 //! answers it from the store, and the binary carries the two in-process or,
 //! with `--server`, over HTTP to a served copy. `note import` is a job,
-//! `note count` and `job follow` are streams; `tests/tool.rs` runs the
-//! binary. It runs on SQLite, or with `NOTES_STORE=postgres` on Postgres,
-//! as the same tool built with `postgres` would: its store is `--db`.
+//! `note count` and `job follow` are streams, `note attach` takes a file;
+//! `tests/tool.rs` runs the binary. It runs on SQLite, or with
+//! `NOTES_STORE=postgres` on Postgres, as the same tool built with
+//! `postgres` would: its store is `--db`.
 
 use std::{
     io::{self, BufRead, Write},
@@ -15,7 +16,8 @@ use std::{
 };
 
 use agent_cli_runtime::{
-    Outcome, Refusal, Refused, db,
+    File, Outcome, Refusal, Refused, db,
+    file::FileArg,
     jobs::{JobCommand, Jobs, Reply, Steps, Wait},
     pg,
     serve::{Api, Server, call},
@@ -95,6 +97,13 @@ enum NoteCommand {
         #[command(flatten)]
         wait: Wait,
     },
+    /// Answers the file it is given, its bytes in hex.
+    #[command(verbatim_doc_comment)]
+    Attach {
+        /// The file, at most 1 MiB.
+        #[arg(long)]
+        photo: FileArg,
+    },
     /// Counts the lines and bytes of stdin: a stream.
     ///
     /// Emits `{"lines": <n>}` each `--every` lines, then answers the
@@ -133,6 +142,9 @@ enum Request {
     },
     NoteCount {
         every: u64,
+    },
+    NoteAttach {
+        photo: File,
     },
     DbExport,
     Job(JobCommand),
@@ -182,6 +194,9 @@ impl From<Refusal> for Answer {
         Answer::Refused(refusal.into())
     }
 }
+
+/// The most bytes a file may be, read here or served.
+const PHOTO_MAX: u64 = 1024 * 1024;
 
 /// The store's schema, in its steps.
 const STEPS: &[&str] = &[
@@ -440,6 +455,15 @@ fn answer(
             json!({ "imported": ids })
         }
         Request::DbExport => notes.export()?,
+        Request::NoteAttach { photo } => {
+            let hex: String = photo.bytes.iter().map(|b| format!("{b:02x}")).collect();
+            json!({
+                "part": photo.part,
+                "name": photo.name,
+                "content_type": photo.content_type,
+                "bytes": hex,
+            })
+        }
         Request::NoteCount { .. } | Request::Job(_) => {
             unreachable!("handle answers a stream and a job command")
         }
@@ -465,6 +489,7 @@ fn import(db: Option<&Path>, step: u32, step_ms: u64, hold: Option<&Path>) -> Re
 fn api() -> Api {
     Api::new(&Cli::command(), &["help", "serve", "job/run"])
         .streams(&["/note/count", "/job/follow"])
+        .files_up_to(PHOTO_MAX)
 }
 
 fn print(answer: &impl Serialize) {
@@ -533,6 +558,10 @@ fn main() -> ExitCode {
         Command::Note(NoteCommand::Count { every }) => {
             return streamed(&path, Request::NoteCount { every });
         }
+        Command::Note(NoteCommand::Attach { photo }) => match photo.read(PHOTO_MAX) {
+            Ok(photo) => transport(&path, Request::NoteAttach { photo }),
+            Err(refusal) => refusal.into(),
+        },
         Command::Db(DbCommand::Export) => transport(&path, Request::DbExport),
         Command::Job(command @ JobCommand::Run { .. }) => handle(
             db,
