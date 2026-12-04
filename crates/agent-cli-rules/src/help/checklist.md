@@ -1,6 +1,7 @@
 Check each of these before a tool ships.
 
 - [ ] No pure crate does I/O; Flux says `0 trusted; 0 ignored`
+- [ ] Each pure crate refines the tool's own decisions, each refinement seen to refuse a broken body, past the trip-ups [flux](help:flux) names
 - [ ] One JSON object per command; failure is `{"error"}` and non-zero
 - [ ] An agent that never saw the tool runs its first command from `--help` and that command's `--help` alone
 - [ ] `agent_help::check` passes in a test, and help names nothing the reader cannot open
