@@ -1,8 +1,8 @@
-//! What a capability's sections change in a file of the skeleton, as a
-//! unified diff a tool that made the file its own applies (`git apply`, or
-//! `patch -p1`, from its root) or reads. Both sides come from one template,
-//! so its lines need no matching: each is kept by both choices, by one or by
-//! neither.
+//! What changes in a file of the skeleton, as a unified diff a tool that
+//! made the file its own applies (`git apply`, or `patch -p1`, from its
+//! root) or reads: what a capability's sections change, both sides from one
+//! template, so its lines need no matching; or what one skeleton writes
+//! there against another's, two texts matched line by line.
 
 /// Lines of context around each change, as `diff -u` writes them.
 const CONTEXT: usize = 3;
@@ -25,6 +25,79 @@ pub(crate) fn unified(
             (false, false) => {}
         }
     }
+    hunks(path, &lines)
+}
+
+/// The unified diff of `path` from the text `old` to the text `new`: none
+/// when they are the same.
+pub(crate) fn between(path: &str, old: &str, new: &str) -> Option<String> {
+    let old: Vec<&str> = old.split_inclusive('\n').collect();
+    let new: Vec<&str> = new.split_inclusive('\n').collect();
+    hunks(path, &matched(&old, &new))
+}
+
+/// Each line of `old` and `new` in order, signed: kept by both (` `), only
+/// in `old` (`-`) or only in `new` (`+`), the kept ones a longest run the
+/// two share.
+fn matched<'t>(old: &[&'t str], new: &[&'t str]) -> Vec<(char, &'t str)> {
+    // `longest[i * width + j]`: how many lines `old[i..]` and `new[j..]`
+    // share at most.
+    let width = new.len().saturating_add(1);
+    let cells = old.len().saturating_add(1).saturating_mul(width);
+    let mut longest: Vec<usize> = vec![0; cells];
+    let at = |longest: &[usize], i: usize, j: usize| {
+        longest
+            .get(i.saturating_mul(width).saturating_add(j))
+            .copied()
+            .unwrap_or(0)
+    };
+    for i in (0..old.len()).rev() {
+        for j in (0..new.len()).rev() {
+            let shared = match (old.get(i), new.get(j)) {
+                (Some(a), Some(b)) if a == b => {
+                    at(&longest, i.saturating_add(1), j.saturating_add(1)).saturating_add(1)
+                }
+                _ => at(&longest, i.saturating_add(1), j).max(at(&longest, i, j.saturating_add(1))),
+            };
+            if let Some(cell) = longest.get_mut(i.saturating_mul(width).saturating_add(j)) {
+                *cell = shared;
+            }
+        }
+    }
+    let mut lines = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    loop {
+        match (old.get(i), new.get(j)) {
+            (None, None) => break,
+            (Some(a), Some(b)) if a == b => {
+                lines.push((' ', *a));
+                i = i.saturating_add(1);
+                j = j.saturating_add(1);
+            }
+            // A line only `old` has, where dropping it keeps as many shared
+            // lines as adding `new`'s.
+            (Some(a), Some(_))
+                if at(&longest, i.saturating_add(1), j) >= at(&longest, i, j.saturating_add(1)) =>
+            {
+                lines.push(('-', *a));
+                i = i.saturating_add(1);
+            }
+            (Some(a), None) => {
+                lines.push(('-', *a));
+                i = i.saturating_add(1);
+            }
+            (_, Some(b)) => {
+                lines.push(('+', *b));
+                j = j.saturating_add(1);
+            }
+        }
+    }
+    lines
+}
+
+/// The unified diff of `path` whose lines, in order, are `lines`, each
+/// signed: none when none is added or removed.
+fn hunks(path: &str, lines: &[(char, &str)]) -> Option<String> {
     // The lines each hunk spans, from its first to past its last: each
     // change with its context, merged where their context meets.
     let mut spans: Vec<(usize, usize)> = Vec::new();
@@ -72,7 +145,7 @@ fn range(earlier: &[(char, &str)], hunk: &[(char, &str)], other: char) -> String
 
 #[cfg(test)]
 mod tests {
-    use super::unified;
+    use super::{between, unified};
 
     /// Lines worked by hand: changes seven or more lines apart are hunks
     /// of their own, each with three lines of context, and a side a hunk
@@ -95,5 +168,24 @@ mod tests {
             "--- a/f\n+++ b/f\n@@ -0,0 +1,1 @@\n+x\n"
         );
         assert_eq!(unified("f", &before, &before), None);
+    }
+
+    /// Two texts matched line by line, as `diff -u` matches them: a line
+    /// removed, one changed and one added each a change against the lines
+    /// the two share, one hunk where their context meets; the same texts
+    /// none.
+    #[test]
+    fn two_texts_differ_where_they_share_no_line() {
+        let old = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n";
+        let new = "a\nc\nd\ne\nf\ng\nh\nI\nj\nk\n";
+        assert_eq!(
+            between("f", old, new).unwrap(),
+            "--- a/f\n+++ b/f\n@@ -1,10 +1,10 @@\n a\n-b\n c\n d\n e\n f\n g\n h\n-i\n+I\n j\n+k\n"
+        );
+        assert_eq!(between("f", old, old), None);
+        assert_eq!(
+            between("f", "", "x\n").unwrap(),
+            "--- a/f\n+++ b/f\n@@ -0,0 +1,1 @@\n+x\n"
+        );
     }
 }
