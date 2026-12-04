@@ -74,6 +74,14 @@ impl Cluster {
         );
     }
 
+    /// Stops it at once, its clients cut off: a store that does not answer.
+    pub fn stop(&self) {
+        let _ = Command::new(self.bin.join("pg_ctl"))
+            .args(["-w", "-m", "immediate", "stop", "-D"])
+            .arg(self.dir.join("data"))
+            .output();
+    }
+
     /// The connection string of its database `postgres`, the store.
     pub fn url(&self) -> String {
         format!(
@@ -85,10 +93,7 @@ impl Cluster {
 
 impl Drop for Cluster {
     fn drop(&mut self) {
-        let _ = Command::new(self.bin.join("pg_ctl"))
-            .args(["-w", "-m", "immediate", "stop", "-D"])
-            .arg(self.dir.join("data"))
-            .output();
+        self.stop();
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }

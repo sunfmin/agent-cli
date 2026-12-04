@@ -10,7 +10,10 @@
 extern crate flux_alloc;
 extern crate flux_core;
 
-use std::{net::SocketAddr, path::PathBuf};
+use std::{
+    net::{IpAddr, SocketAddr},
+    path::PathBuf,
+};
 
 use agent_help::Help;
 
@@ -69,6 +72,10 @@ pub enum Refusal {
     ListenFailed { listen: String, message: String },
     /// The listen address is not loopback, and the server has no authenticator. A tool serves another machine only with the authenticator its own decision record on auth decides; until then it listens on `127.0.0.1`.
     NotLoopback { listen: String },
+    /// A trusted proxy is not an IP address or a network in CIDR notation, such as `10.0.0.0/8`: a server reads the client's address from `X-Forwarded-For` only when the request comes from one.
+    BadProxy { given: String },
+    /// The server is not ready to take requests: it is draining, having been sent SIGTERM, or its store does not answer. A load balancer sends the request to another server; the message says which.
+    NotReady { message: String },
     /// The request carries no credential, and its command needs the caller's identity: every command but those the tool declares open does.
     NoCredential,
     /// The request's credential is not one the server knows, such as a token it never issued or one revoked; the message is the tool's authenticator's.
@@ -167,6 +174,14 @@ impl Refusal {
             Refusal::NotLoopback { listen } => (
                 format!("{listen} is not a loopback address, and the server has no authenticator"),
                 "listen on 127.0.0.1, or serve with the tool's authenticator, which its own decision record on auth decides".to_owned(),
+            ),
+            Refusal::BadProxy { given } => (
+                format!("{given} is not an IP address or a network in CIDR notation"),
+                "name each trusted proxy as an IP address or a network, such as 10.0.0.0/8 or fd00::/8".to_owned(),
+            ),
+            Refusal::NotReady { message } => (
+                format!("the server is not ready: {message}"),
+                "send the request to another server, or again once this one is ready".to_owned(),
             ),
             Refusal::NoCredential => (
                 "the request carries no credential, and its command needs the caller's identity".to_owned(),
@@ -284,8 +299,8 @@ impl Refusal {
 /// status its server sent. A code this table does not know is a 500.
 pub fn status_of(code: &str) -> u16 {
     match code {
-        "no_store_path" | "no_store_url" | "bad_listen" | "not_loopback" | "bad_request"
-        | "bad_file" | "bad_cap" | "bad_lease" | "bad_input" | "unknown_kind"
+        "no_store_path" | "no_store_url" | "bad_listen" | "not_loopback" | "bad_proxy"
+        | "bad_request" | "bad_file" | "bad_cap" | "bad_lease" | "bad_input" | "unknown_kind"
         | "unknown_version" | "unknown_field" => 400,
         "no_credential" | "bad_credential" | "credential_expired" => 401,
         "forbidden" => 403,
@@ -294,6 +309,7 @@ pub fn status_of(code: &str) -> u16 {
         "store_newer" | "not_lost" | "job_ended" | "job_lost" | "lost_unrepeatable"
         | "job_cancelled" => 409,
         "unreachable" | "bad_answer" => 502,
+        "not_ready" => 503,
         // No one reads it: the client that would have closed the request.
         "closed" => 499,
         _ => 500,
@@ -398,7 +414,128 @@ pub fn route(method: &str, path: &str, paths: &[String]) -> Result<(), Refusal> 
     })
 }
 
-/// One item of `<name> help api`: the command's method and `path`, whether
+/// The path a load balancer asks whether the server is alive: `GET`, never
+/// authenticated, 200 while the process serves.
+pub const HEALTHZ: &str = "/healthz";
+
+/// The path a load balancer asks whether the server takes requests: `GET`,
+/// never authenticated, 200 while it is not draining and its store answers,
+/// else `not_ready` (503).
+pub const READYZ: &str = "/readyz";
+
+/// The header a server reads a request's id from, and answers it in.
+pub const REQUEST_ID: &str = "X-Request-Id";
+
+/// The header a proxy adds the address it was called from to.
+pub const FORWARDED_FOR: &str = "X-Forwarded-For";
+
+/// The most bytes a request's id may be, given in [`REQUEST_ID`].
+pub const REQUEST_ID_MAX: usize = 128;
+
+/// An IP network, such as `10.0.0.0/8`: a server's trusted proxies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Network {
+    address: IpAddr,
+    prefix: usize,
+}
+
+impl Network {
+    /// The network `given` names, in CIDR notation, or one address, which
+    /// is a network of it alone: `bad_proxy` otherwise.
+    pub fn parse(given: &str) -> Result<Network, Refusal> {
+        let bad = || Refusal::BadProxy {
+            given: given.to_owned(),
+        };
+        let (address, prefix) = match given.split_once('/') {
+            Some((address, prefix)) => (address, Some(prefix)),
+            None => (given, None),
+        };
+        let Ok(address) = address.parse::<IpAddr>() else {
+            return Err(bad());
+        };
+        let most = if address.is_ipv4() { 32 } else { 128 };
+        let prefix = match prefix {
+            None => most,
+            Some(prefix) => match prefix.parse::<usize>() {
+                Ok(prefix) if prefix <= most => prefix,
+                _ => return Err(bad()),
+            },
+        };
+        Ok(Network { address, prefix })
+    }
+
+    /// Whether `address` is in it; a v4-mapped v6 address is its v4 one.
+    pub fn contains(&self, address: IpAddr) -> bool {
+        match (self.address, address.to_canonical()) {
+            (IpAddr::V4(network), IpAddr::V4(address)) => {
+                same_prefix(&network.octets(), &address.octets(), self.prefix)
+            }
+            (IpAddr::V6(network), IpAddr::V6(address)) => {
+                same_prefix(&network.octets(), &address.octets(), self.prefix)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The mask of a byte's first `n` bits, `n` from 0 to 8.
+const MASKS: [u8; 9] = [0x00, 0x80, 0xc0, 0xe0, 0xf0, 0xf8, 0xfc, 0xfe, 0xff];
+
+/// Whether `a` and `b` agree in their first `bits` bits.
+fn same_prefix(a: &[u8], b: &[u8], bits: usize) -> bool {
+    let (mut i, mut left) = (0, bits);
+    while i < a.len() && i < b.len() && left > 0 {
+        let take = if left < 8 { left } else { 8 };
+        if (a[i] ^ b[i]) & MASKS[take] != 0 {
+            return false;
+        }
+        left -= take;
+        i += 1;
+    }
+    true
+}
+
+/// The address of the client of a request that came from `peer`, its
+/// `X-Forwarded-For` `forwarded` (each header's addresses, joined by
+/// commas): `peer`, unless it is one of the `trusted` proxies; then each
+/// address from the right, while it is a trusted proxy's, and the first that
+/// is not is the client. A hop that is not an address ends the walk at the
+/// last address read: what a client writes before the first proxy is never
+/// believed.
+pub fn client_ip(peer: IpAddr, forwarded: Option<&str>, trusted: &[Network]) -> IpAddr {
+    let is_trusted = |address: IpAddr| trusted.iter().any(|network| network.contains(address));
+    let mut client = peer;
+    if !is_trusted(peer) {
+        return client;
+    }
+    if let Some(forwarded) = forwarded {
+        for hop in forwarded.rsplit(',') {
+            let Ok(address) = hop.trim().parse::<IpAddr>() else {
+                break;
+            };
+            client = address;
+            if !is_trusted(address) {
+                break;
+            }
+        }
+    }
+    client
+}
+
+/// The id a request gave in [`REQUEST_ID`], if a server may keep it: 1 to
+/// [`REQUEST_ID_MAX`] printable ASCII bytes, no space, so it is one token
+/// of a log line. A server makes one up for a request that gave none.
+pub fn request_id(given: Option<&str>) -> Option<&str> {
+    let given = given?;
+    let printable = given.bytes().all(|byte| byte.is_ascii_graphic());
+    if !given.is_empty() && given.len() <= REQUEST_ID_MAX && printable {
+        Some(given)
+    } else {
+        None
+    }
+}
+
+/// One item of `<name> help api`:the command's method and `path`, whether
 /// it is a `stream`, then its `line`, the first line of its help.
 pub fn api_item(path: &str, line: &str, stream: bool) -> String {
     let kind = if stream { ", a stream" } else { "" };

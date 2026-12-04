@@ -52,6 +52,15 @@ impl Db {
         }
     }
 
+    /// Makes it a store that does not answer: SQLite's file overwritten
+    /// with what is not a database, Postgres's cluster stopped.
+    fn break_down(&self) {
+        match self {
+            Db::Sqlite(path) => std::fs::write(path, [b'x'; 4096]).unwrap(),
+            Db::Postgres(cluster) => cluster.stop(),
+        }
+    }
+
     /// Its `NOTES_STORE`.
     fn store(&self) -> &'static str {
         match self {
@@ -722,6 +731,7 @@ fn another_server_s_runner_takes_a_killed_runner_s_job(db: &Db) {
 }
 
 on_each_store! {
+    ready_only_while_its_store_answers: "ready",
     a_job_waited_answers_what_its_command_answers_quick: "quick",
     a_served_job_waited_answers_what_its_command_answers_quick: "squick",
     #[cfg(unix)]
@@ -1118,4 +1128,117 @@ fn an_upload_far_over_the_limit_is_refused_413_in_bounded_memory() {
     // The server goes on answering.
     let client = Via::Served(server);
     assert_eq!(client.run(&["note", "list"]), (json!({"notes": []}), 0));
+}
+
+/// What `GET path` of the server at `url` answers: its status and body.
+fn get(url: &str, path: &str) -> (u16, Value) {
+    let mut response = ureq::get(format!("{url}{path}"))
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .call()
+        .unwrap();
+    let body = response.body_mut().read_to_string().unwrap();
+    (
+        response.status().as_u16(),
+        serde_json::from_str(&body).unwrap(),
+    )
+}
+
+/// `/readyz` is ready while the store answers, and `/healthz` live
+/// whatever the store does.
+fn ready_only_while_its_store_answers(db: &Db) {
+    let server = served(db, &[]);
+    let live = (200, json!({"live": true}));
+    assert_eq!(get(&server.url, "/healthz"), live);
+    assert_eq!(get(&server.url, "/readyz"), (200, json!({"ready": true})));
+    db.break_down();
+    let (status, body) = get(&server.url, "/readyz");
+    assert_eq!(
+        (status, &body["faults"][0]["code"]),
+        (503, &json!("not_ready")),
+        "{body}"
+    );
+    assert_eq!(get(&server.url, "/healthz"), live);
+}
+
+/// Sends the served copy SIGTERM, as a container being stopped is.
+#[cfg(unix)]
+fn terminate(server: &Served) {
+    let sent = Command::new("kill")
+        .args(["-TERM", &server.child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+}
+
+#[cfg(unix)]
+/// Waits, at most `within`, until the served copy ends: its exit status
+/// and how long it took.
+fn ended(server: &mut Served, within: Duration) -> (std::process::ExitStatus, Duration) {
+    let start = Instant::now();
+    loop {
+        if let Some(status) = server.child.try_wait().unwrap() {
+            return (status, start.elapsed());
+        }
+        assert!(start.elapsed() < within, "it did not end in {within:?}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[cfg(unix)]
+/// Runs `note import 1 --quick` on the served copy, held in its step 0 by
+/// `hold`, on a thread of its own: what it answers.
+fn import_held(server: &Served, hold: &Hold) -> thread::JoinHandle<(Value, u8)> {
+    let (url, hold) = (server.url.clone(), hold.arg().to_owned());
+    let import = [
+        "note", "import", "1", "--quick", "--hold", &hold, "--server", &url,
+    ]
+    .map(str::to_owned);
+    thread::spawn(move || notes(&import.each_ref().map(String::as_str)))
+}
+
+#[cfg(unix)]
+#[test]
+fn sent_sigterm_a_server_answers_what_it_is_answering_refuses_the_next_and_ends() {
+    let mut server = served(&Db::at(&scratch("drain").join("notes.db")), &[]);
+    let hold = Hold::steps(&[0]);
+    let import = import_held(&server, &hold);
+    hold.reached(0);
+    terminate(&server);
+    let address = server.url.trim_start_matches("http://").to_owned();
+    let start = Instant::now();
+    while std::net::TcpStream::connect(&address).is_ok() {
+        assert!(start.elapsed() < UNTIL, "it still takes new connections");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        server.child.try_wait().unwrap().is_none(),
+        "it ended before it answered its request"
+    );
+    hold.release(0);
+    assert_eq!(import.join().unwrap(), (json!({"imported": [1]}), 0));
+    let (status, _) = ended(&mut server, UNTIL);
+    assert!(status.success(), "{status}");
+}
+
+#[cfg(unix)]
+#[test]
+fn sent_sigterm_a_server_ends_within_its_drain_bound_a_request_that_does_not() {
+    let db = Db::at(&scratch("bound").join("notes.db"));
+    let mut server = served(&db, &["--drain-ms", "300"]);
+    let hold = Hold::steps(&[0]);
+    let import = import_held(&server, &hold);
+    hold.reached(0);
+    terminate(&server);
+    let (status, took) = ended(&mut server, UNTIL);
+    assert!(status.success(), "{status}");
+    assert!(took >= Duration::from_millis(300), "it ended in {took:?}");
+    assert!(took < Duration::from_secs(10), "it ended in {took:?}");
+    let (answer, code) = import.join().unwrap();
+    assert_eq!(
+        (&answer["faults"][0]["code"], code),
+        (&json!("unreachable"), REFUSED),
+        "{answer}"
+    );
 }
