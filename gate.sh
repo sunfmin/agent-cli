@@ -62,7 +62,15 @@ slimfit check
 # pinned to this tree's commit: git fetches it from this checkout instead of
 # GitHub. It runs the real rolesmith, slimfit, docfit and truefit, and the
 # sample's gate holds what they wrote.
-samples=$(mktemp -d)
+#
+# The samples are made at the same path on every run, one per checkout: the
+# cargo cargo-flux runs keeps its build directory under ~/.cargo/targets by
+# the workspace's path, whatever CARGO_TARGET_DIR says, so a sample at a new
+# path each run builds every dependency again under Flux, and leaves one more
+# of those directories behind.
+samples="${TMPDIR:-/tmp}/agent-cli-gate-$(printf %s "$PWD" | shasum | cut -c1-12)"
+rm -rf "$samples"
+mkdir -p "$samples"
 trap 'rm -rf "$samples"' EXIT
 cargo build --quiet -p agent-cli
 pinned='^\([a-z-]*\) = { git = "https://github.com/sunfmin/agent-cli", rev = "[0-9a-f]*" }$'
