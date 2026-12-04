@@ -637,16 +637,18 @@ pub(crate) fn pins(tree: &impl Tree, generated: &[String], pins: &Pins) -> Vec<D
 /// A drift for each dependency that a member manifest still the skeleton's,
 /// as `surveyed` writes it, takes from the workspace and the root
 /// `Cargo.toml`, the tool's own, lacks in `[workspace.dependencies]`: its fix
-/// the line the skeleton's root writes for it.
+/// the line the skeleton's root writes for it. A root that declares no
+/// `[workspace]` has no members to check.
 pub(crate) fn workspace(tree: &impl Tree, surveyed: &[Surveyed]) -> Vec<Drift> {
     let owned = |kind: Kind| matches!(kind, Kind::Own | Kind::Edited);
+    let own = tree.read("Cargo.toml").unwrap_or_default();
     let Some(root) = surveyed
         .iter()
         .find(|surveyed| surveyed.file.path == "Cargo.toml" && owned(surveyed.kind))
+        .filter(|_| own.lines().any(|line| line.trim() == "[workspace]"))
     else {
         return Vec::new();
     };
-    let own = tree.read("Cargo.toml").unwrap_or_default();
     let has: Vec<&str> = workspace_dependencies(&own)
         .into_iter()
         .map(|(name, _)| name)
@@ -696,11 +698,12 @@ fn workspace_dependencies(manifest: &str) -> Vec<(&str, &str)> {
     for line in manifest.lines().map(str::trim) {
         if line.starts_with('[') {
             section = line;
-        } else if section == "[workspace.dependencies]" && !line.starts_with('#') {
-            if let Some((name, _)) = line.split_once('=') {
-                let name = name.split('.').next().unwrap_or_default().trim();
-                found.push((name, line));
-            }
+        } else if section == "[workspace.dependencies]"
+            && !line.starts_with('#')
+            && let Some((name, _)) = line.split_once('=')
+        {
+            let name = name.split('.').next().unwrap_or_default().trim();
+            found.push((name, line));
         }
     }
     found
