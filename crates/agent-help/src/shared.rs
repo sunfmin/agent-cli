@@ -216,23 +216,29 @@ fn walk(
             globals.insert(id.to_owned());
         }
         // A long flag may be shared by more than one type, `--db` by `Db`
-        // and `DbUrl`: the argument is one of them, whole.
-        let long = |(shared, _): &&(Arg, &'static str)| {
-            shared.get_long().is_some() && shared.get_long() == arg.get_long()
-        };
-        let same = |(shared, _): &&(Arg, &'static str)| {
-            shared.get_id() == arg.get_id()
-                && shared.get_help().map(ToString::to_string)
-                    == arg.get_help().map(ToString::to_string)
-        };
-        if let Some((shared, name)) = table.iter().find(long) {
-            if !table.iter().filter(long).any(|entry| same(&entry)) {
-                faults.push(Fault::HandWrittenFlag {
-                    command: title.to_owned(),
-                    flag: format!("--{}", shared.get_long().unwrap_or_default()),
-                    shared: name,
-                });
+        // and `DbUrl`: the argument is one of them, whole. The first type
+        // of its long name is the one a fault names.
+        let mut first: Option<&(Arg, &'static str)> = None;
+        let mut whole = false;
+        for entry in table {
+            let (shared, _) = entry;
+            if shared.get_long().is_none() || shared.get_long() != arg.get_long() {
+                continue;
             }
+            if first.is_none() {
+                first = Some(entry);
+            }
+            whole = whole
+                || (shared.get_id() == arg.get_id()
+                    && shared.get_help().map(ToString::to_string)
+                        == arg.get_help().map(ToString::to_string));
+        }
+        if let (Some((shared, name)), false) = (first, whole) {
+            faults.push(Fault::HandWrittenFlag {
+                command: title.to_owned(),
+                flag: format!("--{}", shared.get_long().unwrap_or_default()),
+                shared: name,
+            });
         }
     }
     if own > MAX_OPTIONS {
