@@ -1,9 +1,11 @@
 //! What the runtime decides.
 
+use std::path::Path;
+
 use agent_cli_runtime_pure::{
     Cancel, LEASE_MS, Places, Refusal, Replay, Status, admit, api_item, beat_ms, cancel, cap,
     default_cap, env_name, lease_ms, listen, may_start, next_step, path_of, replay, resume, route,
-    status_of, store_path, waited,
+    status_of, store_path, store_url, waited,
 };
 use agent_help::Table;
 
@@ -36,6 +38,30 @@ fn with_nothing_to_say_where_the_store_is_it_is_refused() {
         }
     );
     assert_eq!(refusal.fix(), "pass --db <path>, or set MY_TOOL_DB");
+    assert_eq!(refusal.http_status(), 400);
+}
+
+#[test]
+fn a_postgres_store_is_at_db_else_the_environment_and_has_no_default() {
+    let url = |db: Option<&str>, env_db: Option<&str>| {
+        store_url("my-tool", db.map(Path::new), env_db.map(Path::new))
+    };
+    assert_eq!(
+        url(Some("postgres://a"), Some("postgres://b")).unwrap(),
+        Path::new("postgres://a")
+    );
+    assert_eq!(
+        url(Some(""), Some("postgres://b")).unwrap(),
+        Path::new("postgres://b")
+    );
+    let refusal = url(None, Some("")).unwrap_err();
+    assert_eq!(
+        refusal,
+        Refusal::NoStoreUrl {
+            env: "MY_TOOL_DB".to_owned()
+        }
+    );
+    assert_eq!(refusal.code(), "no_store_url");
     assert_eq!(refusal.http_status(), 400);
 }
 
@@ -89,6 +115,7 @@ fn every_refusal() -> Vec<Refusal> {
     vec![
         Refusal::StoreNewer { store: 3, known: 2 },
         Refusal::NoStorePath { env: s() },
+        Refusal::NoStoreUrl { env: s() },
         Refusal::Store { message: s() },
         Refusal::BadListen { listen: s() },
         Refusal::ListenFailed {
@@ -154,8 +181,8 @@ fn every_refusal_has_its_code_status_message_and_fix() {
     assert_eq!(
         statuses,
         [
-            409, 400, 500, 400, 500, 400, 404, 400, 502, 502, 404, 409, 409, 409, 409, 409, 400,
-            400, 499, 400, 400, 400, 400
+            409, 400, 400, 500, 400, 500, 400, 404, 400, 502, 502, 404, 409, 409, 409, 409, 409,
+            400, 400, 499, 400, 400, 400, 400
         ]
     );
     assert_eq!(status_of("a_tool_s_own"), 500);
@@ -168,7 +195,8 @@ fn every_refusal_has_its_code_status_message_and_fix() {
         [
             "the store is at version 3, and this binary knows versions 0 to 2 | upgrade the tool to the version that wrote the store, then run the command again",
             "no --db, no s, no XDG_DATA_HOME and no home directory say where the store is | pass --db <path>, or set s",
-            "the store: s | check that the store's path is a file this user can write, then run the command again",
+            "no --db and no s say which Postgres database is the store | pass --db <url>, such as postgres://user@host/db, or set s",
+            "the store: s | check that the store's path is a file this user can write, or its URL a Postgres database this user can write, then run the command again",
             "s is not an IP address and a port | listen on an IP address and a port, such as 127.0.0.1:7878",
             "s could not be listened on: s | listen on a port no other process holds, or on port 0 for a free one",
             "s is not a loopback address | listen on 127.0.0.1; serving another machine needs the tool's own decision record on its auth first",

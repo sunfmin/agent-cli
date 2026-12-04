@@ -37,7 +37,9 @@ pub enum Refusal {
     StoreNewer { store: i64, known: usize },
     /// Nothing says where the store is: no `--db`, no `<NAME>_DB`, no `XDG_DATA_HOME` and no home directory. Pass `--db <path>`.
     NoStorePath { env: String },
-    /// SQLite could not open, migrate, read or write the store; the message is SQLite's.
+    /// Nothing says which Postgres database is the store of a tool with `postgres`: no `--db` and no `<NAME>_DB`, and it has no default. Pass `--db <url>`.
+    NoStoreUrl { env: String },
+    /// SQLite or Postgres could not open, migrate, read or write the store; the message is the database's.
     Store { message: String },
     /// The listen address is not an IP address and a port, such as `127.0.0.1:7878`.
     BadListen { listen: String },
@@ -112,9 +114,13 @@ impl Refusal {
                 format!("no --db, no {env}, no XDG_DATA_HOME and no home directory say where the store is"),
                 format!("pass --db <path>, or set {env}"),
             ),
+            Refusal::NoStoreUrl { env } => (
+                format!("no --db and no {env} say which Postgres database is the store"),
+                format!("pass --db <url>, such as postgres://user@host/db, or set {env}"),
+            ),
             Refusal::Store { message } => (
                 format!("the store: {message}"),
-                "check that the store's path is a file this user can write, then run the command again".to_owned(),
+                "check that the store's path is a file this user can write, or its URL a Postgres database this user can write, then run the command again".to_owned(),
             ),
             Refusal::BadListen { listen } => (
                 format!("{listen} is not an IP address and a port"),
@@ -220,8 +226,9 @@ impl Refusal {
 /// status its server sent. A code this table does not know is a 500.
 pub fn status_of(code: &str) -> u16 {
     match code {
-        "no_store_path" | "bad_listen" | "not_loopback" | "bad_request" | "bad_cap"
-        | "bad_lease" | "bad_input" | "unknown_kind" | "unknown_version" | "unknown_field" => 400,
+        "no_store_path" | "no_store_url" | "bad_listen" | "not_loopback" | "bad_request"
+        | "bad_cap" | "bad_lease" | "bad_input" | "unknown_kind" | "unknown_version"
+        | "unknown_field" => 400,
         "unknown_path" | "no_such_job" => 404,
         "store_newer" | "not_lost" | "job_ended" | "job_lost" | "lost_unrepeatable"
         | "job_cancelled" => 409,
@@ -246,6 +253,22 @@ pub fn store_path(name: &str, db: Option<&Path>, places: Places<'_>) -> Result<P
         db: db.map(Path::to_path_buf),
     };
     db.path(name, places).ok_or_else(|| Refusal::NoStorePath {
+        env: env_name(name, "DB"),
+    })
+}
+
+/// The connection string of a tool's Postgres store: `--db`, else
+/// `<NAME>_DB`, as [`Db::path`] reads them; it has no default, a server
+/// being no place a tool can guess: `no_store_url`.
+pub fn store_url(name: &str, db: Option<&Path>, env_db: Option<&Path>) -> Result<PathBuf, Refusal> {
+    let db = Db {
+        db: db.map(Path::to_path_buf),
+    };
+    let places = Places {
+        env_db,
+        ..Places::default()
+    };
+    db.path(name, places).ok_or_else(|| Refusal::NoStoreUrl {
         env: env_name(name, "DB"),
     })
 }

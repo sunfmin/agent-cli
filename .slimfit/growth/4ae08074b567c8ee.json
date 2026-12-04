@@ -1,0 +1,10 @@
+{
+  "tree": "de40aa91ed650c0efd3d9706014721fbf5c793cd+d1fba762150c532c",
+  "lines": 14,
+  "serves": "agent-cli#50",
+  "considered": "db.rs's Store (its export, migrate and Kept are rusqlite's, so pg reuses next_step, store_failed and hex instead); agent-cli-runtime-pure's store_path (store_url has no XDG default, so it reuses given and env_name only)",
+  "reviewer": "codex:01a23f5d-81af-7b92-8828-fe1018d712d2:default",
+  "author": "claude-code:f478b976-0469-562d-a877-707dd175138b:opus",
+  "cut": "In pg.rs, read the version row directly after migration initializes it, iterate the owned table query results without collecting names, and use one type-to-decoder match for both column projection and decoding. Share lowercase hex encoding between db.rs and pg.rs. In tests/postgres.rs, use each isolated cluster's existing postgres database and delete the CREATE DATABASE helper.",
+  "answer": "Made every cut: version() reads the row straight; export iterates the owned rows; decoder() is the one type match for select and read; hex moved to lib.rs, used by db.rs and pg.rs; tests use the cluster's postgres database, the helper and the postgres dev-dependency deleted"
+}

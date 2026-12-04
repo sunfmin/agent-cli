@@ -1,7 +1,7 @@
 [package]
 name = "agent-cli-runtime"
 version = "0.1.0"
-description = "What every agent-cli tool would otherwise write again: its SQLite store (db), its HTTP server and client (serve), its jobs (jobs), its NDJSON streams (stream) and its reader of another command's answer (input)"
+description = "What every agent-cli tool would otherwise write again: its SQLite store (db) or its Postgres one (postgres), its HTTP server and client (serve), its jobs (jobs), its NDJSON streams (stream) and its reader of another command's answer (input)"
 publish = false
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,8 @@ repository.workspace = true
 
 [features]
 db = ["dep:rusqlite", "dep:serde_json"]
+# The store on Postgres, for a tool many servers run against one database.
+postgres = ["dep:postgres", "dep:serde_json"]
 serve = ["dep:chunked_transfer", "dep:clap", "dep:serde_json", "dep:tiny_http", "dep:ureq"]
 # `job follow` is a stream command of every tool with jobs.
 jobs = ["db", "job-command", "stream"]
@@ -27,6 +29,9 @@ serde_json = { version = "1", optional = true }
 clap = { version = "4.5", default-features = false, features = ["std"], optional = true }
 # The one SQLite every tool with `db` runs, compiled in.
 rusqlite = { version = "=0.42.0", features = ["bundled"], optional = true }
+# The one Postgres client, synchronous as the rest of the runtime: its tokio
+# stays inside it.
+postgres = { version = "0.19.15", optional = true }
 tiny_http = { version = "0.12", optional = true }
 # The chunked bodies of a stream's client: tiny_http's own decoder.
 chunked_transfer = { version = "1.5", optional = true }
@@ -44,7 +49,7 @@ bench = false
 
 [dev-dependencies]
 # Its own tests run with every feature, the test tool's included.
-agent-cli-runtime = { path = ".", features = ["db", "serve", "jobs", "stream", "input"] }
+agent-cli-runtime = { path = ".", features = ["db", "postgres", "serve", "jobs", "stream", "input"] }
 clap = { version = "4.5", features = ["derive"] }
 rusqlite = "=0.42.0"
 serde_json = "1"

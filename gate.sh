@@ -23,6 +23,10 @@ sh tests/manifests.sh
 # What verify.sh does with the toolchain, with a stand-in brew and cargo-flux.
 sh tests/verify.sh
 
+# The Postgres agent-cli-runtime's `postgres` tests start clusters of: the
+# major version tests/postgres.sh names, or it refuses naming the install.
+sh tests/postgres.sh >/dev/null
+
 # Flux runs first, alone, before anything else is built: run beside the tests
 # it shares the cores with every one of them, and how long it took says more of
 # them than of it. verify.sh stops a solver query of one function past twenty

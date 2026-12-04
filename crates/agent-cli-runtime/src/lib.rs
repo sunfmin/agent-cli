@@ -5,6 +5,11 @@
 //! - `db`: [`db::Store`], the tool's SQLite store: found at `--db`,
 //!   `<NAME>_DB` or the XDG data directory, migrated by the tool's ordered
 //!   steps on open, refused when newer than the binary, exported as JSON.
+//! - `postgres`: [`pg::Store`], the tool's store on Postgres, for a tool
+//!   that runs as many servers sharing one database: found at `--db` or
+//!   `<NAME>_DB`, a connection string, migrated, refused and exported as
+//!   `db`'s, through the synchronous `postgres` client. A tool chooses
+//!   `db` or `postgres`, not both.
 //! - `serve`: [`serve::Server`], which serves the tool's `handle` over HTTP,
 //!   one `POST` path per command of its clap tree, and [`serve::call`], the
 //!   client that carries a `Request` to it and its `Answer` back;
@@ -43,10 +48,26 @@ pub mod db;
 pub mod input;
 #[cfg(feature = "job-command")]
 pub mod jobs;
+#[cfg(feature = "postgres")]
+pub mod pg;
 #[cfg(feature = "serve")]
 pub mod serve;
 #[cfg(feature = "stream")]
 pub mod stream;
+
+/// The database's or the file system's failure, as the runtime's refusal.
+#[cfg(any(feature = "db", feature = "postgres"))]
+pub(crate) fn store_failed(error: impl std::fmt::Display) -> Refusal {
+    Refusal::Store {
+        message: error.to_string(),
+    }
+}
+
+/// `bytes` in lowercase hex: a blob's value in a store's export.
+#[cfg(any(feature = "db", feature = "postgres"))]
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
 
 /// What a command's answer derives, so that it is derived once, in the
 /// tool's pure crate, and a local run and a served one answer the same.
