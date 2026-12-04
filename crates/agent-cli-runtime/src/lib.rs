@@ -49,6 +49,17 @@
 //!   store.
 //! - `session-command` (in `session`): [`session::SessionCommand`] and the
 //!   answers of [`session::Reply`] alone, with no store, for a client build.
+//! - `operators` (beside `db` or `postgres`, and `serve`):
+//!   [`operator::Operators`], a tool's operators in the store: each
+//!   person's credential of a role, which [`operator::Guard`] verifies on
+//!   every server; [`operator::Operators::dispatch`] checks each command
+//!   against the role it declares ([`operator::Operated`]), answers an
+//!   irreversible one's plan until its id is confirmed, and appends every
+//!   write to an audit that refuses updates and deletes;
+//!   [`operator::OperatorCommand`] is the `operator` command a tool mounts.
+//! - `operator-command` (in `operators`): the command, its answers,
+//!   [`operator::Operated`] and [`operator::headers`], the client's
+//!   credential, alone, with no store, for a client build.
 //! - `input`: [`input::read`], the one reader of another command's answer,
 //!   given as a file or on stdin: its type the producing command's answer,
 //!   its kind and version admitted and every field known, or refused;
@@ -80,6 +91,8 @@ pub mod input;
 pub mod jobs;
 #[cfg(feature = "serve")]
 mod multipart;
+#[cfg(feature = "operator-command")]
+pub mod operator;
 #[cfg(feature = "postgres")]
 pub mod pg;
 #[cfg(feature = "serve")]
@@ -88,6 +101,8 @@ pub mod serve;
 pub mod session;
 #[cfg(feature = "stream")]
 pub mod stream;
+#[cfg(any(feature = "session", feature = "operators"))]
+mod token;
 
 /// What says where tool `name`'s store is, read from this process's
 /// environment and home directory.

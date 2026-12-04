@@ -156,6 +156,21 @@ fn every_refusal() -> Vec<Refusal> {
             env: s(),
             message: s(),
         },
+        Refusal::RoleNeeded {
+            needs: s(),
+            has: s(),
+        },
+        Refusal::UnknownRole {
+            role: s(),
+            roles: s(),
+        },
+        Refusal::NoPlan { plan: s() },
+        Refusal::PlanUsed { plan: s() },
+        Refusal::PlanExpired { plan: s() },
+        Refusal::PlanChanged {
+            plan: s(),
+            what: s(),
+        },
         Refusal::UnknownPath {
             method: s(),
             path: s(),
@@ -222,9 +237,9 @@ fn every_refusal_has_its_code_status_message_and_fix() {
     assert_eq!(
         statuses,
         [
-            409, 400, 400, 500, 400, 500, 400, 400, 503, 401, 401, 401, 403, 401, 500, 500, 404,
-            400, 413, 400, 502, 502, 404, 409, 409, 409, 409, 409, 400, 400, 499, 400, 400, 400,
-            400
+            409, 400, 400, 500, 400, 500, 400, 400, 503, 401, 401, 401, 403, 401, 500, 500, 403,
+            400, 404, 409, 409, 409, 404, 400, 413, 400, 502, 502, 404, 409, 409, 409, 409, 409,
+            400, 400, 499, 400, 400, 400, 400
         ]
     );
     assert_eq!(status_of("a_tool_s_own"), 500);
@@ -251,6 +266,12 @@ fn every_refusal_has_its_code_status_message_and_fix() {
             "the refresh token was used before, so someone else holds a copy: its session was ended | log in again; if no one else should hold the token, find where it leaked",
             "no s gives the session signing keys | set s to `<id>=<key>`, the key 32 random bytes in base64 (`openssl rand -base64 32`), from the tool's secrets",
             "s is not a list of session signing keys: s | set s to `<id>=<key>`, comma-separated, the signing key first, each key at least 32 bytes in base64",
+            "the operator's role is s, and the command needs s or a role above it | run it as an operator whose role is s or above, or ask an admin for such a credential",
+            "s is not one of the tool's roles: s | give one of s",
+            "no plan has the id s | run the command again without --confirm for its plan, then confirm that plan's id",
+            "the plan s was confirmed once already | run the command again without --confirm for a new plan, if it is to run again",
+            "the plan s expired before it was confirmed | run the command again without --confirm for a new plan, read it, then confirm it",
+            "the plan s does not hold: s | run the command again without --confirm for a new plan, read it, then confirm it with the same request",
             "no command answers s s | POST to one of the paths `<name> help api` lists",
             "the request is not one this tool reads: s | send the request the tool's own client sends: run the same command with --server",
             "s is larger than the 9 bytes it may be | give one of at most 9 bytes",

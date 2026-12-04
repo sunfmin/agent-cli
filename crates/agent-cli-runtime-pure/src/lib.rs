@@ -2,7 +2,8 @@
 //! tool's store is, which migration step its store needs next, whether an
 //! address may be listened on, which path a command has, what a job's status
 //! is and what each job command may do with it, what a session admits and
-//! what a refresh does, and every refusal with its
+//! what a refresh does, what an operator's role admits and whether a plan
+//! may be confirmed, and every refusal with its
 //! fix, HTTP status and exit code. `agent-cli-runtime` reads the
 //! world, asks these functions, and acts.
 
@@ -18,6 +19,11 @@ use std::{
 
 use agent_help::Help;
 
+mod operator;
+pub use operator::{
+    Credential, HeldPlan, Kind, Needs, OPERATOR_MS, PLAN_MS, Plan, ROLES, SUMMARY_MAX,
+    admits_operator, confirms, known_role, permits, summary_len,
+};
 mod session;
 pub use session::{
     ACCESS_MS, Held, KEY_MIN, REFRESH_MS, Refresh, SESSION_OPEN, admits, expiry, is_key_id,
@@ -97,6 +103,18 @@ pub enum Refusal {
     NoSessionKeys { env: String },
     /// The session signing keys are not `<id>=<key>`, comma-separated, each id letters, digits, `-` and `_` given once, each key base64 of at least 32 bytes.
     BadSessionKeys { env: String, message: String },
+    /// The operator's role does not admit the command: it needs the role named, or one above it among the tool's roles.
+    RoleNeeded { needs: String, has: String },
+    /// The role is not one of the tool's: an operator's credential is issued for one of the roles it lists, least first.
+    UnknownRole { role: String, roles: String },
+    /// No plan has this id: the plan-id given to `--confirm` is not one an irreversible command answered, or the store dropped it.
+    NoPlan { plan: String },
+    /// The plan was confirmed once already: a plan runs once.
+    PlanUsed { plan: String },
+    /// The plan's time to be confirmed has passed: what it was planned on may have changed since.
+    PlanExpired { plan: String },
+    /// The confirmed call is not the one planned: another operator, command or request, or what the command would do now is not what its plan said.
+    PlanChanged { plan: String, what: String },
     /// No command has this method and path: every command is a `POST` to the path `<name> help api` lists.
     UnknownPath { method: String, path: String },
     /// The request's body is not a request of this tool, as JSON.
@@ -224,6 +242,30 @@ impl Refusal {
                 format!("{env} is not a list of session signing keys: {message}"),
                 format!("set {env} to `<id>=<key>`, comma-separated, the signing key first, each key at least 32 bytes in base64"),
             ),
+            Refusal::RoleNeeded { needs, has } => (
+                format!("the operator's role is {has}, and the command needs {needs} or a role above it"),
+                format!("run it as an operator whose role is {needs} or above, or ask an admin for such a credential"),
+            ),
+            Refusal::UnknownRole { role, roles } => (
+                format!("{role} is not one of the tool's roles: {roles}"),
+                format!("give one of {roles}"),
+            ),
+            Refusal::NoPlan { plan } => (
+                format!("no plan has the id {plan}"),
+                "run the command again without --confirm for its plan, then confirm that plan's id".to_owned(),
+            ),
+            Refusal::PlanUsed { plan } => (
+                format!("the plan {plan} was confirmed once already"),
+                "run the command again without --confirm for a new plan, if it is to run again".to_owned(),
+            ),
+            Refusal::PlanExpired { plan } => (
+                format!("the plan {plan} expired before it was confirmed"),
+                "run the command again without --confirm for a new plan, read it, then confirm it".to_owned(),
+            ),
+            Refusal::PlanChanged { plan, what } => (
+                format!("the plan {plan} does not hold: {what}"),
+                "run the command again without --confirm for a new plan, read it, then confirm it with the same request".to_owned(),
+            ),
             Refusal::UnknownPath { method, path } => (
                 format!("no command answers {method} {path}"),
                 format!("{METHOD} to one of the paths `<name> help api` lists"),
@@ -326,13 +368,13 @@ pub fn status_of(code: &str) -> u16 {
     match code {
         "no_store_path" | "no_store_url" | "bad_listen" | "not_loopback" | "bad_proxy"
         | "bad_request" | "bad_file" | "bad_cap" | "bad_lease" | "bad_input" | "unknown_kind"
-        | "unknown_version" | "unknown_field" => 400,
+        | "unknown_version" | "unknown_field" | "unknown_role" => 400,
         "no_credential" | "bad_credential" | "credential_expired" | "refresh_reused" => 401,
-        "forbidden" => 403,
+        "forbidden" | "role_needed" => 403,
         "too_large" => 413,
-        "unknown_path" | "no_such_job" => 404,
+        "unknown_path" | "no_such_job" | "no_plan" => 404,
         "store_newer" | "not_lost" | "job_ended" | "job_lost" | "lost_unrepeatable"
-        | "job_cancelled" => 409,
+        | "job_cancelled" | "plan_used" | "plan_expired" | "plan_changed" => 409,
         "unreachable" | "bad_answer" => 502,
         "not_ready" => 503,
         // No one reads it: the client that would have closed the request.

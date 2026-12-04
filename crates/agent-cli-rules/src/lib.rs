@@ -49,6 +49,7 @@ topics! {
     Jobs "jobs",
     Streams "streams",
     Sessions "sessions",
+    Operators "operators",
     Alignment "alignment",
     EveryTool "every-tool",
     Tests "tests",

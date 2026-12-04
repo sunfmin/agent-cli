@@ -1,0 +1,570 @@
+//! Operators: each one's credential and role checked on every command,
+//! every write a row of an audit only ever appended to, and an irreversible
+//! command planned before it runs, served and in this process alike.
+
+mod cluster;
+
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
+    thread,
+    time::Duration,
+};
+
+use agent_cli_runtime::{
+    Outcome, Refused,
+    operator::{
+        AI_SESSION_HEADER, Confirm, Mode, Needs, Operated, Operator, OperatorCommand, Operators,
+        Reply, TOKEN_HEADER, headers,
+    },
+    serve::{Api, Call, Server, call_with},
+};
+use clap::Command;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// The tool's `Request`: a read, a write, an irreversible write, and the
+/// runtime's `operator` command.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(tag = "command", rename_all = "snake_case")]
+enum Request {
+    Show,
+    Note {
+        text: String,
+    },
+    Refund {
+        order: String,
+        #[serde(flatten)]
+        confirm: Confirm,
+    },
+    Operator(OperatorCommand),
+}
+
+impl Operated for Request {
+    fn needs(&self) -> Needs {
+        match self {
+            Request::Show => Needs::read("reader"),
+            Request::Note { .. } => Needs::write("support"),
+            Request::Refund { .. } => Needs::irreversible("support"),
+            Request::Operator(command) => command.needs(),
+        }
+    }
+
+    fn confirm(&mut self) -> Option<String> {
+        match self {
+            Request::Refund { confirm, .. } => confirm.take(),
+            Request::Operator(command) => command.confirm(),
+            _ => None,
+        }
+    }
+}
+
+/// The tool's `Answer`.
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(untagged)]
+enum Answer {
+    Operator(Reply),
+    Refused(Refused),
+    Done { done: String, changed: bool },
+}
+
+impl From<Reply> for Answer {
+    fn from(reply: Reply) -> Answer {
+        Answer::Operator(reply)
+    }
+}
+
+impl From<Refused> for Answer {
+    fn from(refused: Refused) -> Answer {
+        Answer::Refused(refused)
+    }
+}
+
+impl Outcome for Answer {
+    fn exit_code(&self) -> u8 {
+        u8::from(matches!(self, Answer::Refused(_)))
+    }
+
+    fn http_status(&self) -> u16 {
+        match self {
+            Answer::Refused(refused) => refused.http_status(),
+            _ => 200,
+        }
+    }
+}
+
+/// The tool: its `handle`, which counts the refunds it made.
+#[derive(Clone)]
+struct Tool {
+    operators: Operators,
+    refunds: Arc<AtomicU32>,
+}
+
+impl Tool {
+    fn new(operators: Operators) -> Tool {
+        Tool {
+            operators,
+            refunds: Arc::new(AtomicU32::new(0)),
+        }
+    }
+
+    fn handle(&self, request: Request, mode: Mode) -> Answer {
+        match request {
+            Request::Show => Answer::Done {
+                done: "shown".to_owned(),
+                changed: false,
+            },
+            Request::Note { text } => Answer::Done {
+                done: text,
+                changed: true,
+            },
+            Request::Refund { order, .. } => {
+                if mode == Mode::Run {
+                    self.refunds.fetch_add(1, Ordering::SeqCst);
+                }
+                Answer::Done {
+                    done: format!("refund {order}"),
+                    changed: mode == Mode::Run,
+                }
+            }
+            Request::Operator(command) => self.operators.answer(command, mode),
+        }
+    }
+
+    /// Runs `request` as `by`, at the command `path`.
+    fn run(&self, by: &Operator, path: &str, request: Request) -> Answer {
+        self.operators.dispatch(by, path, request, |request, mode| {
+            self.handle(request, mode)
+        })
+    }
+}
+
+fn api() -> Api {
+    let command = Command::new("shop")
+        .subcommand(Command::new("show"))
+        .subcommand(Command::new("note"))
+        .subcommand(Command::new("refund"))
+        .subcommand(
+            Command::new("operator")
+                .subcommand(Command::new("issue"))
+                .subcommand(Command::new("revoke"))
+                .subcommand(Command::new("list"))
+                .subcommand(Command::new("audit")),
+        );
+    Api::new(&command, &[])
+}
+
+/// A server of `tool` on a free port: its URL.
+fn serve(tool: Tool) -> String {
+    let guard = tool.operators.clone().guard(&[]);
+    let server = Server::guarded("127.0.0.1:0", guard).unwrap();
+    let url = format!("http://127.0.0.1:{}", server.address().port());
+    thread::spawn(move || {
+        server.run_as(
+            &api(),
+            move |call: &Call<Option<Operator>>, request| match &call.identity {
+                Some(by) => tool.run(by, &call.path, request),
+                None => tool.handle(request, Mode::Run),
+            },
+        )
+    });
+    url
+}
+
+/// Sends `request` to `path` with the credential `token`, as the AI
+/// session `session`.
+fn post(url: &str, path: &str, request: &Request, token: Option<&str>, session: &str) -> Answer {
+    let mut headers = vec![(AI_SESSION_HEADER, session)];
+    if let Some(token) = token {
+        headers.push((TOKEN_HEADER, token));
+    }
+    call_with(url, path, request, &headers).unwrap()
+}
+
+fn refused(answer: &Answer) -> (String, String) {
+    match answer {
+        Answer::Refused(refused) => (refused.faults[0].code.clone(), refused.error.clone()),
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+fn token(operators: &Operators, operator: &str, role: &str) -> String {
+    operators
+        .issue(operator, role, Duration::from_secs(60))
+        .unwrap()
+        .token
+}
+
+fn refund(order: &str, confirm: Option<&str>) -> Request {
+    Request::Refund {
+        order: order.to_owned(),
+        confirm: Confirm {
+            confirm: confirm.map(str::to_owned),
+        },
+    }
+}
+
+/// The plan-id an irreversible command answered, and its plan.
+fn planned(answer: &Answer) -> (String, Value) {
+    match answer {
+        Answer::Operator(Reply::Planned(planned)) => {
+            assert!(!planned.changed);
+            assert_eq!(planned.confirm, format!("--confirm {}", planned.plan_id));
+            (planned.plan_id.clone(), planned.plan.clone())
+        }
+        other => panic!("not a plan: {other:?}"),
+    }
+}
+
+#[test]
+fn a_role_too_low_is_refused_naming_the_role_and_every_write_is_one_audit_row() {
+    let dir = tempdir("roles");
+    let operators = sqlite(&dir);
+    let tool = Tool::new(operators.clone());
+    let url = serve(tool);
+    let reader = token(&operators, "rui", "reader");
+    let support = token(&operators, "sam", "support");
+    let note = Request::Note {
+        text: "called back".to_owned(),
+    };
+    // A reader reads, and may not write: the refusal names the role it needs.
+    assert!(matches!(
+        post(&url, "/show", &Request::Show, Some(&reader), "ai-1"),
+        Answer::Done { .. }
+    ));
+    let denied = post(&url, "/note", &note, Some(&reader), "ai-1");
+    let (code, message) = refused(&denied);
+    assert_eq!(code, "role_needed");
+    assert!(message.contains("needs support"), "{message}");
+    assert_eq!(denied.http_status(), 403);
+    // An admin's command is no support's.
+    let list = Request::Operator(OperatorCommand::List);
+    assert_eq!(
+        refused(&post(&url, "/operator/list", &list, Some(&support), "ai-2")).0,
+        "role_needed"
+    );
+    // No credential, or one never issued, is refused before any command.
+    assert_eq!(
+        refused(&post(&url, "/note", &note, None, "ai-2")).0,
+        "no_credential"
+    );
+    assert_eq!(
+        refused(&post(&url, "/note", &note, Some("op_forged"), "ai-2")).0,
+        "bad_credential"
+    );
+    assert!(matches!(
+        post(&url, "/note", &note, Some(&support), "ai-2"),
+        Answer::Done { changed: true, .. }
+    ));
+    // Two writes called, one refused and one answered: two rows, the read
+    // none, newest first.
+    let rows = operators.audit(None, 10).unwrap().rows;
+    let seen: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            (
+                row.who.as_str(),
+                row.role.as_str(),
+                row.ai_session.as_deref(),
+                row.command.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("sam", "support", Some("ai-2"), "/note"),
+            ("rui", "reader", Some("ai-1"), "/note"),
+        ]
+    );
+    assert_eq!(
+        rows[0].request,
+        r#"{"command":"note","text":"called back"}"#
+    );
+    assert!(rows[0].answer.contains("called back"));
+    assert!(rows[1].answer.contains("role_needed"));
+}
+
+#[test]
+fn an_irreversible_command_answers_its_plan_and_runs_only_that_plan_confirmed() {
+    let dir = tempdir("plans");
+    let operators = sqlite(&dir);
+    let tool = Tool::new(operators.clone());
+    let url = serve(tool.clone());
+    let sam = token(&operators, "sam", "support");
+    let ada = token(&operators, "ada", "admin");
+    // Without --confirm: its plan, and nothing done.
+    let (plan, what) = planned(&post(
+        &url,
+        "/refund",
+        &refund("A1", None),
+        Some(&sam),
+        "ai",
+    ));
+    assert_eq!(what["done"], "refund A1");
+    assert_eq!(what["changed"], false);
+    assert_eq!(tool.refunds.load(Ordering::SeqCst), 0);
+    // Another request, another operator or another command does not
+    // confirm it.
+    let changed = post(
+        &url,
+        "/refund",
+        &refund("B2", Some(&plan)),
+        Some(&sam),
+        "ai",
+    );
+    assert_eq!(refused(&changed).0, "plan_changed");
+    assert_eq!(
+        refused(&post(
+            &url,
+            "/refund",
+            &refund("A1", Some(&plan)),
+            Some(&ada),
+            "ai"
+        ))
+        .0,
+        "plan_changed"
+    );
+    assert_eq!(
+        refused(&post(
+            &url,
+            "/refund",
+            &refund("A1", Some("never")),
+            Some(&sam),
+            "ai"
+        ))
+        .0,
+        "no_plan"
+    );
+    assert_eq!(tool.refunds.load(Ordering::SeqCst), 0);
+    // The same request confirmed runs, once.
+    let ran = post(
+        &url,
+        "/refund",
+        &refund("A1", Some(&plan)),
+        Some(&sam),
+        "ai",
+    );
+    assert!(matches!(ran, Answer::Done { changed: true, .. }), "{ran:?}");
+    assert_eq!(tool.refunds.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        refused(&post(
+            &url,
+            "/refund",
+            &refund("A1", Some(&plan)),
+            Some(&sam),
+            "ai"
+        ))
+        .0,
+        "plan_used"
+    );
+    assert_eq!(tool.refunds.load(Ordering::SeqCst), 1);
+    // Each call is a row: the plan's, the refused confirms', the run's.
+    let rows = operators.audit(Some("sam"), 10).unwrap().rows;
+    assert_eq!(rows.len(), 5);
+    assert!(rows.iter().all(|row| row.command == "/refund"));
+    assert_eq!(rows[1].plan.as_deref(), Some(plan.as_str()));
+    assert_eq!(rows[4].plan.as_deref(), Some(plan.as_str()));
+    assert!(rows[4].answer.contains("plan_id"));
+}
+
+#[test]
+fn a_plan_past_its_time_is_refused() {
+    let dir = tempdir("expired");
+    let operators = sqlite(&dir).planning_for(Duration::from_millis(1));
+    let tool = Tool::new(operators.clone());
+    let sam = by("sam", "support");
+    let (plan, _) = planned(&tool.run(&sam, "/refund", refund("A1", None)));
+    thread::sleep(Duration::from_millis(5));
+    let answer = tool.run(&sam, "/refund", refund("A1", Some(&plan)));
+    assert_eq!(refused(&answer).0, "plan_expired");
+    assert_eq!(tool.refunds.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_plan_whose_world_changed_is_refused() {
+    let dir = tempdir("world");
+    let operators = sqlite(&dir);
+    let tool = Tool::new(operators.clone());
+    let admin = operators.local();
+    assert!(admin.name.starts_with("local:"));
+    assert_eq!(admin.role, "admin");
+    operators
+        .issue("sam", "support", Duration::from_secs(60))
+        .unwrap();
+    let revoke = || {
+        Request::Operator(OperatorCommand::Revoke {
+            operator: "sam".to_owned(),
+            confirm: Confirm::default(),
+        })
+    };
+    let (plan, what) = planned(&tool.run(&admin, "/operator/revoke", revoke()));
+    assert_eq!(what["revoked"], 1);
+    // Another credential issued since: the revoke would end two, not the
+    // one its plan said.
+    operators
+        .issue("sam", "support", Duration::from_secs(60))
+        .unwrap();
+    let mut confirmed = revoke();
+    if let Request::Operator(OperatorCommand::Revoke { confirm, .. }) = &mut confirmed {
+        confirm.confirm = Some(plan);
+    }
+    let answer = tool.run(&admin, "/operator/revoke", confirmed);
+    let (code, message) = refused(&answer);
+    assert_eq!(code, "plan_changed");
+    assert!(message.contains("not what was planned"), "{message}");
+    assert_eq!(operators.credentials().unwrap().credentials.len(), 2);
+    assert!(
+        operators
+            .credentials()
+            .unwrap()
+            .credentials
+            .iter()
+            .all(|held| !held.revoked)
+    );
+}
+
+#[test]
+fn a_revoked_or_expired_credential_admits_no_one() {
+    let dir = tempdir("revoke");
+    let operators = sqlite(&dir);
+    let sam = token(&operators, "sam", "support");
+    assert_eq!(
+        operators.verify(&sam).unwrap(),
+        ("sam".to_owned(), "support".to_owned())
+    );
+    let revoked = operators.revoke("sam", false).unwrap();
+    assert_eq!((revoked.revoked, revoked.changed), (1, true));
+    assert_eq!(operators.verify(&sam).unwrap_err().code(), "bad_credential");
+    let brief = operators
+        .issue("sam", "support", Duration::from_millis(1))
+        .unwrap();
+    thread::sleep(Duration::from_millis(5));
+    assert_eq!(
+        operators.verify(&brief.token).unwrap_err().code(),
+        "credential_expired"
+    );
+    assert_eq!(
+        operators
+            .issue("sam", "root", Duration::from_secs(1))
+            .unwrap_err()
+            .code(),
+        "unknown_role"
+    );
+}
+
+#[test]
+fn the_audit_refuses_every_update_and_delete() {
+    let dir = tempdir("append");
+    let operators = sqlite(&dir);
+    let tool = Tool::new(operators.clone());
+    let note = Request::Note {
+        text: "x".to_owned(),
+    };
+    tool.run(&by("sam", "support"), "/note", note);
+    let connection = rusqlite::Connection::open(dir.join("shop.db")).unwrap();
+    for sql in [
+        "UPDATE operator_audit SET operator = 'someone else'",
+        "DELETE FROM operator_audit",
+    ] {
+        let error = connection.execute(sql, []).unwrap_err().to_string();
+        assert!(error.contains("only ever appended to"), "{error}");
+    }
+    assert_eq!(operators.audit(None, 10).unwrap().rows.len(), 1);
+}
+
+#[test]
+fn on_postgres_two_servers_share_credentials_plans_and_one_audit_that_refuses_changes() {
+    let cluster = cluster::start("operators");
+    let url = cluster.url();
+    let operators = || Operators::postgres("shop", Some(Path::new(&url)), &[]).unwrap();
+    let (a, b) = (Tool::new(operators()), Tool::new(operators()));
+    let (to_a, to_b) = (serve(a.clone()), serve(b.clone()));
+    let sam = token(&operators(), "sam", "support");
+    let reader = token(&operators(), "rui", "reader");
+    // Planned on A, confirmed on B.
+    let (plan, _) = planned(&post(
+        &to_a,
+        "/refund",
+        &refund("A1", None),
+        Some(&sam),
+        "ai",
+    ));
+    let ran = post(
+        &to_b,
+        "/refund",
+        &refund("A1", Some(&plan)),
+        Some(&sam),
+        "ai",
+    );
+    assert!(matches!(ran, Answer::Done { changed: true, .. }), "{ran:?}");
+    assert_eq!(b.refunds.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        refused(&post(
+            &to_a,
+            "/refund",
+            &refund("A1", Some(&plan)),
+            Some(&sam),
+            "ai"
+        ))
+        .0,
+        "plan_used"
+    );
+    assert_eq!(
+        refused(&post(
+            &to_b,
+            "/refund",
+            &refund("A1", None),
+            Some(&reader),
+            "ai"
+        ))
+        .0,
+        "role_needed"
+    );
+    assert_eq!(operators().audit(None, 10).unwrap().rows.len(), 4);
+    let mut store = agent_cli_runtime::pg::Store::open("shop", Some(Path::new(&url)), &[]).unwrap();
+    for sql in [
+        "UPDATE operator_audit SET operator = 'someone else'",
+        "DELETE FROM operator_audit",
+        "TRUNCATE operator_audit",
+    ] {
+        let error = store.client().batch_execute(sql).unwrap_err();
+        let message = error.as_db_error().map(|db| db.message().to_owned());
+        assert_eq!(
+            message.as_deref(),
+            Some("operator_audit is only ever appended to")
+        );
+    }
+}
+
+#[test]
+fn a_client_with_no_credential_anywhere_sends_none() {
+    // No `<NAME>_OPERATOR_TOKEN`, no `<NAME>_AI_SESSION`, and no optokens
+    // profile of this name.
+    assert!(headers("operators-test-no-such-tool").is_empty());
+}
+
+/// An operator of `role` called `name`, as a guard answers one.
+fn by(name: &str, role: &str) -> Operator {
+    Operator {
+        name: name.to_owned(),
+        role: role.to_owned(),
+        ai_session: None,
+    }
+}
+
+/// Operators in a fresh SQLite store under `dir`.
+fn sqlite(dir: &Path) -> Operators {
+    Operators::new("shop", Some(&dir.join("shop.db")), &[]).unwrap()
+}
+
+/// A fresh directory of this test's own.
+fn tempdir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("operators-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}

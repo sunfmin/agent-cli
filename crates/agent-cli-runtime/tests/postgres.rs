@@ -24,8 +24,8 @@ fn the_first_open_makes_and_migrates_the_store_and_the_next_writes_nothing() {
     let url = cluster.url();
     let steps = ["CREATE TABLE note (id bigint PRIMARY KEY, body text NOT NULL)"];
     let mut store = open(&url, &steps).unwrap();
-    // The tests build `jobs` and `session`: their tables are migrated after
-    // the tool's.
+    // The tests build `jobs`, `session` and `operators`: their tables are
+    // migrated after the tool's.
     assert_eq!(
         store.export().unwrap(),
         json!({"version": 1, "tables": {
@@ -33,9 +33,13 @@ fn the_first_open_makes_and_migrates_the_store_and_the_next_writes_nothing() {
             "job_event": [],
             "job_step": [],
             "note": [],
+            "operator_audit": [],
+            "operator_credential": [],
+            "operator_plan": [],
             "runtime_config": [
                 {"key": "jobs.version", "value": "1"},
                 {"key": "session.version", "value": "1"},
+                {"key": "operators.version", "value": "1"},
             ],
             "session_refresh": [],
             "session_revoked": [],

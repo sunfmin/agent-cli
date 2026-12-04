@@ -1,0 +1,502 @@
+//! Issuing and verifying operators' credentials, checking each command
+//! against its caller's role, planning and confirming the irreversible
+//! ones, and appending every write to the audit: [`Operators`], in the
+//! tool's store, and [`Guard`], the authenticator of its server. What it
+//! decides is in the pure crate.
+//!
+//! A credential is 32 random bytes in base64url after `op_`; the store
+//! holds only its SHA-256. A plan's id is 16 random bytes in base64url.
+
+#[cfg(feature = "db")]
+use std::path::PathBuf;
+use std::{path::Path, time::Duration};
+
+use serde::Serialize;
+use serde_json::Value;
+
+use super::{
+    AI_SESSION_HEADER, Audit, Credentials, Held, ISSUED_IRREVERSIBLE, Issued, Mode, Operated,
+    Operator, OperatorCommand, Planned, REVOKED_IRREVERSIBLE, Reply, Revoked, Row, TOKEN_HEADER,
+    sql::{Param, Sql},
+};
+use crate::{
+    Credential, HeldPlan, Kind, OPERATOR_MS, Outcome, PLAN_MS, Plan, ROLES, Refusal, Refused, Undo,
+    admits_operator, confirms, env_name, expiry, known_role, permits,
+    serve::{Authenticator, Headers},
+    summary_len,
+    token::{fresh_token, hash, now},
+};
+
+/// Where the store is.
+#[derive(Clone, Debug)]
+enum Place {
+    #[cfg(feature = "db")]
+    Sqlite(PathBuf),
+    #[cfg(feature = "postgres")]
+    Postgres(String),
+}
+
+/// A tool's operators, in its store: what its `operator` command answers,
+/// what its [`Guard`] verifies, and what [`Operators::dispatch`] checks
+/// every command against. Clone it to each server thread: it holds where
+/// the store is, never a connection.
+#[derive(Clone)]
+pub struct Operators {
+    name: String,
+    place: Place,
+    steps: &'static [&'static str],
+    roles: &'static [&'static str],
+    plan_ms: i64,
+}
+
+impl Operators {
+    /// Tool `name`'s operators in its SQLite store, found as
+    /// [`crate::db::Store::open`] finds it from `db` and migrated by
+    /// `steps`, then by the operator tables' own steps; its roles
+    /// [`ROLES`] until [`Operators::with_roles`] says.
+    #[cfg(feature = "db")]
+    pub fn new(
+        name: &str,
+        db: Option<&Path>,
+        steps: &'static [&'static str],
+    ) -> Result<Operators, Refusal> {
+        let place = Place::Sqlite(crate::db::Store::path(name, db)?);
+        Ok(Operators::at(name, place, steps))
+    }
+
+    /// Tool `name`'s operators in its Postgres store, at the connection
+    /// string [`crate::pg::Store::url`] finds from `db`, otherwise as
+    /// [`Operators::new`]: every server sharing the store verifies the
+    /// credentials and confirms the plans any of them issued.
+    #[cfg(feature = "postgres")]
+    pub fn postgres(
+        name: &str,
+        db: Option<&Path>,
+        steps: &'static [&'static str],
+    ) -> Result<Operators, Refusal> {
+        let place = Place::Postgres(crate::pg::Store::url(name, db)?);
+        Ok(Operators::at(name, place, steps))
+    }
+
+    fn at(name: &str, place: Place, steps: &'static [&'static str]) -> Operators {
+        Operators {
+            name: name.to_owned(),
+            place,
+            steps,
+            roles: &ROLES,
+            plan_ms: PLAN_MS,
+        }
+    }
+
+    /// The same operators, `roles` the tool's own, least first, each
+    /// admitting what the ones before it admit. Its last is the role the
+    /// `operator` command needs, in place of `admin`, and a local run's.
+    pub fn with_roles(mut self, roles: &'static [&'static str]) -> Operators {
+        self.roles = roles;
+        self
+    }
+
+    /// The same operators, a plan confirmable for `lasting` (5 minutes
+    /// unless it says).
+    pub fn planning_for(mut self, lasting: Duration) -> Operators {
+        self.plan_ms = i64::try_from(lasting.as_millis()).unwrap_or(i64::MAX);
+        self
+    }
+
+    /// Who runs a command in this process, on the host that holds the
+    /// store: `local:<user>`, the login of this machine, with the tool's
+    /// highest role, and the AI session `<NAME>_AI_SESSION` names.
+    pub fn local(&self) -> Operator {
+        let user = std::env::var("USER")
+            .or_else(|_| std::env::var("USERNAME"))
+            .unwrap_or_default();
+        Operator {
+            name: format!("local:{user}"),
+            role: self.top().to_owned(),
+            ai_session: std::env::var(env_name(&self.name, "AI_SESSION"))
+                .ok()
+                .filter(|session| !session.is_empty()),
+        }
+    }
+
+    /// Issues `operator` a credential of `role`, one of the tool's,
+    /// admitting for `lasting`.
+    pub fn issue(&self, operator: &str, role: &str, lasting: Duration) -> Result<Issued, Refusal> {
+        known_role(self.roles, role)?;
+        let now = now();
+        let token = format!("op_{}", fresh_token(32)?);
+        let lasting = i64::try_from(lasting.as_millis()).unwrap_or(OPERATOR_MS);
+        let expires = expiry(now, lasting);
+        self.store()?.write(
+            "INSERT INTO operator_credential (hash, operator, role, issued, expires) \
+             VALUES ($1, $2, $3, $4, $5)",
+            &[
+                Param::Text(&hash(&token)),
+                Param::Text(operator),
+                Param::Text(role),
+                Param::Int(now),
+                Param::Int(expires),
+            ],
+        )?;
+        Ok(Issued {
+            operator: operator.to_owned(),
+            role: role.to_owned(),
+            token,
+            expires,
+            changed: true,
+            undo: Undo::Irreversible,
+            irreversible: ISSUED_IRREVERSIBLE.to_owned(),
+        })
+    }
+
+    /// The operator `token`, a credential, was issued to, and their role,
+    /// if it admits now: issued, not revoked, not expired.
+    pub fn verify(&self, token: &str) -> Result<(String, String), Refusal> {
+        let rows = self.store()?.read(
+            "SELECT operator, role, expires, revoked FROM operator_credential WHERE hash = $1",
+            &[Param::Text(&hash(token))],
+        )?;
+        let Some(row) = rows.first() else {
+            return Err(Refusal::BadCredential {
+                message: String::from("no operator was issued this credential"),
+            });
+        };
+        let held = Credential {
+            expires: row[2].int(),
+            revoked: row[3].bool(),
+        };
+        admits_operator(held, now())?;
+        Ok((row[0].text(), row[1].text()))
+    }
+
+    /// Revokes every live credential of `operator`, or with `dry_run` says
+    /// how many it would.
+    pub fn revoke(&self, operator: &str, dry_run: bool) -> Result<Revoked, Refusal> {
+        let mut store = self.store()?;
+        let revoked = if dry_run {
+            let rows = store.read(
+                "SELECT count(*) FROM operator_credential WHERE operator = $1 AND NOT revoked",
+                &[Param::Text(operator)],
+            )?;
+            u64::try_from(rows.first().map_or(0, |row| row[0].int())).unwrap_or(0)
+        } else {
+            store.write(
+                "UPDATE operator_credential SET revoked = true WHERE operator = $1 AND NOT revoked",
+                &[Param::Text(operator)],
+            )?
+        };
+        let changed = revoked > 0;
+        Ok(Revoked {
+            revoked,
+            changed,
+            undo: if changed {
+                Undo::Irreversible
+            } else {
+                Undo::Unchanged
+            },
+            irreversible: changed.then(|| REVOKED_IRREVERSIBLE.to_owned()),
+        })
+    }
+
+    /// Every credential, never its token.
+    pub fn credentials(&self) -> Result<Credentials, Refusal> {
+        let rows = self.store()?.read(
+            "SELECT operator, role, issued, expires, revoked FROM operator_credential \
+             ORDER BY operator, issued",
+            &[],
+        )?;
+        let credentials = rows
+            .iter()
+            .map(|row| Held {
+                operator: row[0].text(),
+                role: row[1].text(),
+                issued: row[2].int(),
+                expires: row[3].int(),
+                revoked: row[4].bool(),
+            })
+            .collect();
+        Ok(Credentials { credentials })
+    }
+
+    /// The audit, newest first, at most `limit` rows, only `operator`'s
+    /// when it names one.
+    pub fn audit(&self, operator: Option<&str>, limit: u32) -> Result<Audit, Refusal> {
+        let rows = self.store()?.read(
+            "SELECT at, operator, role, ai_session, command, request, answer, plan \
+             FROM operator_audit WHERE ($1 = '' OR operator = $1) ORDER BY id DESC LIMIT $2",
+            &[
+                Param::Text(operator.unwrap_or_default()),
+                Param::Int(i64::from(limit)),
+            ],
+        )?;
+        let rows = rows
+            .iter()
+            .map(|row| Row {
+                at: row[0].int(),
+                who: row[1].text(),
+                role: row[2].text(),
+                ai_session: row[3].maybe(),
+                command: row[4].text(),
+                request: row[5].text(),
+                answer: row[6].text(),
+                plan: row[7].maybe(),
+            })
+            .collect();
+        Ok(Audit { rows })
+    }
+
+    /// Answers an `operator` command in `mode`: a plan of a revoke revokes
+    /// nothing. Its refusal is the tool's `Answer`.
+    pub fn answer<A: From<Reply> + From<Refused>>(
+        &self,
+        command: OperatorCommand,
+        mode: Mode,
+    ) -> A {
+        let answered = match command {
+            OperatorCommand::Issue {
+                operator,
+                role,
+                days,
+            } => self
+                .issue(
+                    &operator,
+                    &role,
+                    Duration::from_secs(u64::from(days) * 86_400),
+                )
+                .map(Reply::Issued),
+            OperatorCommand::Revoke { operator, .. } => self
+                .revoke(&operator, mode == Mode::Plan)
+                .map(Reply::Revoked),
+            OperatorCommand::List => self.credentials().map(Reply::Credentials),
+            OperatorCommand::Audit { operator, limit } => {
+                self.audit(operator.as_deref(), limit).map(Reply::Audit)
+            }
+        };
+        match answered {
+            Ok(reply) => A::from(reply),
+            Err(refusal) => A::from(Refused::from(refusal)),
+        }
+    }
+
+    /// Answers `request`, the command at `command` (its path,
+    /// `/<command>/<subcommand>`), called by `by`, with `handle`, once its
+    /// [`Operated::needs`] allow it: a role below the one it needs is
+    /// refused `role_needed`. An irreversible command without `--confirm`
+    /// is run as a [`Mode::Plan`] and answers that plan and its id; with
+    /// it, the plan is run again and, if the same operator, command,
+    /// request and plan still hold within its time, and it ran never
+    /// before, the command runs. Every call of a write, answered or
+    /// refused, is appended to the audit; one that cannot be is logged,
+    /// one JSON line on stderr.
+    pub fn dispatch<Q, A, H>(&self, by: &Operator, command: &str, mut request: Q, handle: H) -> A
+    where
+        Q: Operated + Serialize + Clone,
+        A: Serialize + Outcome + From<Reply> + From<Refused>,
+        H: Fn(Q, Mode) -> A,
+    {
+        let needs = request.needs();
+        let confirm = request.confirm();
+        let json = serde_json::to_string(&request).unwrap_or_default();
+        let mut plan = confirm.clone();
+        let answered = permits(self.roles, &by.role, needs.role).and_then(|()| {
+            if needs.kind != Kind::Irreversible {
+                return Ok(handle(request.clone(), Mode::Run));
+            }
+            let planned = handle(request.clone(), Mode::Plan);
+            if planned.exit_code() != 0 {
+                return Ok(planned);
+            }
+            let planned = serde_json::to_value(&planned).unwrap_or_default();
+            let given = Plan {
+                operator: by.name.clone(),
+                command: command.to_owned(),
+                request: hash(&json),
+                plan: hash(&planned.to_string()),
+            };
+            match &confirm {
+                None => {
+                    let answer = self.plan(&given, planned)?;
+                    plan = Some(answer.plan_id.clone());
+                    Ok(A::from(Reply::Planned(answer)))
+                }
+                Some(id) => {
+                    self.take(id, &given)?;
+                    Ok(handle(request.clone(), Mode::Run))
+                }
+            }
+        });
+        let answer = answered.unwrap_or_else(|refusal| A::from(Refused::from(refusal)));
+        if needs.audited() {
+            self.append(by, command, &json, &answer, plan.as_deref());
+        }
+        answer
+    }
+
+    /// The authenticator of a server whose tool has these operators: a
+    /// caller is the operator its `X-Operator-Token` names, and the
+    /// commands at `open` are any caller's.
+    pub fn guard(self, open: &[&'static str]) -> Guard {
+        Guard {
+            operators: self,
+            open: open.to_vec(),
+        }
+    }
+
+    /// Keeps `given` as a plan whose answer is `planned`, and answers it
+    /// with its id; plans past their time are dropped.
+    fn plan(&self, given: &Plan, planned: Value) -> Result<Planned, Refusal> {
+        let now = now();
+        let id = fresh_token(16)?;
+        let expires = expiry(now, self.plan_ms);
+        let mut store = self.store()?;
+        store.write(
+            "DELETE FROM operator_plan WHERE expires <= $1",
+            &[Param::Int(now)],
+        )?;
+        store.write(
+            "INSERT INTO operator_plan (id, operator, command, request, plan, expires) \
+             VALUES ($1, $2, $3, $4, $5, $6)",
+            &[
+                Param::Text(&id),
+                Param::Text(&given.operator),
+                Param::Text(&given.command),
+                Param::Text(&given.request),
+                Param::Text(&given.plan),
+                Param::Int(expires),
+            ],
+        )?;
+        Ok(Planned {
+            plan: planned,
+            confirm: format!("--confirm {id}"),
+            plan_id: id,
+            plan_expires: expires,
+            changed: false,
+        })
+    }
+
+    /// Marks the plan `id` run, if `given` confirms it now; of two confirms
+    /// at once, one marks it, and the other is refused `plan_used`.
+    fn take(&self, id: &str, given: &Plan) -> Result<(), Refusal> {
+        let mut store = self.store()?;
+        let rows = store.read(
+            "SELECT operator, command, request, plan, expires, used FROM operator_plan \
+             WHERE id = $1",
+            &[Param::Text(id)],
+        )?;
+        let held = rows.first().map(|row| HeldPlan {
+            planned: Plan {
+                operator: row[0].text(),
+                command: row[1].text(),
+                request: row[2].text(),
+                plan: row[3].text(),
+            },
+            expires: row[4].int(),
+            used: row[5].bool(),
+        });
+        confirms(id, held.as_ref(), given, now())?;
+        let taken = store.write(
+            "UPDATE operator_plan SET used = true WHERE id = $1 AND NOT used",
+            &[Param::Text(id)],
+        )?;
+        if taken == 0 {
+            return Err(Refusal::PlanUsed {
+                plan: id.to_owned(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Appends a call of a write to the audit: `by` called `command` with
+    /// `request`, answered `answer`, of the plan `plan`.
+    fn append<A: Serialize>(
+        &self,
+        by: &Operator,
+        command: &str,
+        request: &str,
+        answer: &A,
+        plan: Option<&str>,
+    ) {
+        let answer = serde_json::to_string(answer).unwrap_or_default();
+        let summary = &answer[..summary_len(&answer)];
+        let at = now();
+        let appended = self.store().and_then(|mut store| {
+            store.write(
+                "INSERT INTO operator_audit \
+                 (at, operator, role, ai_session, command, request, answer, plan) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                &[
+                    Param::Int(at),
+                    Param::Text(&by.name),
+                    Param::Text(&by.role),
+                    Param::Maybe(by.ai_session.as_deref()),
+                    Param::Text(command),
+                    Param::Text(request),
+                    Param::Text(summary),
+                    Param::Maybe(plan),
+                ],
+            )
+        });
+        if let Err(refusal) = appended {
+            let line = serde_json::json!({
+                "audit_failed": refusal.message(),
+                "at": at,
+                "who": by.name,
+                "command": command,
+                "request": request,
+            });
+            eprintln!("{line}");
+        }
+    }
+
+    /// The tool's highest role.
+    fn top(&self) -> &'static str {
+        self.roles.last().copied().unwrap_or(ROLES[2])
+    }
+
+    /// Its store, open: one connection, held for one read or write.
+    fn store(&self) -> Result<Box<dyn Sql>, Refusal> {
+        Ok(match &self.place {
+            #[cfg(feature = "db")]
+            Place::Sqlite(path) => {
+                Box::new(crate::db::Store::open(&self.name, Some(path), self.steps)?)
+            }
+            #[cfg(feature = "postgres")]
+            Place::Postgres(url) => Box::new(crate::pg::Store::open(
+                &self.name,
+                Some(Path::new(url)),
+                self.steps,
+            )?),
+        })
+    }
+}
+
+/// The authenticator of a server whose tool has [`Operators`]: a caller is
+/// `Some(operator)`, the one its `X-Operator-Token` names, with the AI
+/// session its `X-AI-Session` names; a caller of an open command is `None`.
+#[derive(Clone)]
+pub struct Guard {
+    operators: Operators,
+    open: Vec<&'static str>,
+}
+
+impl Authenticator for Guard {
+    type Identity = Option<Operator>;
+
+    fn open(&self) -> &[&str] {
+        &self.open
+    }
+
+    fn anyone(&self) -> Option<Operator> {
+        None
+    }
+
+    fn authenticate(&self, headers: &Headers<'_>) -> Result<Option<Operator>, Refusal> {
+        let token = headers.get(TOKEN_HEADER).ok_or(Refusal::NoCredential)?;
+        let (name, role) = self.operators.verify(token)?;
+        Ok(Some(Operator {
+            name,
+            role,
+            ai_session: headers.get(AI_SESSION_HEADER).map(str::to_owned),
+        }))
+    }
+}
