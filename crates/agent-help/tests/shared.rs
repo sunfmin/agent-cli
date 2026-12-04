@@ -2,7 +2,8 @@
 //! `agent_help::check` holds of a command's options: a shared flag declared
 //! only through its type, and at most `MAX_OPTIONS` options of its own.
 
-use std::path::{Path, PathBuf};
+use std::ffi::OsString;
+use std::path::PathBuf;
 
 use agent_help::{All, Db, DryRun, FIELDS, Fault, Help, MAX_OPTIONS, Places, check};
 use clap::{Arg, ArgAction, CommandFactory, Parser, Subcommand};
@@ -72,35 +73,53 @@ fn a_shared_flag_s_help_is_written_once_and_names_the_tool_s_environment_variabl
 #[test]
 fn the_store_is_db_then_env_then_xdg_then_home() {
     let places = Places {
-        env_db: Some(Path::new("/env.db")),
-        xdg_data_home: Some(Path::new("/xdg")),
-        home: Some(Path::new("/home/u")),
+        env_db: Some("/env.db".into()),
+        xdg_data_home: Some("/xdg".into()),
+        home: Some("/home/u".into()),
     };
     let db = |db: &str| Db {
         db: Some(PathBuf::from(db)),
     };
-    let path = |db: Db, places| db.path("my-tool", places);
-    assert_eq!(path(db("/flag.db"), places), Some("/flag.db".into()));
-    assert_eq!(path(db(""), places), Some("/env.db".into()));
+    let path = |db: Db, places: &Places| db.path("my-tool", places);
+    assert_eq!(path(db("/flag.db"), &places), Some("/flag.db".into()));
+    assert_eq!(path(db(""), &places), Some("/env.db".into()));
     let no_env = Places {
-        env_db: Some(Path::new("")),
+        env_db: Some("".into()),
         ..places
     };
     assert_eq!(
-        path(Db::default(), no_env),
+        path(Db::default(), &no_env),
         Some("/xdg/my-tool/my-tool.db".into())
     );
     assert_eq!(
         path(
             Db::default(),
-            Places {
+            &Places {
                 xdg_data_home: None,
                 ..no_env
             }
         ),
         Some("/home/u/.local/share/my-tool/my-tool.db".into())
     );
-    assert_eq!(path(Db::default(), Places::default()), None);
+    assert_eq!(path(Db::default(), &Places::default()), None);
+}
+
+#[test]
+fn places_are_read_from_the_tool_s_variables() {
+    let var = |var: &str| match var {
+        "MY_TOOL_DB" => Some(OsString::from("/env.db")),
+        "XDG_DATA_HOME" => Some(OsString::from("/xdg")),
+        _ => None,
+    };
+    assert_eq!(
+        Places::read("my-tool", var, Some("/home/u".into())),
+        Places {
+            env_db: Some("/env.db".into()),
+            xdg_data_home: Some("/xdg".into()),
+            home: Some("/home/u".into()),
+        }
+    );
+    assert_eq!(Places::read("my-tool", |_| None, None), Places::default());
 }
 
 #[test]

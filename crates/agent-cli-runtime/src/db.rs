@@ -2,7 +2,7 @@
 //! migrated on open by the tool's ordered steps, exported as JSON.
 
 use std::{
-    env, fs,
+    fs,
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
@@ -12,7 +12,7 @@ use rusqlite::{Connection, ErrorCode, OptionalExtension, TransactionBehavior, ty
 use serde_json::{Map, Value};
 
 pub(crate) use crate::store_failed as failed;
-use crate::{Places, Refusal, env_name, hex, next_step, store_path};
+use crate::{Db, Refusal, hex, next_step, places, store_path};
 
 /// How long a write waits for another process's write to end.
 const BUSY: Duration = Duration::from_secs(5);
@@ -55,18 +55,10 @@ impl Store {
     /// help says: read from this process's environment and decided by
     /// [`store_path`].
     pub fn path(name: &str, db: Option<&Path>) -> Result<PathBuf, Refusal> {
-        let env_db = env::var_os(env_name(name, "DB")).map(PathBuf::from);
-        let xdg_data_home = env::var_os("XDG_DATA_HOME").map(PathBuf::from);
-        let home = env::home_dir();
-        store_path(
-            name,
-            db,
-            Places {
-                env_db: env_db.as_deref(),
-                xdg_data_home: xdg_data_home.as_deref(),
-                home: home.as_deref(),
-            },
-        )
+        let db = Db {
+            db: db.map(Path::to_path_buf),
+        };
+        store_path(name, &db, &places(name))
     }
 
     /// The connection, for the tool's own reads and writes: a write is one

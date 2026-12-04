@@ -1,9 +1,9 @@
 //! What the runtime decides.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use agent_cli_runtime_pure::{
-    Cancel, LEASE_MS, Places, Refusal, Replay, Status, admit, api_item, beat_ms, cancel, cap,
+    Cancel, Db, LEASE_MS, Places, Refusal, Replay, Status, admit, api_item, beat_ms, cancel, cap,
     default_cap, env_name, job_to_take, lease_ms, listen, may_start, next_step, path_of, replay,
     resume, route, status_of, store_path, store_url, waited,
 };
@@ -30,7 +30,7 @@ fn a_store_runs_the_step_after_its_version_and_refuses_one_past_them() {
 
 #[test]
 fn with_nothing_to_say_where_the_store_is_it_is_refused() {
-    let refusal = store_path("my-tool", None, Places::default()).unwrap_err();
+    let refusal = store_path("my-tool", &Db::default(), &Places::default()).unwrap_err();
     assert_eq!(
         refusal,
         Refusal::NoStorePath {
@@ -44,7 +44,15 @@ fn with_nothing_to_say_where_the_store_is_it_is_refused() {
 #[test]
 fn a_postgres_store_is_at_db_else_the_environment_and_has_no_default() {
     let url = |db: Option<&str>, env_db: Option<&str>| {
-        store_url("my-tool", db.map(Path::new), env_db.map(Path::new))
+        let db = Db {
+            db: db.map(PathBuf::from),
+        };
+        let places = Places {
+            env_db: env_db.map(PathBuf::from),
+            xdg_data_home: Some("/xdg".into()),
+            home: Some("/home/u".into()),
+        };
+        store_url("my-tool", &db, &places)
     };
     assert_eq!(
         url(Some("postgres://a"), Some("postgres://b")).unwrap(),
@@ -71,17 +79,29 @@ fn a_tool_s_env_name_is_its_name_in_capitals() {
 }
 
 #[test]
-fn only_a_loopback_ip_and_port_is_listened_on() {
-    assert_eq!(listen("127.0.0.1:7878").unwrap().port(), 7878);
-    assert!(listen("[::1]:0").is_ok());
+fn only_a_loopback_ip_and_port_is_listened_on_without_an_authenticator() {
+    assert_eq!(listen("127.0.0.1:7878", false).unwrap().port(), 7878);
+    assert!(listen("[::1]:0", false).is_ok());
     assert_eq!(
-        listen("0.0.0.0:1"),
+        listen("0.0.0.0:1", false),
         Err(Refusal::NotLoopback {
             listen: "0.0.0.0:1".to_owned()
         })
     );
     assert_eq!(
-        listen("localhost:1"),
+        listen("localhost:1", false),
+        Err(Refusal::BadListen {
+            listen: "localhost:1".to_owned()
+        })
+    );
+}
+
+#[test]
+fn with_an_authenticator_any_ip_and_port_is_listened_on() {
+    assert_eq!(listen("0.0.0.0:7878", true).unwrap().port(), 7878);
+    assert!(listen("127.0.0.1:0", true).is_ok());
+    assert_eq!(
+        listen("localhost:1", true),
         Err(Refusal::BadListen {
             listen: "localhost:1".to_owned()
         })
@@ -123,6 +143,10 @@ fn every_refusal() -> Vec<Refusal> {
             message: s(),
         },
         Refusal::NotLoopback { listen: s() },
+        Refusal::NoCredential,
+        Refusal::BadCredential { message: s() },
+        Refusal::CredentialExpired { message: s() },
+        Refusal::Forbidden { message: s() },
         Refusal::UnknownPath {
             method: s(),
             path: s(),
@@ -181,8 +205,8 @@ fn every_refusal_has_its_code_status_message_and_fix() {
     assert_eq!(
         statuses,
         [
-            409, 400, 400, 500, 400, 500, 400, 404, 400, 502, 502, 404, 409, 409, 409, 409, 409,
-            400, 400, 499, 400, 400, 400, 400
+            409, 400, 400, 500, 400, 500, 400, 401, 401, 401, 403, 404, 400, 502, 502, 404, 409,
+            409, 409, 409, 409, 400, 400, 499, 400, 400, 400, 400
         ]
     );
     assert_eq!(status_of("a_tool_s_own"), 500);
@@ -199,7 +223,11 @@ fn every_refusal_has_its_code_status_message_and_fix() {
             "the store: s | check that the store's path is a file this user can write, or its URL a Postgres database this user can write, then run the command again",
             "s is not an IP address and a port | listen on an IP address and a port, such as 127.0.0.1:7878",
             "s could not be listened on: s | listen on a port no other process holds, or on port 0 for a free one",
-            "s is not a loopback address | listen on 127.0.0.1; serving another machine needs the tool's own decision record on its auth first",
+            "s is not a loopback address, and the server has no authenticator | listen on 127.0.0.1, or serve with the tool's authenticator, which its own decision record on auth decides",
+            "the request carries no credential, and its command needs the caller's identity | send the credential the tool's login gives, as its help says (such as `Authorization: Bearer <token>`)",
+            "the request's credential is not one the server knows: s | log in again for a credential the server knows",
+            "the request's credential expired: s | log in again, or renew the credential as the tool's help says",
+            "the caller may not do this: s | call it as a caller allowed to, as the tool's help says",
             "no command answers s s | POST to one of the paths `<name> help api` lists",
             "the request is not one this tool reads: s | send the request the tool's own client sends: run the same command with --server",
             "the server s could not be reached: s | start the server with `<name> serve`, or check --server",

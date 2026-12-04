@@ -1,0 +1,29 @@
+{
+  "tip": "802e676c595b3a90eb71305fb9777ad29b53fcb5",
+  "from": "270dd42ce636dc6d9310e87b57e1b50a750ada11",
+  "pool": 31,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-help/src/shared.rs:109:23: delete ! in given",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-help/src/shared.rs:76:9: replace Db::path -> Option<PathBuf> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-help/src/manual.rs:527:13: delete match arm \"DB_ENV\" in Help::own_constant",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-help/src/manual.rs:528:13: delete match arm \"DB_FILE\" in Help::own_constant",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-help/src/shared.rs:108:5: replace given -> Option<&Path> with None",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
