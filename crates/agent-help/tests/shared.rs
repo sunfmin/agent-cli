@@ -1,11 +1,11 @@
-//! The shared flags, `agent_help::DryRun`, `Db` and `All`, and what
+//! The shared flags, `agent_help::DryRun`, `Db`, `DbUrl` and `All`, and what
 //! `agent_help::check` holds of a command's options: a shared flag declared
 //! only through its type, and at most `MAX_OPTIONS` options of its own.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use agent_help::{All, Db, DryRun, FIELDS, Fault, Help, MAX_OPTIONS, Places, check};
+use agent_help::{All, Db, DbUrl, DryRun, FIELDS, Fault, Help, MAX_OPTIONS, Places, check};
 use clap::{Arg, ArgAction, CommandFactory, Parser, Subcommand};
 
 /// Keeps plans.
@@ -68,6 +68,34 @@ fn a_shared_flag_s_help_is_written_once_and_names_the_tool_s_environment_variabl
         "{add}"
     );
     assert!(add.contains("- `--dry-run`: "), "{add}");
+}
+
+/// Keeps plans on Postgres.
+#[derive(Parser)]
+#[command(name = "plans", verbatim_doc_comment)]
+struct ServedPlans {
+    #[command(flatten)]
+    db: DbUrl,
+    #[command(subcommand)]
+    command: PlanCommand,
+}
+
+#[test]
+fn a_store_on_postgres_takes_db_as_a_url_through_its_own_type() {
+    let help = Help::new(ServedPlans::command());
+    check(&help).unwrap();
+    let add = help.command_help(&["add"]).unwrap();
+    assert!(
+        add.contains(
+            "- `--db <URL>`: The store, a Postgres connection string \
+             (`postgres://user@host/db`, or `host=/run/postgresql dbname=db`); \
+             else the environment variable `PLANS_DB`."
+        ),
+        "{add}"
+    );
+    let url = "host=/tmp/s dbname=plans";
+    let plans = ServedPlans::try_parse_from(["plans", "list", "--db", url]).unwrap();
+    assert_eq!(plans.db.db.as_deref(), Some(url.as_ref()));
 }
 
 #[test]

@@ -188,7 +188,7 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
             .collect::<Vec<_>>(),
         [
             "name = \"demo\"",
-            "skeleton = 8",
+            &format!("skeleton = {}", agent_cli_skeleton::VERSION),
             "with = []",
             "release = true"
         ]
@@ -593,6 +593,64 @@ fn new_refuses_every_fault_at_once_each_with_its_fix_and_writes_nothing() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A tool has one store: `new` refuses both, and `add` refuses the one a
+/// tool lacks, each naming the choice.
+#[test]
+fn both_stores_are_refused_naming_the_choice() {
+    let dir = scratch("two-stores");
+    let at = dir.to_str().unwrap();
+    let (answer, code) = run_json(&["new", "demo", "--dir", at, "--with", "db,postgres"]);
+    assert_eq!(code, 1, "{answer}");
+    assert_eq!(answer["faults"].as_array().unwrap().len(), 1, "{answer}");
+    let fault = &answer["faults"][0];
+    assert_eq!(fault["code"], "two_stores", "{answer}");
+    let fix = fault["fix"].as_str().unwrap();
+    assert!(fix.contains("`db`") && fix.contains("`postgres`"), "{fix}");
+    assert!(!dir.exists(), "a refused new wrote {}", dir.display());
+    let (answer, code) = run_json(&["new", "demo", "--dir", at, "--with", "jobs"]);
+    assert_eq!(code, 0, "{answer}");
+    let (refused, code) = run_json(&["add", "postgres", "--dir", at]);
+    assert_eq!(code, 1, "{refused}");
+    assert_eq!(refused["faults"][0]["code"], "two_stores", "{refused}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `postgres` is the store `jobs` runs in when the tool has it, and its
+/// cluster's script is agent-cli's own, executable; `add postgres` writes it.
+#[test]
+fn postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script() {
+    let dir = scratch("postgres");
+    let bare = scratch("postgres-added");
+    let at = |dir: &Path| dir.to_str().unwrap().to_owned();
+    let (answer, code) = run_json(&["new", "demo", "--dir", &at(&dir), "--with", "jobs,postgres"]);
+    assert_eq!(code, 0, "{answer}");
+    let record = fs::read_to_string(dir.join("agent-cli.toml")).unwrap();
+    assert!(
+        record.contains("with = [\"postgres\", \"jobs\"]"),
+        "{record}"
+    );
+    let script = fs::read_to_string(dir.join("tests/postgres.sh")).unwrap();
+    let ours = include_str!("../../../tests/postgres.sh");
+    assert_eq!(unheaded(&script), ours);
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::metadata(dir.join("tests/postgres.sh"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_ne!(mode & 0o111, 0, "tests/postgres.sh is not executable");
+    let service = fs::read_to_string(dir.join("crates/demo-service/Cargo.toml")).unwrap();
+    assert!(
+        service.contains("\"postgres\"") && !service.contains("rusqlite"),
+        "{service}"
+    );
+    run_json(&["new", "demo", "--dir", &at(&bare)]);
+    let (answer, code) = run_json(&["add", "postgres", "--dir", &at(&bare)]);
+    assert_eq!(code, 0, "{answer}");
+    assert!(bare.join("tests/postgres.sh").is_file(), "{answer}");
+    fs::remove_dir_all(&dir).unwrap();
+    fs::remove_dir_all(&bare).unwrap();
+}
+
 #[test]
 fn a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40() {
     let longest = "a".repeat(40);
@@ -617,14 +675,15 @@ fn a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40() {
 
 /// The skeleton's Rust is as rustfmt writes it for any name, the shortest
 /// and the longest, and any capabilities: its gate's `cargo fmt --check`
-/// holds whatever the tool is. Its 32 cases run at once, each in its own
+/// holds whatever the tool is. Its 48 cases run at once, each in its own
 /// directory: one after another they were the slowest test of the gate.
 #[test]
 fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
     let names = ["a".to_owned(), format!("{}c", "ab-".repeat(13))];
     std::thread::scope(|scope| {
         for name in &names {
-            for chosen in 0..16 {
+            // A tool has one store: `db` and `postgres` together are refused.
+            for chosen in (0..32).filter(|chosen| chosen & 3 != 3) {
                 scope.spawn(move || formatted(name, chosen));
             }
         }
@@ -634,8 +693,8 @@ fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
 /// `new` of `name` with the capabilities whose bits `chosen` sets writes
 /// Rust rustfmt leaves as it is.
 fn formatted(name: &str, chosen: usize) {
-    let capabilities = ["db", "serve", "jobs", "stream"];
-    let with: Vec<&str> = (0..4)
+    let capabilities = ["db", "postgres", "serve", "jobs", "stream"];
+    let with: Vec<&str> = (0..5)
         .filter(|bit| chosen & (1 << bit) != 0)
         .map(|bit| capabilities[bit])
         .collect();
@@ -770,9 +829,10 @@ fn upgrade_brings_a_skeleton_made_before_headers_to_this_one() {
     run_json(&[&["new", "demo", "--dir", &at(&dir)][..], &with].concat());
     for (path, text) in tree(&dir) {
         let old = match path.as_str() {
-            "agent-cli.toml" => text
-                .replace("name = \"demo\"\n", "")
-                .replace("skeleton = 8", "skeleton = 2"),
+            "agent-cli.toml" => text.replace("name = \"demo\"\n", "").replace(
+                &format!("skeleton = {}", agent_cli_skeleton::VERSION),
+                "skeleton = 2",
+            ),
             _ => unheaded(&text)
                 .replace(&format!("rev = \"{}\"", commit(&text)), "rev = \"0000000\""),
         };

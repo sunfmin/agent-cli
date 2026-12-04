@@ -10,7 +10,7 @@ publish.workspace = true
 # {{#stream|jobs}}
 serde_json.workspace = true
 # {{/stream|jobs}}
-# {{#db|stream}}
+# {{#db|postgres|stream}}
 
 # Its store, its jobs and its streams: the client build has none of them.
 [dependencies.agent-cli-runtime]
@@ -19,6 +19,9 @@ features = [
     # {{#db}}
     "db",
     # {{/db}}
+    # {{#postgres}}
+    "postgres",
+    # {{/postgres}}
     # {{#jobs}}
     "jobs",
     # {{/jobs}}
@@ -26,10 +29,17 @@ features = [
     "stream",
     # {{/stream}}
 ]
-# {{/db|stream}}
+# {{/db|postgres|stream}}
 # {{#db}}
 
 [dependencies.rusqlite]
 # The runtime's, at its version: `handle` writes the tool's tables with it.
 version = "=0.42.0"
 # {{/db}}
+# {{#postgres}}
+
+[dependencies.postgres]
+# The runtime's client, at its version: `handle` writes the tool's tables
+# with it.
+version = "=0.19.15"
+# {{/postgres}}

@@ -62,7 +62,7 @@ enum Command {
     ///
     /// {table:refusal}
     ///
-    /// `--with` writes each capability's code on agent-cli-runtime, pinned to the same commit, around a pattern to replace, each a finding naming the topic to follow: `db`, the migration steps of one table, `entry`, `add`, a write with `--dry-run`, `db export` and a `doctor` that reads it; `serve`, `serve`, `help api`, `help openapi` and the binary's features `local`, `serve` and `remote`, whose client build, `--no-default-features --features remote`, has no store, and a gate that runs the tests against a server from it and from the all-in-one build; `jobs`, `fill`, a job of two checkpointed steps, and `job`; `stream`, `count`, which reads stdin. A kill midway leaves `--dir` as it was: the files are written beside it, then moved there whole.
+    /// `--with` writes each capability's code on agent-cli-runtime, pinned to the same commit, around a pattern to replace, each a finding naming the topic to follow: `db`, the migration steps of one table, `entry`, `add`, a write with `--dry-run`, `db export` and a `doctor` that reads it; `postgres`, the same on Postgres in place of SQLite, for many servers sharing one database, `--db` its connection string, its write locking the table before it reads, `tests/postgres.sh`, agent-cli's own, which finds, starts and stops a throwaway cluster, a cluster of its own for each test, and a gate that says once when this machine lacks the Postgres it names; `serve`, `serve`, `help api`, `help openapi` and the binary's features `local`, `serve` and `remote`, whose client build, `--no-default-features --features remote`, has no store, and a gate that runs the tests against a server from it and from the all-in-one build; `jobs`, `fill`, a job of two checkpointed steps, and `job`; `stream`, `count`, which reads stdin. A kill midway leaves `--dir` as it was: the files are written beside it, then moved there whole.
     #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
     New {
         /// The tool's name: its binary's, and its crates' prefix, such as `plans`.
@@ -71,7 +71,7 @@ enum Command {
         /// Where to write it, a directory that is missing or empty; `./<name>` when not given.
         #[arg(long, value_name = "PATH", verbatim_doc_comment)]
         dir: Option<PathBuf>,
-        /// The capabilities the tool chooses, comma-separated: `db`, `serve`, `jobs`, `stream`; `jobs` brings `db`.
+        /// The capabilities the tool chooses, comma-separated: `db`, `postgres`, `serve`, `jobs`, `stream`; `db` and `postgres` are its store, one or neither; `jobs` brings `db` unless it has `postgres`.
         #[arg(
             long,
             value_name = "CAPABILITY,…",
@@ -87,10 +87,10 @@ enum Command {
     },
     /// Adds one capability to a tool `agent-cli new` made: what `upgrade` does, with the capability chosen too.
     ///
-    /// It reads the tool's repository at `--dir`, `.` when not given, and rewrites whole each file of the skeleton still headed as the skeleton's with what `agent-cli new --with` its capabilities and this one writes, then adds the capability to `agent-cli.toml`. A file the tool made its own is never written: each that the capability's sections change is a finding naming it, with `"diff"` beside its `finding` and `fix`, what those sections change in what `agent-cli new` writes there, a unified diff from the repository's root that `git apply` takes while the file is still as `new` wrote it but the header. `jobs` brings `db`. Run again, it writes nothing more. It answers as `upgrade` does, and refuses as it does, or with `unknown_capability`.
+    /// It reads the tool's repository at `--dir`, `.` when not given, and rewrites whole each file of the skeleton still headed as the skeleton's with what `agent-cli new --with` its capabilities and this one writes, then adds the capability to `agent-cli.toml`. A file the tool made its own is never written: each that the capability's sections change is a finding naming it, with `"diff"` beside its `finding` and `fix`, what those sections change in what `agent-cli new` writes there, a unified diff from the repository's root that `git apply` takes while the file is still as `new` wrote it but the header. `jobs` brings `db` unless the tool has `postgres`. Run again, it writes nothing more. It answers as `upgrade` does, and refuses as it does, or with `unknown_capability`, or with `two_stores` when it adds one store to a tool that has the other.
     #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
     Add {
-        /// The capability: `db`, `serve`, `jobs` or `stream`.
+        /// The capability: `db`, `postgres`, `serve`, `jobs` or `stream`.
         #[arg(verbatim_doc_comment)]
         capability: String,
         #[command(flatten)]
@@ -98,7 +98,7 @@ enum Command {
     },
     /// Brings a tool `agent-cli new` made to this agent-cli's skeleton, {const:SKELETON}, and its pins.
     ///
-    /// It reads the tool's repository at `--dir`, `.` when not given. Each file of the skeleton still headed `generated by agent-cli, do not edit` with the hash of what it holds, or missing, it rewrites whole as `agent-cli new` writes it now, agent-help and agent-cli-runtime pinned to the commit this binary was built from and Flux at the installed toolchain's revision, as `new` pins it; then it records the skeleton's version in `agent-cli.toml`. A file made by a skeleton before the header (1 and 2) counts as the skeleton's while it is what this skeleton writes, but the header, at the pins it holds. A file the tool made its own, and one edited under its header, is never written: each is a finding, and so is a manifest of its own that pins agent-cli's crates to another commit. Each file is written beside itself, then moved over it; `agent-cli.toml` last, so a kill midway leaves a tool the next run finishes.
+    /// It reads the tool's repository at `--dir`, `.` when not given. Each file of the skeleton still headed `generated by agent-cli, do not edit` with the hash of what it holds, or missing, it rewrites whole as `agent-cli new` writes it now, agent-help and agent-cli-runtime pinned to the commit this binary was built from and Flux at the installed toolchain's revision, as `new` pins it; then it records the skeleton's version in `agent-cli.toml`. A file made by a skeleton before the header (1 and 2) counts as the skeleton's while it is what this skeleton writes, but the header, at the pins it holds. A file the tool made its own, and one edited under its header, is never written: each is a finding, and so is a manifest of its own that pins agent-cli's crates to another commit, and each dependency a member manifest of the skeleton's takes from the workspace (`<dep>.workspace = true`) that a root `Cargo.toml` of the tool's own lacks in `[workspace.dependencies]`, its fix the line to add as the skeleton's root writes it (`schemars = "1"`). Each file is written beside itself, then moved over it; `agent-cli.toml` last, so a kill midway leaves a tool the next run finishes.
     ///
     /// It answers `{"written": ["<dir>/Cargo.toml", …], "findings": [{"finding": "…", "fix": "…"}]}`, nothing written when the tool is current. With `--dry-run` it writes nothing and answers the same. It may refuse, writing nothing and exiting 1 with `{"error": "…", "faults": [{"code", "message", "fix"}]}`, each code one of:
     ///

@@ -52,8 +52,10 @@ slimfit check
 
 # The skeleton `agent-cli new` writes passes its own gate as written, so a
 # broken template cannot land: the bare sample, with no capability, and the
-# full one, with all four, whose gate also runs its tests against a server,
-# from its client build and from its all-in-one build. Their agent-help and
+# full one on each store, SQLite's `db` and `postgres`, with the other three,
+# whose gate also runs its tests against a server, from its client build and
+# from its all-in-one build; the Postgres one's on throwaway clusters, as the
+# runtime's tests are. Their agent-help and
 # agent-cli-runtime are this tree's: the commit the skeleton pins them to is
 # not on GitHub until it lands, and cargo fetches a pinned commit even when
 # it is patched.
@@ -74,8 +76,8 @@ mkdir -p "$samples"
 trap 'rm -rf "$samples"' EXIT
 cargo build --quiet -p agent-cli
 pinned='^\([a-z-]*\) = { git = "https://github.com/sunfmin/agent-cli", rev = "[0-9a-f]*" }$'
-for with in "" db,serve,jobs,stream; do
-    sample="$samples/demo${with:+-full}"
+for with in "" db,serve,jobs,stream postgres,serve,jobs,stream; do
+    sample="$samples/demo${with:+-${with%%,*}}"
     CARGO_TARGET_DIR="$PWD/target/sample" CARGO_NET_GIT_FETCH_WITH_CLI=true \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$PWD.insteadOf" \
         GIT_CONFIG_VALUE_0=https://github.com/sunfmin/agent-cli \
