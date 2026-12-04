@@ -27,6 +27,8 @@ pub enum Rule {
     Gate,
     /// No crate enables Flux (`[package.metadata.flux]`), or there is no `verify.sh` to run it.
     Flux,
+    /// A pure crate (`[package.metadata.flux]`) refines none of the tool's own decisions: every `#[flux_rs::sig]`, `spec`, `refined_by` and `invariant` in it is the skeleton's, so Flux proves no bound, count, transition or refusal of the tool's.
+    Refinement,
     /// `gate.sh` does not run one of the fits, slimfit, truefit and docfit.
     Fit,
     /// No manifest depends on agent-help: the help is not the manual.
@@ -54,13 +56,14 @@ impl Rule {
 }
 
 /// Every rule, in the order `doctor` answers them.
-const RULES: [Rule; 12] = [
+const RULES: [Rule; 13] = [
     Rule::Record,
     Rule::Skeleton,
     Rule::Edited,
     Rule::Pin,
     Rule::Gate,
     Rule::Flux,
+    Rule::Refinement,
     Rule::Fit,
     Rule::Help,
     Rule::Readme,
@@ -146,6 +149,7 @@ pub fn doctor(tree: &impl Tree) -> Vec<Drift> {
             &["verify.sh"],
         ));
     }
+    drifts.extend(unrefined(tree, &manifests));
     for fit in FITS {
         if gate.as_deref().is_some_and(|gate| !gate.contains(fit)) {
             drifts.push(Drift::new(
@@ -213,6 +217,128 @@ fn package(manifest: &str) -> Option<String> {
         .find(|line| line.trim_start().starts_with("name"))?;
     let (_, name) = line.split_once('"')?;
     name.split_once('"').map(|(name, _)| String::from(name))
+}
+
+/// How a line of a pure crate opens a refinement: an attribute that states
+/// what Flux proves, not one that exempts a function from it.
+const REFINEMENTS: [&str; 4] = [
+    "#[flux_rs::sig(",
+    "#[flux_rs::spec(",
+    "#[flux_rs::refined_by(",
+    "#[flux_rs::invariant(",
+];
+
+/// The skeleton's pure crate, as its template writes it: its refinements and
+/// public functions are no tool's own.
+fn skeleton_core() -> &'static str {
+    crate::TEMPLATES
+        .iter()
+        .find(|(path, ..)| path.ends_with("-core/src/lib.rs"))
+        .map_or("", |(_, template, _)| template)
+}
+
+/// Each refinement of `text`, its line trimmed.
+fn refinements(text: &str) -> Vec<&str> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| REFINEMENTS.iter().any(|open| line.starts_with(open)))
+        .collect()
+}
+
+/// The name of each public function of `text`.
+fn public_functions(text: &str) -> Vec<&str> {
+    let mut names = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let Some(rest) = line
+            .strip_prefix("pub fn ")
+            .or_else(|| line.strip_prefix("pub const fn "))
+        else {
+            continue;
+        };
+        let end = rest.find(['(', '<']).unwrap_or(rest.len());
+        names.push(rest.get(..end).unwrap_or(rest));
+    }
+    names
+}
+
+/// Each Rust file under `dir`, by path, with what it holds.
+fn sources(tree: &impl Tree, dir: String) -> Vec<(String, String)> {
+    let mut dirs = vec![dir];
+    let mut found = Vec::new();
+    while let Some(dir) = dirs.pop() {
+        for entry in tree.entries(&dir) {
+            let path = format!("{dir}/{entry}");
+            if !entry.ends_with(".rs") {
+                dirs.push(path);
+            } else if let Some(text) = tree.read(&path) {
+                found.push((path, text));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// A drift for each pure crate of `manifests` whose every refinement is the
+/// skeleton's, naming its public functions that are not.
+fn unrefined(tree: &impl Tree, manifests: &[(String, String)]) -> Vec<Drift> {
+    let skeleton = skeleton_core();
+    let theirs = public_functions(skeleton);
+    let mut drifts = Vec::new();
+    for (path, manifest) in manifests {
+        if !manifest.contains("[package.metadata.flux]") {
+            continue;
+        }
+        let dir = path.strip_suffix("Cargo.toml").unwrap_or_default();
+        let sources = sources(tree, format!("{dir}src"));
+        // Each of the skeleton's refinements is matched once: the same line
+        // written again is the tool's.
+        let mut skeleton_s = refinements(skeleton);
+        let mut own = false;
+        let mut functions = Vec::new();
+        for (_, text) in &sources {
+            for line in refinements(text) {
+                match skeleton_s.iter().position(|theirs| *theirs == line) {
+                    Some(at) => {
+                        skeleton_s.swap_remove(at);
+                    }
+                    None => own = true,
+                }
+            }
+            for name in public_functions(text) {
+                if !theirs.contains(&name) && !functions.contains(&name) {
+                    functions.push(name);
+                }
+            }
+        }
+        if own {
+            continue;
+        }
+        let name = package(manifest).unwrap_or_else(|| String::from(dir.trim_end_matches('/')));
+        let finding = match functions.as_slice() {
+            [] => format!(
+                "{name}, a pure crate, refines none of the tool's own decisions: its only refinements are the skeleton's"
+            ),
+            _ => format!(
+                "{name}, a pure crate, refines none of the tool's own decisions: {} carry no refinement",
+                functions.join(", ")
+            ),
+        };
+        let mut files: Vec<String> = sources.into_iter().map(|(path, _)| path).collect();
+        if files.is_empty() {
+            files.push(format!("{dir}src/lib.rs"));
+        }
+        drifts.push(Drift {
+            rule: Rule::Refinement,
+            finding,
+            fix: String::from(
+                "refine the tool's own decisions in it (a bound, a count, a transition, a refusal), each seen to refuse a broken body, as `agent-cli help flux` says; or declare a `[[departure]]` from `refinement`",
+            ),
+            files,
+        });
+    }
+    drifts
 }
 
 /// The rules `record` departs from validly; a drift for each departure that
@@ -465,6 +591,7 @@ mod tests {
             "agent-help = { git = \"https://github.com/sunfmin/agent-cli\", rev = \"old\" }\n[package.metadata.flux]\n",
         ));
         files.push(("agent-cli.toml", "name = \"tool\"\nwith = []\n"));
+        files.push(("crates/tool-core/src/lib.rs", REFINED));
         let drifts = doctor(&Written(&tree(&files)));
         assert_eq!(
             drifts
@@ -477,6 +604,52 @@ mod tests {
                 (Rule::Fit, String::from("gate.sh")),
             ]
         );
+    }
+
+    /// A decision of the tool's own, refined as a tool refines one.
+    const REFINED: &str = "#[flux_rs::sig(fn(done: bool, wanted: bool) -> Mark[done != wanted])]\npub fn mark(done: bool, wanted: bool) -> Mark {\n    todo!()\n}\n";
+
+    #[test]
+    fn a_pure_crate_that_refines_only_the_skeleton_s_decisions_is_drift() {
+        let skeleton = super::skeleton_core();
+        let core = |lib: &str| {
+            let mut files = HAND_MADE.to_vec();
+            files.push(("verify.sh", "x"));
+            files.push((
+                "crates/todo-core/Cargo.toml",
+                "[package]\nname = \"todo-core\"\n[package.metadata.flux]\n",
+            ));
+            files.push(("crates/todo-core/src/lib.rs", skeleton));
+            files.push(("crates/todo-core/src/task.rs", lib));
+            // A crate Flux does not check decides nothing of this rule.
+            files.push(("crates/todo/Cargo.toml", "[package]\nname = \"todo\"\n"));
+            files.push(("crates/todo/src/main.rs", "pub fn run() {}\n"));
+            doctor(&Written(&tree(&files)))
+                .into_iter()
+                .filter(|drift| drift.rule == Rule::Refinement)
+                .collect::<Vec<_>>()
+        };
+        let plain = "pub fn add(text: &str) -> Task {\n    todo!()\n}\npub const fn counts<'a>(done: &[bool]) {}\n";
+        let drifts = core(plain);
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        assert_eq!(
+            drifts[0].finding,
+            "todo-core, a pure crate, refines none of the tool's own decisions: add, counts carry no refinement"
+        );
+        assert!(drifts[0].fix.contains("`agent-cli help flux`"));
+        assert_eq!(
+            drifts[0].files,
+            [
+                "crates/todo-core/src/lib.rs",
+                "crates/todo-core/src/task.rs"
+            ]
+        );
+        // The skeleton's refinement written again is the tool's own.
+        let again = super::refinements(skeleton).join("\n");
+        assert!(core(&again).is_empty());
+        assert!(core(&format!("{plain}{REFINED}")).is_empty());
+        // `#[flux_rs::trusted]` exempts; it refines nothing.
+        assert_eq!(core("#[flux_rs::trusted]\npub fn add() {}\n").len(), 1);
     }
 
     #[test]

@@ -109,7 +109,7 @@ enum Command {
     },
     /// Answers how a tool's repository has drifted from the current rules, each finding with its fix.
     ///
-    /// It reads the repository at `<dir>`, `.` when not given, and writes nothing. A tool `agent-cli new` made is read from its `agent-cli.toml` and its skeleton's headers; one made by hand from its files: its `gate.sh`, its manifests, `verify.sh`, `README.md`, `skills/` and `packaging/`. A rule the tool keeps otherwise is no finding once `agent-cli.toml` declares it, `[[departure]]` with `rule = "<code>"` and `adr = "<the decision record's path>"`, a file of the repository ([alignment](help:alignment)).
+    /// It reads the repository at `<dir>`, `.` when not given, and writes nothing. A tool `agent-cli new` made is read from its `agent-cli.toml` and its skeleton's headers; one made by hand from its files: its `gate.sh`, its manifests, `verify.sh`, `README.md`, `skills/` and `packaging/`. Either way it reads the sources of each pure crate, for the refinements of the tool's own. A rule the tool keeps otherwise is no finding once `agent-cli.toml` declares it, `[[departure]]` with `rule = "<code>"` and `adr = "<the decision record's path>"`, a file of the repository ([alignment](help:alignment)).
     ///
     /// It answers `{"findings": [{"rule": "…", "finding": "…", "fix": "…", "files": ["…"]}], "counts": {"<rule>": n}}`, exit 0 whatever it finds, each rule one of:
     ///

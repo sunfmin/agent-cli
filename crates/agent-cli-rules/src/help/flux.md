@@ -11,6 +11,10 @@ A pure crate opts in with `[package.metadata.flux]`, and the gate requires every
 - State a struct's rule as its invariant (an id below the next id, a version that moves up by exactly one) and let only one method change it.
 - What Flux cannot say, say with `proptest`, its strategy started at the edges random input rarely reaches (a bound, a DST transition found from the zone's offsets), or a broken rule stays green.
 - Write the refinement before the body that meets it, and run Flux to see it refuse the code as it stands: a refinement never seen to fail proves nothing new.
+- Refine the tool's own decisions, not only the skeleton's exit code: a pure crate whose every `#[flux_rs::sig]`, `spec`, `refined_by` and `invariant` is the skeleton's is drift, `refinement`, which `agent-cli doctor` names with the crate's public functions. "Every function checked" then proves only that nothing overflows. Refine what the tool decides: a limit, a count, a transition, a refusal. A tool that keeps this rule otherwise declares it as a `[[departure]]` ([alignment](help:alignment)).
+- A refinement counts once it is seen to refuse a broken body: break the body (a limit one past, an empty value let through, swapped arms, a missing item answered `Ok`), see Flux refuse it, then put it back.
+- `str::len` has no Flux spec: bound a text by a type whose only constructor checks it, refined by its length (`#[flux_rs::refined_by(len: int)]`, an invariant on `len`, and a `usize[len]` field beside the text).
+- Flux may not infer a relation between two counters a loop moves (`open + done == i`): keep one counter and derive the other (`len - finished`).
 
 ## When a function does not verify
 

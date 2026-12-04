@@ -245,12 +245,17 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
         .collect();
     assert_eq!(
         findings.len(),
-        3,
-        "the README, the skill, a promise: {answer}"
+        4,
+        "the core's refinements, the README, the skill, a promise: {answer}"
     );
-    assert!(findings[2].starts_with("truefit finds a promise to mark at CLAUDE.md:3"));
     assert!(
-        answer["findings"][2]["fix"]
+        findings[0]
+            .starts_with("demo-core, a pure crate, refines none of the tool's own decisions"),
+        "{answer}"
+    );
+    assert!(findings[3].starts_with("truefit finds a promise to mark at CLAUDE.md:3"));
+    assert!(
+        answer["findings"][3]["fix"]
             .as_str()
             .unwrap()
             .contains("truefit promise --mark 33333333333 promise"),
@@ -291,14 +296,14 @@ fn a_program_new_runs_that_fails_is_a_finding_with_its_fix() {
     let findings = answer["findings"].as_array().unwrap();
     let said = |finding: &serde_json::Value, key: &str| finding[key].as_str().unwrap().to_owned();
     assert!(
-        said(&findings[2], "finding").contains("TAP_REV"),
+        said(&findings[3], "finding").contains("TAP_REV"),
         "{answer}"
     );
     assert!(
-        said(&findings[2], "fix").contains("brew tap-info --json sunfmin/tap"),
+        said(&findings[3], "fix").contains("brew tap-info --json sunfmin/tap"),
         "{answer}"
     );
-    for (finding, (program, fix)) in findings[3..].iter().zip([
+    for (finding, (program, fix)) in findings[4..].iter().zip([
         ("rolesmith use", "rolesmith source add felix"),
         ("docfit init", "brew install sunfmin/tap/docfit"),
         ("slimfit init", "slimfit doctor"),
@@ -313,10 +318,10 @@ fn a_program_new_runs_that_fails_is_a_finding_with_its_fix() {
     }
     // What the program said last on stderr is why, as it said it.
     assert!(
-        said(&findings[3], "finding").ends_with("source felix has no role rust-cli-coder on main"),
+        said(&findings[4], "finding").ends_with("source felix has no role rust-cli-coder on main"),
         "{answer}"
     );
-    assert_eq!(findings.len(), 7, "{answer}");
+    assert_eq!(findings.len(), 8, "{answer}");
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -358,7 +363,7 @@ fn new_dry_run_writes_nothing_and_answers_the_same() {
     let (wet, _) = run_json(&["new", "demo", "--dir", dir.to_str().unwrap()]);
     assert_eq!(dry["written"], wet["written"]);
     let found = |answer: &serde_json::Value| answer["findings"].as_array().unwrap().clone();
-    assert_eq!(found(&dry)[..], found(&wet)[..2], "{dry}\n{wet}");
+    assert_eq!(found(&dry)[..], found(&wet)[..3], "{dry}\n{wet}");
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -384,10 +389,10 @@ fn new_records_with_and_no_release_and_names_what_it_does_not_write() {
         .collect();
     assert_eq!(
         fixes.len(),
-        6,
-        "the README, the skill, then db, serve, jobs and stream: {answer}"
+        7,
+        "the core's refinements, the README, the skill, then db, serve, jobs and stream: {answer}"
     );
-    for (fix, topic) in fixes[2..]
+    for (fix, topic) in fixes[3..]
         .iter()
         .zip(["database", "serve", "jobs", "streams"])
     {
@@ -747,6 +752,82 @@ fn an_edit_under_the_header_is_drift_and_next_answers_it_as_a_task() {
     );
     let (first, _) = run_json(&["next", at]);
     assert_eq!(first["task"], tasks[0], "{first}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A new tool's pure crate refines only the skeleton's exit code: drift,
+/// named with its crate and functions, and a task of `next`; a refinement of
+/// the tool's own clears it, and so does a declared departure.
+#[test]
+fn a_pure_crate_that_refines_none_of_its_own_decisions_is_drift() {
+    let dir = scratch("unrefined");
+    let at = dir.to_str().unwrap();
+    run_json(&["new", "todo", "--dir", at, "--no-release"]);
+    let task = dir.join("crates/todo-core/src/task.rs");
+    fs::write(
+        &task,
+        "pub fn mark(done: bool, wanted: bool) -> bool {\n    done != wanted\n}\n",
+    )
+    .unwrap();
+    let refinement = |answer: &serde_json::Value, key: &str| -> Vec<serde_json::Value> {
+        answer[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|found| found["rule"] == "refinement" || found["kind"] == "drift-refinement")
+            .cloned()
+            .collect()
+    };
+    let (answer, code) = run_json(&["doctor", at]);
+    assert_eq!(code, 0, "{answer}");
+    let found = refinement(&answer, "findings");
+    assert_eq!(found.len(), 1, "{answer}");
+    assert_eq!(
+        found[0]["finding"],
+        "todo-core, a pure crate, refines none of the tool's own decisions: mark carry no refinement",
+        "{answer}"
+    );
+    assert!(
+        found[0]["fix"]
+            .as_str()
+            .unwrap()
+            .contains("`agent-cli help flux`"),
+        "{answer}"
+    );
+    assert_eq!(answer["counts"]["refinement"], 1, "{answer}");
+    let (next, _) = run_json(&["next", "--all", at]);
+    let tasks = refinement(&next, "tasks");
+    assert_eq!(tasks.len(), 1, "{next}");
+    assert_eq!(
+        tasks[0]["files"],
+        serde_json::json!([
+            "crates/todo-core/src/lib.rs",
+            "crates/todo-core/src/task.rs"
+        ]),
+        "{next}"
+    );
+    fs::write(
+        &task,
+        "#[flux_rs::sig(fn(done: bool, wanted: bool) -> bool[done != wanted])]\npub fn mark(done: bool, wanted: bool) -> bool {\n    done != wanted\n}\n",
+    )
+    .unwrap();
+    let (answer, _) = run_json(&["doctor", at]);
+    assert!(refinement(&answer, "findings").is_empty(), "{answer}");
+    assert!(answer["counts"]["refinement"].is_null(), "{answer}");
+    // Declared as a departure, with its decision, the rule is kept otherwise.
+    fs::remove_file(&task).unwrap();
+    let adr = "docs/adr/0001-no-refinement-yet.md";
+    fs::create_dir_all(dir.join("docs/adr")).unwrap();
+    fs::write(dir.join(adr), "# No refinement yet\n").unwrap();
+    let record = dir.join("agent-cli.toml");
+    let declared = format!(
+        "{}\n[[departure]]\nrule = \"refinement\"\nadr = \"{adr}\"\n",
+        fs::read_to_string(&record).unwrap()
+    );
+    fs::write(&record, declared).unwrap();
+    let (answer, _) = run_json(&["doctor", at]);
+    assert!(refinement(&answer, "findings").is_empty(), "{answer}");
+    assert!(answer["counts"]["departure"].is_null(), "{answer}");
     fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -109,7 +109,7 @@ agent-cli upgrade [OPTIONS]
 
 Answers how a tool's repository has drifted from the current rules, each finding with its fix.
 
-It reads the repository at `<dir>`, `.` when not given, and writes nothing. A tool `agent-cli new` made is read from its `agent-cli.toml` and its skeleton's headers; one made by hand from its files: its `gate.sh`, its manifests, `verify.sh`, `README.md`, `skills/` and `packaging/`. A rule the tool keeps otherwise is no finding once `agent-cli.toml` declares it, `[[departure]]` with `rule = "<code>"` and `adr = "<the decision record's path>"`, a file of the repository ([alignment](help:alignment)).
+It reads the repository at `<dir>`, `.` when not given, and writes nothing. A tool `agent-cli new` made is read from its `agent-cli.toml` and its skeleton's headers; one made by hand from its files: its `gate.sh`, its manifests, `verify.sh`, `README.md`, `skills/` and `packaging/`. Either way it reads the sources of each pure crate, for the refinements of the tool's own. A rule the tool keeps otherwise is no finding once `agent-cli.toml` declares it, `[[departure]]` with `rule = "<code>"` and `adr = "<the decision record's path>"`, a file of the repository ([alignment](help:alignment)).
 
 It answers `{"findings": [{"rule": "…", "finding": "…", "fix": "…", "files": ["…"]}], "counts": {"<rule>": n}}`, exit 0 whatever it finds, each rule one of:
 
@@ -119,6 +119,7 @@ It answers `{"findings": [{"rule": "…", "finding": "…", "fix": "…", "files
 - `pin`: A manifest the tool owns pins agent-help or agent-cli-runtime to a commit other than this agent-cli's.
 - `gate`: There is no `gate.sh`, the one definition of "may land".
 - `flux`: No crate enables Flux (`[package.metadata.flux]`), or there is no `verify.sh` to run it.
+- `refinement`: A pure crate (`[package.metadata.flux]`) refines none of the tool's own decisions: every `#[flux_rs::sig]`, `spec`, `refined_by` and `invariant` in it is the skeleton's, so Flux proves no bound, count, transition or refusal of the tool's.
 - `fit`: `gate.sh` does not run one of the fits, slimfit, truefit and docfit.
 - `help`: No manifest depends on agent-help: the help is not the manual.
 - `readme`: There is no `README.md`.
@@ -225,6 +226,10 @@ A pure crate opts in with `[package.metadata.flux]`, and the gate requires every
 - State a struct's rule as its invariant (an id below the next id, a version that moves up by exactly one) and let only one method change it.
 - What Flux cannot say, say with `proptest`, its strategy started at the edges random input rarely reaches (a bound, a DST transition found from the zone's offsets), or a broken rule stays green.
 - Write the refinement before the body that meets it, and run Flux to see it refuse the code as it stands: a refinement never seen to fail proves nothing new.
+- Refine the tool's own decisions, not only the skeleton's exit code: a pure crate whose every `#[flux_rs::sig]`, `spec`, `refined_by` and `invariant` is the skeleton's is drift, `refinement`, which `agent-cli doctor` names with the crate's public functions. "Every function checked" then proves only that nothing overflows. Refine what the tool decides: a limit, a count, a transition, a refusal. A tool that keeps this rule otherwise declares it as a `[[departure]]` ([alignment](help:alignment)).
+- A refinement counts once it is seen to refuse a broken body: break the body (a limit one past, an empty value let through, swapped arms, a missing item answered `Ok`), see Flux refuse it, then put it back.
+- `str::len` has no Flux spec: bound a text by a type whose only constructor checks it, refined by its length (`#[flux_rs::refined_by(len: int)]`, an invariant on `len`, and a `usize[len]` field beside the text).
+- Flux may not infer a relation between two counters a loop moves (`open + done == i`): keep one counter and derive the other (`len - finished`).
 
 #### When a function does not verify
 
@@ -525,6 +530,7 @@ Module and interface comments: see the skill `comments-first`.
 Check each of these before a tool ships.
 
 - [ ] No pure crate does I/O; Flux says `0 trusted; 0 ignored`
+- [ ] Each pure crate refines the tool's own decisions, each refinement seen to refuse a broken body; `str::len` has no Flux spec, so a text's bound is a type whose only constructor checks it, and a loop keeps one counter, the other derived ([flux](help:flux))
 - [ ] One JSON object per command; failure is `{"error"}` and non-zero
 - [ ] An agent that never saw the tool runs its first command from `--help` and that command's `--help` alone
 - [ ] `agent_help::check` passes in a test, and help names nothing the reader cannot open
