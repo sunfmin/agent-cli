@@ -545,12 +545,11 @@ impl<Au: Authenticator> Server<Au> {
             drain,
         } = self;
         let (serve, trusted) = (Arc::new(serve), Arc::new(trusted));
-        let sent = Arc::new(AtomicBool::new(false));
-        // Without the handler SIGTERM still ends the process, at once.
-        let handler = signal_hook::flag::register(SIGTERM, Arc::clone(&sent)).ok();
         let draining = Arc::new(AtomicBool::new(false));
+        // Without the handler SIGTERM still ends the process, at once.
+        let handler = signal_hook::flag::register(SIGTERM, Arc::clone(&draining)).ok();
         let answering = Arc::new(AtomicUsize::new(0));
-        while !sent.load(Ordering::SeqCst) {
+        while !draining.load(Ordering::SeqCst) {
             let request = match http.recv_timeout(POLL) {
                 Ok(Some(request)) => request,
                 Ok(None) => continue,
@@ -573,6 +572,7 @@ impl<Au: Authenticator> Server<Au> {
                 log(&seen, &method, &path, status, since);
             });
         }
+        // Draining, whatever ended the loop: `/readyz` says so.
         draining.store(true, Ordering::SeqCst);
         // Dropped, it closes its listener: a new connection is refused.
         drop(http);

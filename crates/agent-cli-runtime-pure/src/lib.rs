@@ -466,33 +466,18 @@ impl Network {
 
     /// Whether `address` is in it; a v4-mapped v6 address is its v4 one.
     pub fn contains(&self, address: IpAddr) -> bool {
-        match (self.address, address.to_canonical()) {
+        // The bits in which they differ start after the prefix.
+        let differ = match (self.address, address.to_canonical()) {
             (IpAddr::V4(network), IpAddr::V4(address)) => {
-                same_prefix(&network.octets(), &address.octets(), self.prefix)
+                (u32::from(network) ^ u32::from(address)).leading_zeros()
             }
             (IpAddr::V6(network), IpAddr::V6(address)) => {
-                same_prefix(&network.octets(), &address.octets(), self.prefix)
+                (u128::from(network) ^ u128::from(address)).leading_zeros()
             }
-            _ => false,
-        }
+            _ => return false,
+        };
+        differ as usize >= self.prefix
     }
-}
-
-/// The mask of a byte's first `n` bits, `n` from 0 to 8.
-const MASKS: [u8; 9] = [0x00, 0x80, 0xc0, 0xe0, 0xf0, 0xf8, 0xfc, 0xfe, 0xff];
-
-/// Whether `a` and `b` agree in their first `bits` bits.
-fn same_prefix(a: &[u8], b: &[u8], bits: usize) -> bool {
-    let (mut i, mut left) = (0, bits);
-    while i < a.len() && i < b.len() && left > 0 {
-        let take = if left < 8 { left } else { 8 };
-        if (a[i] ^ b[i]) & MASKS[take] != 0 {
-            return false;
-        }
-        left -= take;
-        i += 1;
-    }
-    true
 }
 
 /// The address of the client of a request that came from `peer`, its
@@ -504,19 +489,12 @@ fn same_prefix(a: &[u8], b: &[u8], bits: usize) -> bool {
 /// believed.
 pub fn client_ip(peer: IpAddr, forwarded: Option<&str>, trusted: &[Network]) -> IpAddr {
     let is_trusted = |address: IpAddr| trusted.iter().any(|network| network.contains(address));
+    let mut hops = forwarded.unwrap_or_default().rsplit(',');
     let mut client = peer;
-    if !is_trusted(peer) {
-        return client;
-    }
-    if let Some(forwarded) = forwarded {
-        for hop in forwarded.rsplit(',') {
-            let Ok(address) = hop.trim().parse::<IpAddr>() else {
-                break;
-            };
-            client = address;
-            if !is_trusted(address) {
-                break;
-            }
+    while is_trusted(client) {
+        match hops.next().map(|hop| hop.trim().parse::<IpAddr>()) {
+            Some(Ok(address)) => client = address,
+            _ => break,
         }
     }
     client
