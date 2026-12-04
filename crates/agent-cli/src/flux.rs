@@ -63,3 +63,19 @@ fn rev(inputs: &Value) -> Option<String> {
     let full = flux.len() == 40 && flux.bytes().all(|byte| byte.is_ascii_hexdigit());
     full.then(|| flux.to_owned())
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::rev;
+
+    #[test]
+    fn a_revision_is_a_full_commit_only() {
+        let full = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(rev(&json!({ "flux": full })).as_deref(), Some(full));
+        for flux in ["3333333", "0123456789abcdef0123456789abcdef0123456z"] {
+            assert_eq!(rev(&json!({ "flux": flux })), None, "{flux}");
+        }
+    }
+}

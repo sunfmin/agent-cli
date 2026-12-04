@@ -8,10 +8,16 @@
 # no HEAD.
 # FAKE_BREW_FAULT=short: its answer's HEAD is no full commit, a short hash.
 # FAKE_BREW_FAULT=no-toolchain: flux-toolchain is not installed either.
+# FAKE_BREW_FAULT=refused: `--prefix` fails, as on a formula brew cannot
+# find, though it prints the toolchain's prefix: a failed run's output is
+# none to read.
 case "$1 $2" in
 "tap-info --json") ;;
 "--prefix "*)
-    if [ "$2" = sunfmin/tap/flux-toolchain ] && [ "${FAKE_BREW_FAULT:-}" != no-toolchain ]; then
+    if [ "${FAKE_BREW_FAULT:-}" = refused ]; then
+        echo "$(CDPATH='' cd -- "$(dirname "$0")/../fixtures/flux-toolchain" && pwd)"
+        exit 1
+    elif [ "$2" = sunfmin/tap/flux-toolchain ] && [ "${FAKE_BREW_FAULT:-}" != no-toolchain ]; then
         echo "$(CDPATH='' cd -- "$(dirname "$0")/../fixtures/flux-toolchain" && pwd)"
     else
         echo "/nonexistent/opt/${2##*/}"

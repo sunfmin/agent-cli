@@ -1,0 +1,34 @@
+{
+  "tree": "53b0116d29735dd90bd5b872b6dca47b55c7ce20+7a2325dc43546b52",
+  "picker": "codex:01a23ef9-7b28-7233-bc6c-560c76e6f25f:default",
+  "author": "claude-code:94add72a-75af-5ca2-bff5-fdc2746eb500:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli/src/flux.rs:52:16: replace || with && in inputs",
+        "why": "The missing-toolchain fixture gives a nonexistent path, so it may miss a failed brew command that prints a usable prefix.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli/src/flux.rs:63:33: replace && with || in rev",
+        "why": "The fixtures cover a valid Flux commit and missing metadata, leaving short hex strings and 40-character nonhex strings untested.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli/src/needs.rs:27:51: replace == with != in missing",
+        "why": "The slimfit stand-in reports missing tools without reading its config, so the probe could receive the wrong scaffold file and still pass.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:351:13: delete match arm [] in unrefined",
+        "why": "The fresh scaffold test checks only the diagnostic prefix, so it may miss the malformed ending when there are no tool-owned public functions to name.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 301
+}

@@ -6,7 +6,7 @@
 # FAKE_SLIMFIT_FAULT=refused: init is refused, as on a repository with no
 # project.
 # FAKE_SLIMFIT_FAULT=lacking: doctor finds the tools of the rust preset not
-# installed, as on a host with no Rust.
+# installed, as on a host with no Rust, when slimfit.toml has a suite of it.
 case "$*" in
 init)
     if [ "${FAKE_SLIMFIT_FAULT:-}" = refused ]; then
@@ -20,7 +20,7 @@ init)
 doctor)
     echo '{"findings":['
     echo '{"kind":"no_baseline","what":"no .slimfit/baseline.json: `slimfit check` holds nothing","fix":"`slimfit init` (it keeps slimfit.toml), then commit the baseline"}'
-    if [ "${FAKE_SLIMFIT_FAULT:-}" = lacking ]; then
+    if [ "${FAKE_SLIMFIT_FAULT:-}" = lacking ] && grep -q '^preset = "rust"' slimfit.toml 2>/dev/null; then
         echo ',{"kind":"tool_missing","suite":"rust","what":"cargo is not installed: the rust suite'"'"'s test command runs it","fix":"install Rust: `curl https://sh.rustup.rs -sSf | sh`"}'
         for tool in cargo-llvm-cov cargo-nextest cargo-mutants; do
             echo ",{\"kind\":\"tool_missing\",\"suite\":\"rust\",\"what\":\"$tool is not installed: the rust suite's test command runs it\",\"fix\":\"\`cargo install $tool --locked\`\"}"

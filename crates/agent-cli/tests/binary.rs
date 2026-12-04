@@ -250,9 +250,9 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
     // The role's CLAUDE.md tells the tool's agents what to do; it makes no
     // promise of the tool, so truefit lists none of its sentences.
     assert_eq!(findings.len(), 1, "the core's refinements: {answer}");
-    assert!(
-        findings[0]
-            .starts_with("demo-core, a pure crate, refines none of the tool's own decisions"),
+    assert_eq!(
+        findings[0],
+        "demo-core, a pure crate, refines none of the tool's own decisions: its only refinements are the skeleton's",
         "{answer}"
     );
     #[cfg(unix)]
@@ -813,6 +813,16 @@ fn the_flux_pin_is_the_installed_toolchain_s_else_this_agent_cli_s_with_a_findin
     );
     let toolchain = "3".repeat(40);
     assert_ne!(own, toolchain);
+    // brew failing names no toolchain, whatever it printed.
+    let refused = scratch("flux-pin-refused");
+    let (answer, code) = json(run_with(
+        Path::new("."),
+        &["new", "demo", "--dir", refused.to_str().unwrap()],
+        &[("FAKE_BREW_FAULT", "refused")],
+    ));
+    assert_eq!(code, 0, "{answer}");
+    assert_eq!(flux(&refused), own, "{answer}");
+    fs::remove_dir_all(&refused).unwrap();
     let (answer, code) = json(run_with(
         Path::new("."),
         &["new", "demo", "--dir", at],
