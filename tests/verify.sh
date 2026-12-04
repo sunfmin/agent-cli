@@ -57,11 +57,21 @@ printf '#!/bin/sh\necho stand-in-toolchain\n' >"$tmp/bin/rustup"
 # Cargo runs `cargo flux` as the first cargo-flux on the PATH, as rustup's does.
 printf '#!/bin/sh\n[ "$1" = flux ] && exec cargo-flux "$@"\n' >"$tmp/home/.cargo/bin/cargo"
 printf '#!/bin/sh\necho "the cargo-flux of an older install ran" >&2\nexit 1\n' >"$tmp/home/.cargo/bin/cargo-flux"
-# The tap's cargo-flux ends each run with Flux's summary of the crate, $SUMMARY.
+# The tap's cargo-flux summarises a dependency first, then ends each run with
+# Flux's summary of the crate, $SUMMARY, when it is set; with $REFUTED it fails on crate one,
+# as on a refinement error, after its summary.
 cat >"$tmp/prefix/bin/cargo-flux" <<'MOCK'
 #!/bin/sh
 echo "tap cargo-flux $*" >>"$LOG"
-echo "${SUMMARY:-}"
+[ -z "${SUMMARY:-}" ] || {
+    echo "summary. 60 functions processed: 2 checked; 58 trusted; 0 ignored. 9 constraints solved. Finished in 1.2ms"
+    echo "$SUMMARY"
+}
+case "$*" in *crates/one/*) [ -n "${REFUTED:-}" ] && {
+    echo "error[E0999]: refinement type error"
+    echo '{"reason":"build-finished","success":false}'
+    exit 1
+} ;; esac
 echo '{"reason":"build-finished","success":true}'
 MOCK
 chmod +x "$tmp/brew/bin/brew" "$tmp/bin/"* "$tmp/home/.cargo/bin/"* "$tmp/prefix/bin/"*
@@ -83,22 +93,42 @@ said "brew install sunfmin/tap/flux-toolchain"
 echo 2026.11.12 >"$tmp/brew/installed"
 verify || fail "a run with the newest toolchain failed"
 asked "brew update --quiet"
-asked "tap cargo-flux flux --manifest-path crates/one/Cargo.toml"
-asked "tap cargo-flux flux --manifest-path crates/two/Cargo.toml"
+asked "tap cargo-flux flux --message-format=json-render-diagnostics --manifest-path crates/one/Cargo.toml"
+asked "tap cargo-flux flux --message-format=json-render-diagnostics --manifest-path crates/two/Cargo.toml"
 grep -q plain "$tmp/log" && fail "a crate that does not enable Flux was checked"
 grep -qxF "verify: checking crates/one" "$tmp/out" || fail "did not say which crate it checks"
 
 verify first || fail "a run of one name failed"
-asked "tap cargo-flux flux check --only-check=def:first --manifest-path crates/one/Cargo.toml"
+asked "tap cargo-flux flux check --only-check=def:first --message-format=json-render-diagnostics --manifest-path crates/one/Cargo.toml"
 
 # --gate: every function of every Flux crate checked, none trusted or ignored.
-export SUMMARY="summary. 3 functions processed: 3 checked; 0 trusted; 0 ignored."
+# Each run ends with each Flux crate's own verdict, never a dependency's.
+ends() {
+    tail -n 2 "$tmp/err" >"$tmp/last"
+    printf 'verify: crates/one: %s\nverify: crates/two: %s\n' "$1" "$2" | cmp -s - "$tmp/last" ||
+        fail "did not end with the crates' verdicts: $1 / $2"
+    grep -q '58 trusted' "$tmp/err" "$tmp/out" && fail "printed a dependency's summary"
+    return 0
+}
+export SUMMARY="summary. 3 functions processed: 3 checked; 0 trusted; 0 ignored. 4 constraints solved. Finished in 9.1ms"
 verify --gate || fail "a gate run with nothing exempt failed"
 asked "tap cargo-flux flux --message-format=json-render-diagnostics --manifest-path crates/two/Cargo.toml"
-export SUMMARY="summary. 3 functions processed: 2 checked; 1 trusted; 0 ignored."
+ends "3 checked; 0 trusted; 0 ignored" "3 checked; 0 trusted; 0 ignored"
+verify || fail "a run by hand with nothing exempt failed"
+ends "3 checked; 0 trusted; 0 ignored" "3 checked; 0 trusted; 0 ignored"
+export SUMMARY="summary. 3 functions processed: 2 checked; 1 trusted; 0 ignored. 4 constraints solved. Finished in 9.1ms"
 verify --gate && fail "a gate run passed a crate that trusts a function"
-said "crates/one: summary. 3 functions processed: 2 checked; 1 trusted"
+said "Flux reports otherwise for: crates/one crates/two"
+ends "2 checked; 1 trusted; 0 ignored" "2 checked; 1 trusted; 0 ignored"
+# A refinement error on crate one stops the run: crate two is not checked.
+export REFUTED=1 SUMMARY="summary. 3 functions processed: 3 checked; 0 trusted; 0 ignored. 4 constraints solved. Finished in 9.1ms"
+verify --gate && fail "a gate run passed a refinement error"
+said "refinement type error"
+ends "3 checked; 0 trusted; 0 ignored" "not checked: the run stopped before it"
 export SUMMARY=
+verify --gate && fail "a gate run passed a refinement error without a summary"
+ends "Flux printed no summary" "not checked: the run stopped before it"
+unset REFUTED
 
 # The tap moves on: the run reads it fresh and refuses the older one.
 echo 2026.11.13 >"$tmp/brew/tap"

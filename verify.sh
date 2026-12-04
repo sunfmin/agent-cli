@@ -12,14 +12,15 @@
 #   ./verify.sh --gate          check every Flux crate whole, as gate.sh does
 #
 # Before each crate it prints `verify: checking <its directory>` on stdout.
+# Flux summarises each dependency too: a crate's summary is the last one
+# before its run's `build-finished`, the crate being the last one compiled.
+# Every summary is held back, and the run ends, green or red, with one line a
+# Flux crate, `verify: <its directory>: <n> checked; <n> trusted; <n> ignored`
+# (or why it has none), after each crate's report of its slowest functions.
 #
 # With --gate, every function of every Flux crate must be checked: none is
 # taken on trust. Flux says so itself, in the summary that ends its run on a
-# crate, so an exemption counts however it is written. Flux summarises each
-# dependency too: a crate's summary is the last one before its run's
-# `build-finished`, the crate being the last one compiled. It holds back each
-# crate's report of its slowest functions and says it once Flux has ended,
-# green or red.
+# crate, so an exemption counts however it is written.
 set -e
 cd "$(dirname "$0")"
 formula=sunfmin/tap/flux-toolchain
@@ -74,41 +75,50 @@ check() {
         cargo flux "$@" --manifest-path "$manifest" || return
     done
 }
-[ -n "$gate" ] || {
-    check "$@"
-    exit
-}
 log=$(mktemp)
 trap 'rm -f "$log" "$log".*' EXIT
-check --message-format=json-render-diagnostics "$@" >"$log" 2>&1 && status=0 || status=$?
-awk -v summaries="$log.summaries" -v timings="$log.timings" '
-    /^verify: checking / { crate = substr($0, 18); summary = ""; report = ""; next }
+# Flux's output passes through as it comes, but for its summaries and its
+# timing reports: each crate's verdict and its slowest functions are said once
+# Flux has ended, so no dependency's summary reads as the crate's.
+{
+    check "$@" --message-format=json-render-diagnostics 2>&1 && status=0 || status=$?
+    echo "$status" >"$log.status"
+} | awk -v verdicts="$log.verdicts" -v timings="$log.timings" '
+    /^verify: checking / { crate = substr($0, 18); summary = ""; report = ""; print; fflush(); next }
     /^\{/ {
         if (/"reason":"build-finished"/) {
-            print crate "\t" summary > summaries
+            print crate "\t" (summary == "" ? "Flux printed no summary" : summary) > verdicts
             printf "%s:\n%s", crate, (report == "" ? "Flux reported no timings.\n" : report) > timings
+            crate = ""
         }
         next
     }
     /Timing Report/ { report = ""; in_report = 1 }
     in_report && !/^(───|Total running time:|Functions checked:|Min:|Max:|Mean:|Std\. Dev\.:|Top 5 Functions|• )/ { in_report = 0 }
     in_report { report = report $0 "\n"; next }
+    /^summary\./ {
+        summary = $0
+        sub(/^summary\. /, "", summary)
+        if (match(summary, /[0-9]+ checked; [0-9]+ trusted; [0-9]+ ignored/)) summary = substr(summary, RSTART, RLENGTH)
+        next
+    }
     { print > "/dev/stderr" }
-    /^summary\./ { summary = $0 }
-' "$log"
-slowest() {
-    echo "verify: what Flux took longest to check, by crate:" >&2
-    cat "$log.timings" >&2 2>/dev/null || echo "Flux reported no timings." >&2
-}
-[ "$status" -eq 0 ] || {
-    slowest
-    exit "$status"
-}
-exempt=$(awk -F'\t' '$2 !~ /; 0 trusted; 0 ignored\./ { print "  " $1 ": " ($2 == "" ? "no summary" : $2) }' "$log.summaries")
-[ -z "$exempt" ] || {
-    echo "verify: a Flux crate must not exempt anything from Flux (no trusted, no ignored), and Flux reports:" >&2
-    echo "$exempt" >&2
-    slowest
-    exit 1
-}
-slowest
+    END { if (crate != "") print crate "\tits run ended before Flux finished" > verdicts }
+'
+status=$(cat "$log.status")
+if [ "$status" -eq 0 ] && [ -n "$gate" ]; then
+    exempt=$(awk -F'\t' '$2 !~ /^[0-9]+ checked; 0 trusted; 0 ignored$/ { printf " %s", $1 }' "$log.verdicts")
+    [ -z "$exempt" ] || {
+        echo "verify: a Flux crate must not exempt anything from Flux (no trusted, no ignored), and Flux reports otherwise for:$exempt" >&2
+        status=1
+    }
+fi
+echo "verify: what Flux took longest to check, by crate:" >&2
+cat "$log.timings" >&2 2>/dev/null || echo "Flux reported no timings." >&2
+# The last word is each Flux crate's own verdict, green or red.
+for manifest in $crates; do
+    crate=${manifest%/Cargo.toml}
+    verdict=$(awk -F'\t' -v crate="$crate" '$1 == crate { print $2 }' "$log.verdicts" 2>/dev/null)
+    echo "verify: $crate: ${verdict:-not checked: the run stopped before it}" >&2
+done
+exit "$status"
