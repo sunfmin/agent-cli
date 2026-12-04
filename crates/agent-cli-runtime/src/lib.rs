@@ -91,7 +91,8 @@ pub enum Undo {
     #[serde(skip)]
     Unchanged,
     /// The command lines, in order, that put the world back as it was:
-    /// each a write of the tool, idempotent, with `--dry-run`.
+    /// each a write of the tool, idempotent, with `--dry-run`, carrying no
+    /// secret value: a secret comes back from a sealed copy the line names.
     Lines(Vec<String>),
     /// The write cannot be undone: `"undo": null`.
     Irreversible,
