@@ -267,7 +267,16 @@ mod tests {
     /// has it.
     #[test]
     fn a_workspace_dependency_the_tool_s_own_root_lacks_is_a_finding_naming_its_line() {
-        let made = plan("demo", &[], true, "demo", Target::Missing, &Pins::current()).unwrap();
+        let serve = [String::from("serve")];
+        let made = plan(
+            "demo",
+            &serve,
+            true,
+            "demo",
+            Target::Missing,
+            &Pins::current(),
+        )
+        .unwrap();
         let mut root = String::new();
         let mut files: Vec<File> = made
             .files
