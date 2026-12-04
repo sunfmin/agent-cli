@@ -177,6 +177,17 @@ export SUMMARY="summary. 3 functions processed: 2 checked; 1 trusted; 0 ignored.
 verify --gate && fail "a gate run passed a crate that trusts a function"
 said "Flux reports otherwise for: crates/one crates/two"
 ends "2 checked; 1 trusted; 0 ignored" "2 checked; 1 trusted; 0 ignored"
+# Code hidden from Flux behind not(flux) is refused, but a JsonSchema derive.
+export SUMMARY="summary. 3 functions processed: 3 checked; 0 trusted; 0 ignored. 4 constraints solved. Finished in 9.1ms"
+mkdir -p "$tmp/repo/crates/one/src"
+printf '#[cfg(not(flux))]\nfn hidden() {}\n' >"$tmp/repo/crates/one/src/lib.rs"
+verify --gate && fail "a gate run passed a function hidden from Flux"
+said "must not hide code from Flux"
+said "crates/one/src/lib.rs:1"
+verify || fail "a run by hand refused a function hidden from Flux"
+printf '#[cfg_attr(not(flux), derive(schemars::JsonSchema))]\npub struct Request;\n' >"$tmp/repo/crates/one/src/lib.rs"
+verify --gate || fail "a gate run refused a JsonSchema derive outside Flux"
+rm -r "$tmp/repo/crates/one/src"
 # A refinement error on crate one stops the run: crate two is not checked.
 export REFUTED=1 SUMMARY="summary. 3 functions processed: 3 checked; 0 trusted; 0 ignored. 4 constraints solved. Finished in 9.1ms"
 verify --gate && fail "a gate run passed a refinement error"

@@ -151,6 +151,20 @@ if [ "$status" -eq 0 ] && [ -n "$gate" ]; then
         status=1
     }
 fi
+# Code compiled only outside Flux is code it never checks, which its summary
+# cannot count: with --gate, no Flux crate has any other than a schemars derive,
+# `#[cfg_attr(not(flux), derive(schemars::JsonSchema))]`, whose generated code unwraps
+# a JSON literal Flux cannot prove Ok, and which the crate itself never calls.
+if [ -n "$gate" ]; then
+    hidden=$(for manifest in $crates; do
+        grep -rn "not(flux)" "${manifest%/Cargo.toml}" --include="*.rs" 2>/dev/null || true
+    done | grep -vF "#[cfg_attr(not(flux), derive(schemars::JsonSchema))]" || true)
+    [ -z "$hidden" ] || {
+        echo "verify: a Flux crate must not hide code from Flux behind not(flux), but a JsonSchema derive (#[cfg_attr(not(flux), derive(schemars::JsonSchema))]):" >&2
+        echo "$hidden" >&2
+        status=1
+    }
+fi
 echo "verify: what Flux took longest to check, by crate:" >&2
 cat "$log.timings" >&2 2>/dev/null || echo "Flux reported no timings." >&2
 # The last word is each Flux crate's own verdict, green or red.
