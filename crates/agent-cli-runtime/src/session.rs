@@ -14,7 +14,7 @@ use clap::Subcommand;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{Outcome, Undo};
+use crate::{DryRun, Outcome, Undo};
 
 #[cfg(feature = "session")]
 mod issue;
@@ -78,10 +78,10 @@ pub enum SessionCommand {
         /// The session's refresh token.
         #[arg(long)]
         refresh: String,
-        /// Answers what it would end, and ends nothing.
-        #[arg(long)]
-        #[serde(default)]
-        dry_run: bool,
+        #[command(flatten)]
+        #[serde(default, with = "flag")]
+        #[schemars(with = "bool")]
+        dry_run: DryRun,
     },
     /// Ends every session of a user: a write, irreversible.
     ///
@@ -95,10 +95,10 @@ pub enum SessionCommand {
         /// The user's id, as the tool's login issued its sessions to.
         #[arg(long)]
         user: String,
-        /// Answers what it would end, and ends nothing.
-        #[arg(long)]
-        #[serde(default)]
-        dry_run: bool,
+        #[command(flatten)]
+        #[serde(default, with = "flag")]
+        #[schemars(with = "bool")]
+        dry_run: DryRun,
     },
 }
 
@@ -175,5 +175,22 @@ impl Outcome for Reply {
 
     fn http_status(&self) -> u16 {
         200
+    }
+}
+
+/// `--dry-run` in a `Request`'s JSON: `"dry_run": <bool>`.
+mod flag {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use crate::DryRun;
+
+    pub fn serialize<S: Serializer>(flag: &DryRun, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bool(flag.dry_run)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<DryRun, D::Error> {
+        Ok(DryRun {
+            dry_run: bool::deserialize(deserializer)?,
+        })
     }
 }

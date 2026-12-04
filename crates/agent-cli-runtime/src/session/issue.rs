@@ -199,10 +199,10 @@ impl Sessions {
         let answered = match command {
             SessionCommand::Refresh { refresh } => self.refresh(&refresh).map(Reply::Issued),
             SessionCommand::Logout { refresh, dry_run } => {
-                self.logout(&refresh, dry_run).map(Reply::Ended)
+                self.logout(&refresh, dry_run.dry_run).map(Reply::Ended)
             }
             SessionCommand::Revoke { user, dry_run } => {
-                self.revoke(&user, dry_run).map(Reply::Ended)
+                self.revoke(&user, dry_run.dry_run).map(Reply::Ended)
             }
         };
         match answered {

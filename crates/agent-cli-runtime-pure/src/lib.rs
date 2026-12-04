@@ -351,6 +351,9 @@ pub use agent_help::Places;
 /// `--db <PATH>`, the tool's store, agent-help's.
 pub use agent_help::Db;
 
+/// `--dry-run`, agent-help's, which a write of the runtime's takes.
+pub use agent_help::DryRun;
+
 /// The path of tool `name`'s store, `db` its `--db`, as agent-help's
 /// [`Db::path`] says: `no_store_path` when nothing says where it is.
 pub fn store_path(name: &str, db: &Db, places: &Places) -> Result<PathBuf, Refusal> {

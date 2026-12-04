@@ -287,7 +287,7 @@ fn two_servers_sharing_one_store_verify_and_refresh_each_other_s_sessions() {
     // A revoke on A refuses the access token on B.
     let revoke = Request::Session(SessionCommand::Revoke {
         user: "ada".to_owned(),
-        dry_run: false,
+        dry_run: agent_cli_runtime::DryRun { dry_run: false },
     });
     post(&a, "/session/revoke", &revoke, Some(&second.access));
     assert_eq!(
