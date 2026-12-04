@@ -698,12 +698,6 @@ pub(crate) fn dropped(tree: &impl Tree, tool: &align::Tool, surveyed: &[Surveyed
             .any(|theirs| theirs.file.path == path && !owned(theirs.kind))
     };
     let every = crate::filled(&tool.name(), &crate::CAPABILITIES, true, &Pins::current());
-    let dependencies = |manifest: &str| -> Vec<(String, String)> {
-        entries(manifest, |section| section.ends_with("dependencies]"))
-            .into_iter()
-            .map(|(name, line)| (String::from(name), String::from(line)))
-            .collect()
-    };
     let mut drifts = Vec::new();
     for member in surveyed.iter().filter(|member| !owned(member.kind)) {
         let path = member.file.path.as_str();
@@ -711,21 +705,22 @@ pub(crate) fn dropped(tree: &impl Tree, tool: &align::Tool, surveyed: &[Surveyed
             continue;
         };
         let takes = dependencies(&member.file.contents);
-        let mut had = every
-            .iter()
-            .filter(|(at, _, _)| at == path)
-            .flat_map(|(_, template, _)| dependencies(template))
-            .collect::<Vec<_>>();
+        let mut had = Vec::new();
+        for (at, template, _) in &every {
+            if at == path {
+                had.extend(dependencies(template));
+            }
+        }
         had.extend(dependencies(&tree.read(path).unwrap_or_default()));
-        let own: Vec<(String, String)> = ["src", "tests"]
-            .into_iter()
-            .flat_map(|dir| sources(tree, format!("{krate}/{dir}")))
-            .filter(|(source, _)| !skeleton_s(source))
-            .map(|(source, text)| {
-                let code = lexed::blanked(&text, Piece::Comment);
-                (source, lexed::blanked(&code, Piece::Literal))
-            })
-            .collect();
+        let mut own = Vec::new();
+        for dir in ["src", "tests"] {
+            for (source, text) in sources(tree, format!("{krate}/{dir}")) {
+                if !skeleton_s(&source) {
+                    let code = lexed::blanked(&text, Piece::Comment);
+                    own.push((source, lexed::blanked(&code, Piece::Literal)));
+                }
+            }
+        }
         let mut seen: Vec<&str> = Vec::new();
         for (name, line) in &had {
             if seen.contains(&name.as_str()) || takes.iter().any(|(taken, _)| taken == name) {
@@ -733,17 +728,17 @@ pub(crate) fn dropped(tree: &impl Tree, tool: &align::Tool, surveyed: &[Surveyed
             }
             seen.push(name);
             let ident = name.replace('-', "_");
-            let users: Vec<&str> = own
-                .iter()
-                .filter(|(_, code)| uses(code, &ident))
-                .map(|(source, _)| source.as_str())
-                .collect();
-            if users.is_empty() {
+            // The manifest, then each source that uses the dependency.
+            let mut files = vec![path];
+            for (source, code) in &own {
+                if uses(code, &ident) {
+                    files.push(source);
+                }
+            }
+            let listed = files.get(1..).unwrap_or_default().join(", ");
+            if listed.is_empty() {
                 continue;
             }
-            let listed = users.join(", ");
-            let mut files = vec![path];
-            files.extend(users.iter().copied());
             drifts.push(Drift::new(
                 Rule::DroppedDependency,
                 format!("{path}, the skeleton's, takes no `{name}` as skeleton {VERSION} writes it, and {listed}, the tool's own, still uses it: the crate does not build"),
@@ -753,6 +748,16 @@ pub(crate) fn dropped(tree: &impl Tree, tool: &align::Tool, surveyed: &[Surveyed
         }
     }
     drifts
+}
+
+/// Each dependency of `manifest`, in any of its dependency sections: its
+/// name and its line.
+fn dependencies(manifest: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for (name, line) in entries(manifest, |section| section.ends_with("dependencies]")) {
+        found.push((String::from(name), String::from(line)));
+    }
+    found
 }
 
 /// Whether `code`, its comments and literals blanked, names the crate
