@@ -1,0 +1,10 @@
+{
+  "tree": "9e63647a73fc308fb46e4eea10dafcaf7632181e+b0aff41d0e5f46b0",
+  "lines": 81,
+  "serves": "agent-cli#73",
+  "considered": "drift::workspace (agent-cli#66), entries, sources and lexed::blanked are reused; tool_code was weighed and not reused since it drops tests and reads every crate, not one",
+  "reviewer": "codex:01a240d9-7a20-7201-b275-bd3e778c33f2:default",
+  "author": "claude-code:4b90c360-f8d5-5add-b54e-3dbe4e67db09:opus",
+  "cut": "In crates/agent-cli-skeleton/src/drift.rs, have dependencies return the borrowed pairs from entries directly, bind the old manifest text once, and chain its entries with those from the single matching template instead of building had. Collect matching sources directly and prepend the manifest only when reporting a finding. In crates/agent-cli-skeleton/src/align.rs, mutate the two fixture files in place and use any for the upgrade assertions instead of cloning the fixture and collecting paths and findings into temporary vectors.",
+  "answer": "made each cut: dependencies returns the borrowed pairs of entries, the old manifest bound once, the template found once and its entries extended by the old manifest's (a loop, not an iterator chain: Flux 2026.11.29 panics in projections.rs on flat_map chains here), users collected directly with the manifest prepended at the finding, and the fixture mutated in place with any for the upgrade assertions"
+}

@@ -26,6 +26,8 @@ pub enum Rule {
     Pin,
     /// A manifest of the skeleton's takes a dependency from the workspace (`<dep>.workspace = true`) that the root `Cargo.toml`, the tool's own, lacks in `[workspace.dependencies]`, so the tree does not build.
     WorkspaceDependency,
+    /// A manifest of the skeleton's, as this skeleton writes it, takes no dependency that a source of the tool's own in its crate (`src/`, `tests/`) still uses (`<dep>::`, `use <dep>`), so the crate does not build: an older skeleton took it there.
+    DroppedDependency,
     /// There is no `gate.sh`, the one definition of "may land".
     Gate,
     /// `gate.sh` sets `RUSTUP_TOOLCHAIN` to a nightly written in by hand, not the one the installed flux-toolchain names, which `./verify.sh --toolchain` prints: two nightlies in one gate, the hand's never moving.
@@ -65,12 +67,13 @@ impl Rule {
 }
 
 /// Every rule, in the order `doctor` answers them.
-const RULES: [Rule; 17] = [
+const RULES: [Rule; 18] = [
     Rule::Record,
     Rule::Skeleton,
     Rule::Edited,
     Rule::Pin,
     Rule::WorkspaceDependency,
+    Rule::DroppedDependency,
     Rule::Gate,
     Rule::Nightly,
     Rule::Flux,
@@ -573,6 +576,7 @@ fn skeleton(
     }
     let surveyed = align::survey(tree, &tool, &tool.chosen, pins);
     drifts.extend(workspace(tree, &surveyed));
+    drifts.extend(dropped(tree, &tool, &surveyed));
     for surveyed in surveyed {
         let path = surveyed.file.path.as_str();
         if !matches!(surveyed.kind, Kind::Own | Kind::Edited) {
@@ -687,6 +691,101 @@ pub(crate) fn workspace(tree: &impl Tree, surveyed: &[Surveyed]) -> Vec<Drift> {
         }
     }
     drifts
+}
+
+/// A drift for each dependency that a member manifest still the skeleton's,
+/// as `surveyed` writes it for `tool`, takes no more and a source of the
+/// tool's own in its crate still uses. Dropped means the skeleton's template
+/// of that manifest, every section kept, names it, or the tree's manifest
+/// does, so a dependency the tool never had is none.
+pub(crate) fn dropped(tree: &impl Tree, tool: &align::Tool, surveyed: &[Surveyed]) -> Vec<Drift> {
+    let owned = |kind: Kind| matches!(kind, Kind::Own | Kind::Edited);
+    let skeleton_s = |path: &str| {
+        surveyed
+            .iter()
+            .any(|theirs| theirs.file.path == path && !owned(theirs.kind))
+    };
+    let every = crate::filled(
+        &tool.name(),
+        &crate::CAPABILITIES,
+        tool.shape(),
+        &Pins::current(),
+    );
+    let mut drifts = Vec::new();
+    for member in surveyed.iter().filter(|member| !owned(member.kind)) {
+        let path = member.file.path.as_str();
+        let Some(krate) = path.strip_suffix("/Cargo.toml") else {
+            continue;
+        };
+        let takes = dependencies(&member.file.contents);
+        let old = tree.read(path).unwrap_or_default();
+        let mut had = Vec::new();
+        if let Some((_, template, _)) = every.iter().find(|(at, _, _)| at == path) {
+            had = dependencies(template);
+        }
+        had.extend(dependencies(&old));
+        let mut own = Vec::new();
+        for dir in ["src", "tests"] {
+            for (source, text) in sources(tree, format!("{krate}/{dir}")) {
+                if !skeleton_s(&source) {
+                    let code = lexed::blanked(&text, Piece::Comment);
+                    own.push((source, lexed::blanked(&code, Piece::Literal)));
+                }
+            }
+        }
+        let mut seen = Vec::new();
+        for (name, line) in had {
+            if seen.contains(&name) || takes.iter().any(|(taken, _)| *taken == name) {
+                continue;
+            }
+            seen.push(name);
+            let ident = name.replace('-', "_");
+            let mut users = Vec::new();
+            for (source, code) in &own {
+                if uses(code, &ident) {
+                    users.push(source.as_str());
+                }
+            }
+            if users.is_empty() {
+                continue;
+            }
+            let listed = users.join(", ");
+            users.insert(0, path);
+            drifts.push(Drift::new(
+                Rule::DroppedDependency,
+                format!("{path}, the skeleton's, takes no `{name}` as skeleton {VERSION} writes it, and {listed}, the tool's own, still uses it: the crate does not build"),
+                format!("drop each use of `{name}` from {listed}, as skeleton {VERSION} writes the crate's sources, or make {path} the tool's own (delete its header line) and keep `{line}` in it"),
+                &users,
+            ));
+        }
+    }
+    drifts
+}
+
+/// Each dependency of `manifest`, in any of its dependency sections: its
+/// name and its line.
+fn dependencies(manifest: &str) -> Vec<(&str, &str)> {
+    entries(manifest, |section| section.ends_with("dependencies]"))
+}
+
+/// Whether `code`, its comments and literals blanked, names the crate
+/// `ident`: a path from it (`ident::`, `::ident::`) or a `use ident`.
+fn uses(code: &str, ident: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    code.match_indices(ident).any(|(at, _)| {
+        let (before, rest) = code.split_at(at);
+        let after = rest.get(ident.len()..).unwrap_or_default();
+        // `::ident` is the crate; `module::ident` is no crate.
+        let rooted = before.strip_suffix("::").unwrap_or(before);
+        if rooted.ends_with(|c: char| word(c) || c == ':') || after.starts_with(word) {
+            return false;
+        }
+        let used = rooted
+            .trim_end()
+            .strip_suffix("use")
+            .is_some_and(|rest| !rest.ends_with(word));
+        after.starts_with("::") || used
+    })
 }
 
 /// Each entry of the sections of `manifest` that `section` takes: its name
@@ -1089,5 +1188,35 @@ mod tests {
             tasks[2].accept,
             "`agent-cli doctor` answers no `fit` finding of these files"
         );
+    }
+
+    /// A crate is used by a path from it or a `use` of it, not by the same
+    /// word in a comment or a string, inside a longer name, or after `::`.
+    #[test]
+    fn a_crate_is_used_by_a_path_or_a_use_of_it_in_code() {
+        let used = |text: &str| {
+            let code = crate::lexed::blanked(text, crate::lexed::Piece::Comment);
+            let code = crate::lexed::blanked(&code, crate::lexed::Piece::Literal);
+            super::uses(&code, "schemars")
+        };
+        for text in [
+            "#[cfg_attr(not(flux), derive(schemars::JsonSchema))]\n",
+            "use schemars;\n",
+            "use ::schemars;\n",
+            "pub use schemars::JsonSchema;\n",
+            "fn f() -> ::schemars::Schema {}\n",
+        ] {
+            assert!(used(text), "{text}");
+        }
+        for text in [
+            "// schemars::JsonSchema\n",
+            "let s = \"schemars::JsonSchema\";\n",
+            "use my_schemars::X;\n",
+            "use crate::schemars::X;\n",
+            "fn schemars() {}\n",
+            "reuse schemars;\n",
+        ] {
+            assert!(!used(text), "{text}");
+        }
     }
 }
