@@ -1,6 +1,6 @@
 //! `agent-cli`, the effect crate: it reads its arguments, asks the manual
 //! `agent_cli_rules` assembles or the skeleton `agent_cli_skeleton` plans,
-//! and prints the answer or writes the files.
+//! and prints the answer or writes the     plan.findings.extend(needs::missing(dir, &plan.files));s.
 
 use std::{
     ffi::OsString,
@@ -17,6 +17,7 @@ mod version;
 mod docfit;
 mod flux;
 mod git;
+mod needs;
 mod program;
 mod rolesmith;
 mod slimfit;
@@ -55,7 +56,7 @@ enum Command {
     ///
     /// Then, in `--dir`, it runs: `git init` (branch `main`); `rolesmith use felix/rust-cli-coder --into claude-code`, which records the role in `rolesmith.toml` at the revision this machine's source has now; `docfit init`; `slimfit init`, which builds and measures the tool's tests; and `truefit promise`; then it stages every file, committing none. It takes no step outside the machine: no push, no repository, no factorium checkout. Run the tool's `./gate.sh` next, then add its commands by the pattern of `doctor`, and of each capability's pattern.
     ///
-    /// It answers `{"written": ["<dir>/Cargo.toml", …], "findings": [{"finding": "…", "fix": "…"}]}`: every file it wrote, and what the new tool still lacks, each with its fix: the drift `agent-cli doctor` would find in it, a `TAP_REV` it could not read, a Flux revision it found no installed toolchain for, each capability's pattern, then each program that failed or is missing, with what to run by hand, and each promise truefit finds to mark. It asks nothing: every choice is an argument. With `--dry-run` it writes and runs nothing, and answers the same but for what the programs would find.
+    /// It answers `{"written": ["<dir>/Cargo.toml", …], "findings": [{"finding": "…", "fix": "…"}]}`: every file it wrote, and what the new tool still lacks, each with its fix: the drift `agent-cli doctor` would find in it, a `TAP_REV` it could not read, a Flux revision it found no installed toolchain for, each program its gate runs that this machine lacks, each fit and each tool `slimfit doctor` finds the suites of its `slimfit.toml` run, with the line that installs it, each capability's pattern, then each program that failed or is missing, with what to run by hand, and each promise truefit finds to mark. It asks nothing and installs nothing: every choice is an argument. With `--dry-run` it writes nothing to `--dir` and runs none of the programs that set the tool up, but still asks `slimfit doctor`, in a scratch repository it removes, and answers the same but for what those programs would find.
     ///
     /// It may refuse, naming every fault at once, writing nothing, and exiting 1 with `{"error": "…", "faults": [{"code": "…", "message": "…", "fix": "…"}]}`, each code one of:
     ///
@@ -249,6 +250,7 @@ fn new(
     let mut plan =
         agent_cli_skeleton::plan(name, with, release, &shown, target, &pins).map_err(refused)?;
     plan.findings.extend(unpinned);
+    plan.findings.extend(needs::missing(dir, &plan.files));
     if !dry_run {
         write(dir, &plan.files).map_err(failed)?;
         plan.findings.extend(set_up(dir));

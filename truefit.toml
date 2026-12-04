@@ -162,10 +162,11 @@ args = ["use", "felix/no-such-role", "--into", "claude-code", "--json"]
 
 [[standin]]
 name = "slimfit"
-run = ["crates/agent-cli/tests/contract/in-repo", "--standin", "slimfit"]
-real = ["crates/agent-cli/tests/contract/in-repo", "--real", "slimfit"]
+run = ["crates/agent-cli/tests/contract/slimfit-read", "--standin", "slimfit"]
+real = ["crates/agent-cli/tests/contract/slimfit-read", "--real", "slimfit"]
 version = ["slimfit", "--version"]
-faults = ["refused"]
+compare = ["exit", "stdout"]
+faults = ["refused", "lacking"]
 fault_env = "FAKE_SLIMFIT_FAULT"
 
 [[standin.case]]
@@ -178,6 +179,21 @@ name = "refused"
 fault = "refused"
 dir = "crates/agent-cli/tests/contract/promising"
 args = ["init"]
+
+# What the suites of a new tool's slimfit.toml run, every one installed.
+[[standin.case]]
+name = "doctor"
+dir = "crates/agent-cli/tests/contract/tiny"
+args = ["doctor"]
+ready = ["sh", "-c", "for t in cargo cargo-llvm-cov cargo-nextest cargo-mutants; do command -v $t || [ -x \"${CARGO_HOME:-$HOME/.cargo}/bin/$t\" ] || exit 1; done"]
+needs = "cargo, cargo-llvm-cov, cargo-nextest and cargo-mutants installed"
+
+# On a host with no Rust, each tool the rust preset runs is missing.
+[[standin.case]]
+name = "lacking"
+fault = "lacking"
+dir = "crates/agent-cli/tests/contract/tiny"
+args = ["--bare", "doctor"]
 
 [[standin]]
 name = "docfit"

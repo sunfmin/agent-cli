@@ -1,15 +1,35 @@
 #!/bin/sh
 # A stand-in of slimfit, as agent-cli new runs it in a repository:
-# `slimfit init` writes the baseline of slimfit.toml's suites.
-# FAKE_SLIMFIT_FAULT=refused: refused, as on a repository with no project.
-if [ "$*" != init ]; then
-    echo "slimfit stand-in: only init" >&2
+# `slimfit init` writes the baseline of slimfit.toml's suites;
+# `slimfit doctor` finds the repository has no baseline, and every tool its
+# suites run installed.
+# FAKE_SLIMFIT_FAULT=refused: init is refused, as on a repository with no
+# project.
+# FAKE_SLIMFIT_FAULT=lacking: doctor finds the tools of the rust preset not
+# installed, as on a host with no Rust.
+case "$*" in
+init)
+    if [ "${FAKE_SLIMFIT_FAULT:-}" = refused ]; then
+        echo '{"error":[{"fault":"no project of a language it knows","fix":"write slimfit.toml by hand"}]}'
+        exit 2
+    fi
+    mkdir -p .slimfit
+    echo '{"suites":{}}' >.slimfit/baseline.json
+    echo '{"config":"kept","next":"commit slimfit.toml, .slimfit/baseline.json and .gitignore"}'
+    ;;
+doctor)
+    echo '{"findings":['
+    echo '{"kind":"no_baseline","what":"no .slimfit/baseline.json: `slimfit check` holds nothing","fix":"`slimfit init` (it keeps slimfit.toml), then commit the baseline"}'
+    if [ "${FAKE_SLIMFIT_FAULT:-}" = lacking ]; then
+        echo ',{"kind":"tool_missing","suite":"rust","what":"cargo is not installed: the rust suite'"'"'s test command runs it","fix":"install Rust: `curl https://sh.rustup.rs -sSf | sh`"}'
+        for tool in cargo-llvm-cov cargo-nextest cargo-mutants; do
+            echo ",{\"kind\":\"tool_missing\",\"suite\":\"rust\",\"what\":\"$tool is not installed: the rust suite's test command runs it\",\"fix\":\"\`cargo install $tool --locked\`\"}"
+        done
+    fi
+    echo '],"host":{"cores":1,"load":0.0},"next":"`slimfit init` (it keeps slimfit.toml), then commit the baseline"}'
+    ;;
+*)
+    echo "slimfit stand-in: only init and doctor" >&2
     exit 64
-fi
-if [ "${FAKE_SLIMFIT_FAULT:-}" = refused ]; then
-    echo '{"error":[{"fault":"no project of a language it knows","fix":"write slimfit.toml by hand"}]}'
-    exit 2
-fi
-mkdir -p .slimfit
-echo '{"suites":{}}' >.slimfit/baseline.json
-echo '{"config":"kept","next":"commit slimfit.toml, .slimfit/baseline.json and .gitignore"}'
+    ;;
+esac

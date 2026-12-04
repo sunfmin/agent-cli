@@ -1,0 +1,27 @@
+#!/bin/sh
+# Runs slimfit as agent-cli new does, in a repository: the case's directory
+# made one, every file staged, its Cargo.toml.tmpl its Cargo.toml (this repo
+# tracks no Cargo.toml but its members'). It prints what new reads of its
+# answer: of `init`, nothing but its exit; of `doctor`, the tool each
+# `tool_missing` finding names, one a line, sorted.
+# `--standin <name>` runs the stand-in of that name, ../standins/<name>;
+# `--real <name>` the real program. `--bare` after it runs it with no Rust
+# on PATH and none in cargo's bin directory, as on a host that has none.
+case $1 in
+--standin) program="$(dirname "$0")/../standins/$2" ;;
+--real) program=$(command -v "$2") || exit 70 ;;
+esac
+shift 2
+[ ! -f Cargo.toml.tmpl ] || mv Cargo.toml.tmpl Cargo.toml
+git init -q . && git add -A || exit 70
+out=$(mktemp) || exit 70
+if [ "$1" = --bare ]; then
+    shift
+    PATH=/usr/bin:/bin CARGO_HOME=/nonexistent "$program" "$@" >"$out" 2>/dev/null
+else
+    "$program" "$@" >"$out" 2>/dev/null
+fi
+code=$?
+grep -Eo '"what": ?"[^ "]+ is not installed' "$out" | sed -E 's/"what": ?"//; s/ is not installed//' | sort -u
+rm -f "$out"
+exit $code
