@@ -19,21 +19,16 @@ const FORMULA: &str = "sunfmin/tap/flux-toolchain";
 /// names; when brew names none, this binary's own, with the finding that
 /// says so.
 pub(crate) fn pins() -> (Pins, Option<Finding>) {
-    let current = Pins::current();
     let inputs = inputs();
-    let toolchain = inputs
-        .as_ref()
-        .and_then(|inputs| inputs["rust"].as_str())
-        .map(String::from);
+    let current = Pins {
+        toolchain: inputs
+            .as_ref()
+            .and_then(|inputs| inputs["rust"].as_str())
+            .map(String::from),
+        ..Pins::current()
+    };
     match inputs.as_ref().and_then(rev) {
-        Some(flux) => (
-            Pins {
-                flux,
-                toolchain,
-                ..current
-            },
-            None,
-        ),
+        Some(flux) => (Pins { flux, ..current }, None),
         None => {
             let finding = Finding {
                 finding: format!(
@@ -44,13 +39,7 @@ pub(crate) fn pins() -> (Pins, Option<Finding>) {
                     "brew install {FORMULA}, then run `agent-cli upgrade`: it pins the revision the toolchain was built from, the one verify.sh requires"
                 ),
             };
-            (
-                Pins {
-                    toolchain,
-                    ..current
-                },
-                Some(finding),
-            )
+            (current, Some(finding))
         }
     }
 }

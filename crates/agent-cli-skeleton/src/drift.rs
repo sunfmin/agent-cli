@@ -227,14 +227,14 @@ fn nightly(gate: &str, pins: &Pins) -> Option<Drift> {
         .lines()
         .find_map(|line| line.strip_prefix("RUSTUP_TOOLCHAIN="))
         .filter(|own| *own != NIGHTLY)?;
-    let toolchain = match &pins.toolchain {
-        Some(toolchain) => format!("names {toolchain}"),
-        None => String::from("names none agent-cli could read"),
-    };
+    let toolchain = pins
+        .toolchain
+        .as_deref()
+        .unwrap_or("none agent-cli could read");
     Some(Drift::new(
         Rule::Nightly,
         format!(
-            "gate.sh runs on {own}, written in by hand, and the installed flux-toolchain {toolchain}"
+            "gate.sh runs on {own}, written in by hand, and the installed flux-toolchain names {toolchain}"
         ),
         format!(
             "set `RUSTUP_TOOLCHAIN={NIGHTLY}` in gate.sh, with the verify.sh `agent-cli upgrade` writes, so the gate runs on the nightly the toolchain names"
