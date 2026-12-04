@@ -3,9 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use agent_cli_runtime_pure::{
-    Cancel, Db, LEASE_MS, OCTETS, Places, Refusal, Replay, Status, admit, api_item, beat_ms,
-    cancel, cap, content_type_of, default_cap, env_name, job_to_take, lease_ms, listen, may_start,
-    next_step, path_of, replay, resume, route, status_of, store_path, store_url, waited,
+    Cancel, Db, LEASE_MS, Network, OCTETS, Places, Refusal, Replay, Status, admit, api_item,
+    beat_ms, cancel, cap, client_ip, content_type_of, default_cap, env_name, job_to_take, lease_ms,
+    listen, may_start, next_step, path_of, replay, resume, route, status_of, store_path, store_url,
+    waited,
 };
 use agent_help::Table;
 
@@ -430,4 +431,34 @@ fn a_file_s_content_type_is_what_its_extension_says_else_octets() {
     ] {
         assert_eq!(content_type_of(name), expected, "{name}");
     }
+}
+
+#[test]
+fn a_network_s_prefix_is_at_most_its_address_s_bits() {
+    for given in ["10.0.0.0/32", "10.0.0.0/0", "fd00::/128", "fd00::/0", "::1"] {
+        assert!(Network::parse(given).is_ok(), "{given}");
+    }
+    for given in ["10.0.0.0/33", "fd00::/129", "10.0.0.0/x", "the balancer"] {
+        assert_eq!(
+            Network::parse(given),
+            Err(Refusal::BadProxy {
+                given: given.to_owned()
+            }),
+            "{given}"
+        );
+    }
+}
+
+#[test]
+fn a_v6_network_holds_the_v6_addresses_under_its_prefix() {
+    let network = Network::parse("fd00::/16").unwrap();
+    assert!(network.contains("fd00::7".parse().unwrap()));
+    assert!(!network.contains("fe00::7".parse().unwrap()));
+    assert!(!network.contains("10.0.0.1".parse().unwrap()));
+    // A trusted v6 proxy's forwarded address is the client.
+    let peer = "fd00::1".parse().unwrap();
+    assert_eq!(
+        client_ip(peer, Some("203.0.113.9"), &[network]),
+        "203.0.113.9".parse::<std::net::IpAddr>().unwrap()
+    );
 }
