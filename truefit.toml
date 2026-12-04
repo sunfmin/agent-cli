@@ -99,11 +99,11 @@ standins = ["crates/agent-cli/tests/standins/*"]
 
 [[standin]]
 name = "brew"
-run = ["crates/agent-cli/tests/contract/tap-head", "--standin", "brew"]
-real = ["crates/agent-cli/tests/contract/tap-head", "--real", "brew"]
+run = ["crates/agent-cli/tests/contract/brew-read", "--standin", "brew"]
+real = ["crates/agent-cli/tests/contract/brew-read", "--real", "brew"]
 version = ["brew", "--version"]
 compare = ["exit", "stdout"]
-faults = ["untapped", "short"]
+faults = ["untapped", "short", "no-toolchain"]
 fault_env = "FAKE_BREW_FAULT"
 
 [[standin.case]]
@@ -122,6 +122,22 @@ args = ["tap-info", "--json", "nobody/none-such"]
 name = "short"
 fault = "short"
 args = ["tap-info", "--json", "nobody/none-such"]
+
+# The revision the installed flux-toolchain was built from, which new and
+# upgrade pin and verify.sh requires.
+[[standin.case]]
+name = "toolchain"
+args = ["--prefix", "sunfmin/tap/flux-toolchain"]
+ready = ["brew", "list", "--versions", "sunfmin/tap/flux-toolchain"]
+needs = "Homebrew with sunfmin/tap/flux-toolchain installed"
+
+# A formula not installed: its prefix holds no inputs.json.
+[[standin.case]]
+name = "no-toolchain"
+fault = "no-toolchain"
+args = ["--prefix", "hello"]
+ready = ["sh", "-c", "! brew list --versions hello"]
+needs = "Homebrew without hello installed"
 
 [[standin]]
 name = "rolesmith"

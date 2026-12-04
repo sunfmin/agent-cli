@@ -1,0 +1,31 @@
+#!/bin/sh
+# Runs brew and prints what agent-cli reads of its answer:
+# - `brew tap-info --json <tap>`: `head` when it names the tap's commit,
+#   else `none`;
+# - `brew --prefix <formula>`: `rev` when the prefix's
+#   share/flux-toolchain/inputs.json names a full Flux commit, else `none`.
+# `--standin <name>` runs the stand-in of that name, ../standins/<name>;
+# `--real <name>` the real program.
+case $1 in
+--standin)
+    program="$(dirname "$0")/../standins/$2"
+    shift 2
+    set -- "$program" "$@"
+    ;;
+--real) shift ;;
+esac
+if [ "$2" = --prefix ]; then
+    prefix=$("$@" 2>/dev/null) || { echo none && exit 0; }
+    if grep -Eq '"flux": ?"[0-9a-f]{40}"' "$prefix/share/flux-toolchain/inputs.json" 2>/dev/null; then
+        echo rev
+    else
+        echo none
+    fi
+    exit 0
+fi
+out=$("$@") || exit
+if echo "$out" | grep -Eq '"HEAD": ?"[0-9a-f]{40}"'; then
+    echo head
+else
+    echo none
+fi

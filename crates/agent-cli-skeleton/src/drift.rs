@@ -98,8 +98,9 @@ impl Drift {
 }
 
 /// Every drift of the repository `tree`, by the rules' order, but each rule
-/// a valid `[[departure]]` declares.
-pub fn doctor(tree: &impl Tree) -> Vec<Drift> {
+/// a valid `[[departure]]` declares: its skeleton compared with what `new`
+/// writes pinned to `pins`.
+pub fn doctor(tree: &impl Tree, pins: &Pins) -> Vec<Drift> {
     let text = tree.read(record::PATH);
     let record = text.as_deref().map(record::parse).unwrap_or(Record {
         release: true,
@@ -124,8 +125,8 @@ pub fn doctor(tree: &impl Tree) -> Vec<Drift> {
         ));
     }
     let departed = departures(tree, &record, &mut drifts);
-    let generated = skeleton(tree, &record, &manifest, &mut drifts);
-    drifts.extend(pins(tree, &generated));
+    let generated = skeleton(tree, &record, &manifest, pins, &mut drifts);
+    drifts.extend(self::pins(tree, &generated, pins));
     let gate = tree.read("gate.sh");
     if gate.is_none() {
         drifts.push(Drift::new(
@@ -364,11 +365,13 @@ fn departures(tree: &impl Tree, record: &Record, drifts: &mut Vec<Drift>) -> Vec
 }
 
 /// The drift of the files of the skeleton of a tool `agent-cli new` made;
-/// the paths of those still the skeleton's.
+/// the paths of those still the skeleton's, as `new` writes them pinned to
+/// `pins`.
 fn skeleton(
     tree: &impl Tree,
     record: &Record,
     manifest: &str,
+    pins: &Pins,
     drifts: &mut Vec<Drift>,
 ) -> Vec<String> {
     let mut generated = Vec::new();
@@ -397,7 +400,7 @@ fn skeleton(
             &[record::PATH],
         ));
     }
-    for surveyed in align::survey(tree, &tool, &tool.chosen) {
+    for surveyed in align::survey(tree, &tool, &tool.chosen, pins) {
         let path = surveyed.file.path.as_str();
         if !matches!(surveyed.kind, Kind::Own | Kind::Edited) {
             generated.push(String::from(path));
@@ -439,9 +442,9 @@ fn manifests(tree: &impl Tree) -> Vec<(String, String)> {
 }
 
 /// A drift for each manifest the tool owns, none of `generated`, that pins
-/// agent-help or agent-cli-runtime to a commit other than this binary's.
-pub(crate) fn pins(tree: &impl Tree, generated: &[String]) -> Vec<Drift> {
-    let current = Pins::current().agent_cli;
+/// agent-help or agent-cli-runtime to a commit other than `pins`'.
+pub(crate) fn pins(tree: &impl Tree, generated: &[String], pins: &Pins) -> Vec<Drift> {
+    let current = &pins.agent_cli;
     let mut drifts = Vec::new();
     for (path, text) in manifests(tree) {
         if generated.contains(&path) {
@@ -452,7 +455,7 @@ pub(crate) fn pins(tree: &impl Tree, generated: &[String]) -> Vec<Drift> {
                 && line
                     .split_once("rev = \"")
                     .and_then(|(_, rev)| rev.split_once('"'))
-                    .is_some_and(|(rev, _)| rev != current)
+                    .is_some_and(|(rev, _)| rev != current.as_str())
         });
         if stale {
             drifts.push(Drift::new(
@@ -466,9 +469,10 @@ pub(crate) fn pins(tree: &impl Tree, generated: &[String]) -> Vec<Drift> {
     drifts
 }
 
-/// What a tool `new` writes still lacks: the drift of the files it plans.
-pub(crate) fn of_new(tree: &impl Tree) -> Vec<Finding> {
-    doctor(tree)
+/// What a tool `new` writes still lacks: the drift of the files it plans,
+/// pinned to `pins`.
+pub(crate) fn of_new(tree: &impl Tree, pins: &Pins) -> Vec<Finding> {
+    doctor(tree, pins)
         .into_iter()
         .map(|drift| Finding {
             finding: drift.finding,
@@ -529,7 +533,7 @@ fn kind(rule: Rule) -> String {
 #[cfg(test)]
 mod tests {
     use super::{Rule, doctor, tasks};
-    use crate::{File, Written};
+    use crate::{File, Pins, Written};
 
     /// A repository of `files`, each `(path, contents)`.
     fn tree(files: &[(&str, &str)]) -> Vec<File> {
@@ -545,7 +549,7 @@ mod tests {
     }
 
     fn rules(files: &[File]) -> Vec<&'static str> {
-        doctor(&Written(files))
+        doctor(&Written(files), &Pins::current())
             .iter()
             .map(|drift| drift.rule.code())
             .collect()
@@ -563,7 +567,7 @@ mod tests {
             rules(&tree(&HAND_MADE)),
             ["record", "flux", "fit", "fit", "help", "skill", "release"]
         );
-        let drifts = doctor(&Written(&tree(&HAND_MADE)));
+        let drifts = doctor(&Written(&tree(&HAND_MADE)), &Pins::current());
         assert_eq!(drifts[5].files, ["skills/tool/SKILL.md"]);
         let mut flux_only = HAND_MADE.to_vec();
         flux_only.push(("crates/tool-core/Cargo.toml", "[package.metadata.flux]\n"));
@@ -581,7 +585,7 @@ mod tests {
         ));
         files.push(("agent-cli.toml", "name = \"tool\"\nwith = []\n"));
         files.push(("crates/tool-core/src/lib.rs", REFINED));
-        let drifts = doctor(&Written(&tree(&files)));
+        let drifts = doctor(&Written(&tree(&files)), &Pins::current());
         assert_eq!(
             drifts
                 .iter()
@@ -613,7 +617,7 @@ mod tests {
             // A crate Flux does not check decides nothing of this rule.
             files.push(("crates/todo/Cargo.toml", "[package]\nname = \"todo\"\n"));
             files.push(("crates/todo/src/main.rs", "pub fn run() {}\n"));
-            doctor(&Written(&tree(&files)))
+            doctor(&Written(&tree(&files)), &Pins::current())
                 .into_iter()
                 .filter(|drift| drift.rule == Rule::Refinement)
                 .collect::<Vec<_>>()
@@ -675,7 +679,7 @@ mod tests {
             "agent-cli.toml",
             "name = \"tool\"\nskeleton = 1\nwith = []\n",
         ));
-        let drifts = doctor(&Written(&tree(&files)));
+        let drifts = doctor(&Written(&tree(&files)), &Pins::current());
         let tasks = tasks(&drifts);
         let kinds: Vec<&str> = tasks.iter().map(|task| task.kind.as_str()).collect();
         assert_eq!(

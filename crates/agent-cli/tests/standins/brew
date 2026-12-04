@@ -1,13 +1,25 @@
 #!/bin/sh
-# A stand-in of Homebrew's brew, as agent-cli new reads it:
-# `brew tap-info --json <tap>`, the tap at a fixed commit.
+# A stand-in of Homebrew's brew, as agent-cli reads it:
+# `brew tap-info --json <tap>`, the tap at a fixed commit;
+# `brew --prefix <formula>`, sunfmin/tap/flux-toolchain installed in
+# ../fixtures/flux-toolchain, built from Flux 3333…, and any other formula
+# not installed.
 # FAKE_BREW_FAULT=untapped: the tap is not tapped here, and its answer has
 # no HEAD.
 # FAKE_BREW_FAULT=short: its answer's HEAD is no full commit, a short hash.
+# FAKE_BREW_FAULT=no-toolchain: flux-toolchain is not installed either.
 case "$1 $2" in
 "tap-info --json") ;;
+"--prefix "*)
+    if [ "$2" = sunfmin/tap/flux-toolchain ] && [ "${FAKE_BREW_FAULT:-}" != no-toolchain ]; then
+        echo "$(CDPATH='' cd -- "$(dirname "$0")/../fixtures/flux-toolchain" && pwd)"
+    else
+        echo "/nonexistent/opt/${2##*/}"
+    fi
+    exit 0
+    ;;
 *)
-    echo "brew stand-in: only tap-info --json <tap>" >&2
+    echo "brew stand-in: only tap-info --json <tap> and --prefix <formula>" >&2
     exit 64
     ;;
 esac

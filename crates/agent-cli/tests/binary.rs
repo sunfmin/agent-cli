@@ -662,11 +662,80 @@ fn upgrade_brings_a_skeleton_made_before_headers_to_this_one() {
     fs::remove_dir_all(&current).unwrap();
 }
 
-/// The agent-cli commit `text` pins agent-help to, or none.
-fn commit(text: &str) -> &str {
-    text.split_once("sunfmin/agent-cli\", rev = \"")
+/// Flux is pinned at the revision the installed flux-toolchain was built
+/// from, the one verify.sh requires: with none installed, `new` pins this
+/// agent-cli's own and says so; `upgrade` then moves the pin to the
+/// toolchain's once brew has it.
+#[test]
+fn the_flux_pin_is_the_installed_toolchain_s_else_this_agent_cli_s_with_a_finding() {
+    let dir = scratch("flux-pin");
+    let at = dir.to_str().unwrap();
+    let flux = |dir: &Path| {
+        let manifest = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+        let revs: Vec<String> = manifest
+            .lines()
+            .filter(|line| line.contains("git = \"https://github.com/flux-rs/flux.git\""))
+            .map(|line| commit_of(line, "rev = \"").to_owned())
+            .collect();
+        assert_eq!(revs.len(), 3, "flux-alloc, flux-core, flux-rs: {manifest}");
+        assert!(revs.iter().all(|rev| *rev == revs[0]), "{manifest}");
+        revs[0].clone()
+    };
+    let own = commit_of(
+        include_str!("../../../Cargo.toml"),
+        "flux-core = { git = \"https://github.com/flux-rs/flux.git\", rev = \"",
+    );
+    let toolchain = "3".repeat(40);
+    assert_ne!(own, toolchain);
+    let (answer, code) = json(run_with(
+        Path::new("."),
+        &["new", "demo", "--dir", at],
+        &[("FAKE_BREW_FAULT", "no-toolchain")],
+    ));
+    assert_eq!(code, 0, "{answer}");
+    assert_eq!(flux(&dir), own);
+    let unpinned: Vec<&serde_json::Value> = answer["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|finding| finding["finding"].as_str().unwrap().contains(own))
+        .collect();
+    assert_eq!(unpinned.len(), 1, "{answer}");
+    assert!(
+        unpinned[0]["finding"]
+            .as_str()
+            .unwrap()
+            .contains("this agent-cli's own"),
+        "{answer}"
+    );
+    assert!(
+        unpinned[0]["fix"]
+            .as_str()
+            .unwrap()
+            .starts_with("brew install sunfmin/tap/flux-toolchain, then run `agent-cli upgrade`"),
+        "{answer}"
+    );
+    let (answer, code) = run_json(&["doctor", at]);
+    assert_eq!(code, 0, "{answer}");
+    assert_eq!(answer["counts"]["skeleton"], 1, "Cargo.toml: {answer}");
+    let (answer, code) = run_json(&["upgrade", "--dir", at]);
+    assert_eq!(code, 0, "{answer}");
+    assert_eq!(written(&answer, &dir), ["Cargo.toml"], "{answer}");
+    assert_eq!(answer["findings"], serde_json::json!([]), "{answer}");
+    assert_eq!(flux(&dir), toolchain);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The full commit in `text` right after `before`, or none.
+fn commit_of<'a>(text: &'a str, before: &str) -> &'a str {
+    text.split_once(before)
         .and_then(|(_, rev)| rev.split_once('"'))
         .map_or("no pin here", |(rev, _)| rev)
+}
+
+/// The agent-cli commit `text` pins agent-help to, or none.
+fn commit(text: &str) -> &str {
+    commit_of(text, "sunfmin/agent-cli\", rev = \"")
 }
 
 /// `add` on a tool whose files are the skeleton's writes what `new --with`

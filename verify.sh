@@ -4,7 +4,8 @@
 # summary Flux prints in each run is that crate's. Needs Homebrew's
 # `sunfmin/tap/flux-toolchain`, the newest the tap has: its `cargo-flux`
 # brings the `fixpoint`, `z3` and Flux sysroot it was built with, and nothing
-# here pins or builds any of them.
+# here pins or builds any of them. The tree's Flux crates are pinned at the
+# revision it was built from, or nothing is checked.
 #
 #   ./verify.sh                 check every Flux crate whole
 #   ./verify.sh first           check the functions whose path contains a name
@@ -45,11 +46,25 @@ if "$brew" outdated --quiet "$formula" 2>/dev/null | grep -q .; then
     echo "verify: $formula $("$brew" list --versions "$formula" | cut -d' ' -f2-) is not the newest the tap has. Upgrade it: brew upgrade $formula" >&2
     exit 1
 fi
+# The Flux crates the tree depends on are at the revision this toolchain was
+# built from, as its share/flux-toolchain/inputs.json records it: spec crates
+# from another revision fail in ways that look like the crate's own bug.
+prefix=$("$brew" --prefix "$formula")
+built=$(sed -n 's/^ *"flux": *"\([0-9a-f]\{40\}\)".*/\1/p' "$prefix/share/flux-toolchain/inputs.json" 2>/dev/null) || built=
+if [ -z "$built" ]; then
+    echo "verify: $formula names no Flux revision in $prefix/share/flux-toolchain/inputs.json. Reinstall it: brew reinstall $formula" >&2
+    exit 1
+fi
+pinned=$(sed -n 's|.*git = "https://github.com/flux-rs/flux.git", rev = "\([^"]*\)".*|\1|p' Cargo.toml crates/*/Cargo.toml 2>/dev/null | sort -u | grep -vx "$built" | paste -sd' ' -)
+if [ -n "$pinned" ]; then
+    echo "verify: Cargo.toml pins Flux at $pinned, and $formula was built from $built. Pin every flux-rs.git dependency at rev = \"$built\" (\`agent-cli upgrade\` does it in a tool agent-cli new made), then run cargo update --workspace" >&2
+    exit 1
+fi
 # The tap's cargo-flux comes first, so no cargo-flux an older install left in
 # ~/.cargo/bin is the one run: it puts its own fixpoint and z3 first.
 # cargo-flux re-invokes `cargo +<its nightly>`, which only rustup's cargo
 # understands, and rustup needs some toolchain to start from.
-PATH="$("$brew" --prefix "$formula")/bin:$HOME/.cargo/bin:$PATH"
+PATH="$prefix/bin:$HOME/.cargo/bin:$PATH"
 : "${RUSTUP_TOOLCHAIN:=$(rustup toolchain list | head -1 | cut -d' ' -f1)}"
 export PATH RUSTUP_TOOLCHAIN
 # Every run, the gate's or a hand's, stops a solver query of one function past

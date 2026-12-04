@@ -113,11 +113,16 @@ pub(crate) fn first_member(manifest: &str) -> Option<&str> {
 }
 
 /// What each file of the skeleton is in `tree`, for `tool` with `now` chosen,
-/// and what this binary writes there, headed.
-pub(crate) fn survey(tree: &impl Tree, tool: &Tool, now: &[Capability]) -> Vec<Surveyed> {
+/// and what this binary writes there pinned to `pins`, headed.
+pub(crate) fn survey(
+    tree: &impl Tree,
+    tool: &Tool,
+    now: &[Capability],
+    pins: &Pins,
+) -> Vec<Surveyed> {
     let release = tool.record.release;
-    let current = headed(files(&tool.name(), now, release, &Pins::current()));
-    let then = files(&tool.name(), &tool.chosen, release, &pins(tree));
+    let current = headed(files(&tool.name(), now, release, pins));
+    let then = files(&tool.name(), &tool.chosen, release, &pinned(tree));
     let unheaded = tool.record.skeleton.unwrap_or(VERSION) < HEADED_SINCE;
     let mut surveyed = Vec::new();
     for (file, old) in current.into_iter().zip(then) {
@@ -141,7 +146,7 @@ pub(crate) fn survey(tree: &impl Tree, tool: &Tool, now: &[Capability]) -> Vec<S
 
 /// What `tree`'s files are pinned to: its Cargo.toml's agent-cli commit and
 /// Flux revision, its gate.sh's nightly; this binary's where it names none.
-fn pins(tree: &impl Tree) -> Pins {
+fn pinned(tree: &impl Tree) -> Pins {
     let mut pins = Pins::current();
     let manifest = tree.read("Cargo.toml").unwrap_or_default();
     for line in manifest.lines() {
@@ -168,8 +173,9 @@ fn pins(tree: &impl Tree) -> Pins {
 /// What `agent-cli upgrade` writes in `tree`, with `add` chosen too for
 /// `agent-cli add`: each file of the skeleton still the skeleton's that this
 /// binary writes otherwise, then `agent-cli.toml`; and a finding for each
-/// file the tool made its own that the change would touch.
-pub fn align(tree: &impl Tree, add: Option<&str>) -> Result<Plan, Vec<Fault>> {
+/// file the tool made its own that the change would touch. Its files are
+/// pinned to `pins`.
+pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, Vec<Fault>> {
     let text = tree.read(record::PATH);
     let record = text.as_deref().map(record::parse).unwrap_or_default();
     let manifest = tree.read("Cargo.toml").unwrap_or_default();
@@ -188,7 +194,7 @@ pub fn align(tree: &impl Tree, add: Option<&str>) -> Result<Plan, Vec<Fault>> {
         findings: Vec::new(),
     };
     let mut generated = Vec::new();
-    for Surveyed { kind, file } in survey(tree, &tool, &now) {
+    for Surveyed { kind, file } in survey(tree, &tool, &now, pins) {
         if !matches!(kind, Kind::Own | Kind::Edited) {
             generated.push(file.path.clone());
         }
@@ -213,7 +219,7 @@ pub fn align(tree: &impl Tree, add: Option<&str>) -> Result<Plan, Vec<Fault>> {
             }
         }
     }
-    for pin in drift::pins(tree, &generated) {
+    for pin in drift::pins(tree, &generated, pins) {
         plan.findings.push(Finding {
             finding: pin.finding,
             fix: pin.fix,
@@ -269,7 +275,7 @@ mod tests {
                 _ => file,
             })
             .collect();
-        let plan = align(&Written(&files), None).unwrap();
+        let plan = align(&Written(&files), None, &Pins::current()).unwrap();
         let written: Vec<&str> = plan.files.iter().map(|f| f.path.as_str()).collect();
         assert!(written.is_empty(), "{written:?}");
     }

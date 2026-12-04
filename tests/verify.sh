@@ -2,7 +2,8 @@
 # Exercises ./verify.sh with a stand-in brew and a stand-in cargo-flux: it
 # checks only with Homebrew's sunfmin/tap/flux-toolchain installed and the
 # newest the tap has, the tap read fresh, and it runs the tap's cargo-flux,
-# ahead of any an older install left in ~/.cargo/bin, once per Flux crate.
+# ahead of any an older install left in ~/.cargo/bin, once per Flux crate,
+# only while the tree pins the Flux crates at the revision it was built from.
 # It also holds the tree to what that Flux reads: no `check_overflow`, and no
 # pin of cargo-flux, fixpoint or z3 left to read. Nothing is fetched or built.
 set -eu
@@ -34,6 +35,14 @@ cp "$root/verify.sh" "$tmp/repo/verify.sh"
 printf '[package]\nname = "one"\n\n[package.metadata.flux]\nenabled = true\n' >"$tmp/repo/crates/one/Cargo.toml"
 printf '[package]\nname = "two"\n\n[package.metadata.flux]\nenabled = true\n' >"$tmp/repo/crates/two/Cargo.toml"
 printf '[package]\nname = "plain"\n' >"$tmp/repo/crates/plain/Cargo.toml"
+# The toolchain was built from Flux 4444…, the revision the tree pins.
+built=$(printf '4%.0s' $(seq 40))
+mkdir -p "$tmp/prefix/share/flux-toolchain"
+printf '{\n  "nightly": "nightly-2026-11-28",\n  "flux": "%s",\n  "rust": "nightly-2026-11-23"\n}\n' "$built" >"$tmp/prefix/share/flux-toolchain/inputs.json"
+pin() {
+    printf '[workspace.dependencies]\nflux-core = { git = "https://github.com/flux-rs/flux.git", rev = "%s" }\nflux-rs = { git = "https://github.com/flux-rs/flux.git", rev = "%s" }\n' "$1" "$2" >"$tmp/repo/Cargo.toml"
+}
+pin "$built" "$built"
 
 # The stand-in brew keeps what is installed in $BREW/installed, and the newest
 # the tap has, as last read, in $BREW/newest; `update` reads the tap's newest
@@ -97,6 +106,22 @@ asked "tap cargo-flux flux --message-format=json-render-diagnostics --manifest-p
 asked "tap cargo-flux flux --message-format=json-render-diagnostics --manifest-path crates/two/Cargo.toml"
 grep -q plain "$tmp/log" && fail "a crate that does not enable Flux was checked"
 grep -qxF "verify: checking crates/one" "$tmp/out" || fail "did not say which crate it checks"
+
+# A tree that pins a Flux crate at another revision than the toolchain was
+# built from: the run names both and the fix, and checks nothing.
+other=$(printf '5%.0s' $(seq 40))
+pin "$built" "$other"
+verify && fail "a run checked a tree that pins Flux at another revision than the toolchain's"
+said "Cargo.toml pins Flux at $other, and sunfmin/tap/flux-toolchain was built from $built"
+said "rev = \"$built\""
+grep -q "tap cargo-flux" "$tmp/log" && fail "a tree pinned at another Flux was checked"
+pin "$built" "$built"
+# A toolchain that records no revision is compared with nothing: the run
+# says so, and checks nothing.
+mv "$tmp/prefix/share/flux-toolchain/inputs.json" "$tmp/inputs.json"
+verify && fail "a run checked with a toolchain that names no Flux revision"
+said "names no Flux revision"
+mv "$tmp/inputs.json" "$tmp/prefix/share/flux-toolchain/inputs.json"
 
 verify first || fail "a run of one name failed"
 asked "tap cargo-flux flux check --only-check=def:first --message-format=json-render-diagnostics --manifest-path crates/one/Cargo.toml"
