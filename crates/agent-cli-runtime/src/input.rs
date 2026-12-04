@@ -5,7 +5,9 @@
 //! `version`, which its producer prints by [`Stamped`]; [`read`] refuses
 //! another kind, another version, and any field its type does not have.
 
-use std::io::Read;
+use std::{borrow::Cow, io::Read};
+
+use schemars::{JsonSchema, Schema, SchemaGenerator};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::DeserializeOwned};
 use serde_json::{Map, Value};
@@ -41,6 +43,37 @@ impl<T: Format> Serialize for Stamped<T> {
         fields.insert(String::from("kind"), Value::from(T::KIND));
         fields.insert(String::from("version"), Value::from(T::VERSION));
         fields.serialize(serializer)
+    }
+}
+
+/// Its schema is `T`'s, `kind` and `version` beside its fields, each the one
+/// value `T` names.
+impl<T: Format + JsonSchema> JsonSchema for Stamped<T> {
+    fn schema_name() -> Cow<'static, str> {
+        format!("Stamped_{}", T::schema_name()).into()
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let mut schema = T::json_schema(generator);
+        let stamp = [
+            ("kind", Value::from(T::KIND)),
+            ("version", Value::from(T::VERSION)),
+        ];
+        let object = schema.ensure_object();
+        for (field, value) in stamp {
+            if let Value::Object(properties) = object
+                .entry("properties")
+                .or_insert(Value::Object(Map::new()))
+            {
+                properties.insert(field.to_owned(), serde_json::json!({ "const": value }));
+            }
+            if let Value::Array(required) =
+                object.entry("required").or_insert(Value::Array(Vec::new()))
+            {
+                required.push(Value::from(field));
+            }
+        }
+        schema
     }
 }
 

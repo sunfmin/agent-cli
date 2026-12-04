@@ -11,14 +11,22 @@
 use std::{net::SocketAddr, sync::Arc, thread};
 
 use clap::{ArgMatches, Command};
+use schemars::{JsonSchema, generate::SchemaSettings};
 use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Map, Value, json};
 
 #[cfg(feature = "stream")]
 use crate::stream::Events;
-use crate::{Outcome, Refusal, Refused, api_item, listen, path_of, route};
+use crate::{
+    Entry, JSON, METHOD, NDJSON, Outcome, Refusal, Refused, api_item, code_schema, listen, path_of,
+    route,
+};
 
 /// The tool's HTTP API: one path per command of its clap tree.
 pub struct Api {
+    /// The tool's name, version and the first line of its help, as
+    /// `help openapi` names it.
+    info: Value,
     /// Each command's path and the first line of its help, in the tree's
     /// order.
     commands: Vec<(String, String)>,
@@ -34,7 +42,14 @@ impl Api {
     pub fn new(command: &Command, local: &[&str]) -> Api {
         let mut commands = Vec::new();
         walk(command, &mut Vec::new(), local, &mut commands);
+        let about = command.get_about().map(ToString::to_string);
+        let info = json!({
+            "title": command.get_name(),
+            "version": command.get_version().unwrap_or_default(),
+            "description": about.unwrap_or_default(),
+        });
         Api {
+            info,
             commands,
             streams: Vec::new(),
         }
@@ -56,6 +71,57 @@ impl Api {
     /// Every command's path.
     pub fn paths(&self) -> Vec<String> {
         self.commands.iter().map(|(path, _)| path.clone()).collect()
+    }
+
+    /// `<name> help openapi`: the same paths as an OpenAPI 3.1 document. Its
+    /// schemas are derived by `schemars` from the tool's types, `Q` its
+    /// `Request` and `A` its `Answer`: each command's operation, its id the
+    /// path and its summary the line, takes a `Q` and answers an `A`, and
+    /// any status from 400 up a `Refusal`, the runtime's refused shape, its
+    /// codes the runtime's and then `own`, the tool's refusal table. A
+    /// stream's bodies are NDJSON: the `Q` as the first line, then its
+    /// input; its events, then the `A` as the last line.
+    pub fn openapi<Q: JsonSchema, A: JsonSchema>(&self, own: &[Entry]) -> Value {
+        let settings = SchemaSettings::draft2020_12().with(|settings| {
+            settings.definitions_path = "/components/schemas".into();
+            settings.meta_schema = None;
+        });
+        let mut generator = settings.into_generator();
+        let request = generator.subschema_for::<Q>();
+        let answer = generator.subschema_for::<A>();
+        let mut schemas = generator.take_definitions(true);
+        schemas.insert("Refusal".to_owned(), refusal_schema(own));
+        let refused = json!({
+            "description": "The command was refused.",
+            "content": { JSON: { "schema": { "$ref": "#/components/schemas/Refusal" } } },
+        });
+        let mut paths = Map::new();
+        for (path, line) in &self.commands {
+            let content = if self.is_stream(path) { NDJSON } else { JSON };
+            let operation = json!({
+                "operationId": path,
+                "summary": line,
+                "requestBody": {
+                    "required": true,
+                    "content": { content: { "schema": request } },
+                },
+                "responses": {
+                    "200": {
+                        "description": "The command's answer.",
+                        "content": { content: { "schema": answer } },
+                    },
+                    "4XX": refused,
+                    "5XX": refused,
+                },
+            });
+            paths.insert(path.clone(), json!({ METHOD.to_lowercase(): operation }));
+        }
+        json!({
+            "openapi": "3.1.0",
+            "info": self.info,
+            "paths": paths,
+            "components": { "schemas": schemas },
+        })
     }
 
     /// `<name> help api`: a Markdown list, one item per command, its method
@@ -333,8 +399,7 @@ pub(crate) fn respond<A: Serialize + Outcome>(
             (refused.http_status(), serde_json::to_string(&refused))
         }
     };
-    let json = tiny_http::Header::from_bytes("Content-Type", "application/json")
-        .expect("a header of ASCII");
+    let json = tiny_http::Header::from_bytes("Content-Type", JSON).expect("a header of ASCII");
     let response = tiny_http::Response::from_string(body.unwrap_or_default())
         .with_status_code(status)
         .with_header(json);
@@ -396,7 +461,7 @@ pub fn call_with<Q: Serialize, A: DeserializeOwned>(
         server: server.to_owned(),
         message: error.to_string(),
     };
-    let mut post = agent.post(&url).header("Content-Type", "application/json");
+    let mut post = agent.post(&url).header("Content-Type", JSON);
     for (name, value) in headers {
         post = post.header(*name, *value);
     }
@@ -409,4 +474,20 @@ pub fn call_with<Q: Serialize, A: DeserializeOwned>(
         status,
         message: format!("{error}: {body}"),
     })
+}
+
+/// The schema of a refused answer of the tool: the runtime's [`Refused`],
+/// each fault's code one of the runtime's codes or of `own`.
+fn refusal_schema(own: &[Entry]) -> Value {
+    let settings = SchemaSettings::draft2020_12().with(|settings| {
+        settings.inline_subschemas = true;
+    });
+    let mut refusal = Refused::json_schema(&mut settings.into_generator()).to_value();
+    let code = "/properties/faults/items/properties/code";
+    if let Some(Value::Object(schema)) = refusal.pointer_mut(code)
+        && let Value::Object(codes) = code_schema(own).to_value()
+    {
+        schema.extend(codes);
+    }
+    refusal
 }

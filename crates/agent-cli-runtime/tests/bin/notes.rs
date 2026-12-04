@@ -21,12 +21,13 @@ use agent_cli_runtime::{
     stream::{self, Events},
 };
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// Keeps notes.
 #[derive(Parser)]
-#[command(name = "notes", disable_help_subcommand = true)]
+#[command(name = "notes", version, disable_help_subcommand = true)]
 struct Cli {
     /// Where the store is.
     #[arg(long, global = true)]
@@ -52,7 +53,8 @@ enum Command {
     /// Works with jobs.
     #[command(subcommand)]
     Job(JobCommand),
-    /// Shows a topic; `help api` lists the HTTP API.
+    /// Shows a topic; `help api` lists the HTTP API, `help openapi` answers it
+    /// as an OpenAPI document.
     Help { topic: String },
     /// Serves the notes.
     Serve {
@@ -108,7 +110,7 @@ enum DbCommand {
 }
 
 /// A command as data: what `handle` answers.
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "command", rename_all = "snake_case")]
 enum Request {
     NoteAdd {
@@ -130,7 +132,7 @@ enum Request {
 }
 
 /// What a command answers.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 enum Answer {
     Refused(Refused),
@@ -413,6 +415,10 @@ fn main() -> ExitCode {
             return streamed(&path, Request::Job(command));
         }
         Command::Job(command) => transport(&path, Request::Job(command)),
+        Command::Help { topic } if topic == "openapi" => {
+            print(&api().openapi::<Request, Answer>(&[]));
+            return ExitCode::SUCCESS;
+        }
         Command::Help { topic } => {
             assert_eq!(topic, "api");
             print!("{}", api().markdown());

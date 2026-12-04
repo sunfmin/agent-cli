@@ -94,10 +94,7 @@ mod http {
     use serde::{Serialize, de::DeserializeOwned};
 
     use super::{CHUNK, Events, here};
-    use crate::{Outcome, REFUSED, Refusal, Refused};
-
-    /// The content type of a stream's bodies.
-    const NDJSON: &str = "application/x-ndjson";
+    use crate::{NDJSON, Outcome, REFUSED, Refusal, Refused};
 
     /// Carries the stream command `request`, at `path`, to the server at
     /// `server` (`http://127.0.0.1:7878`): its body is the request as one

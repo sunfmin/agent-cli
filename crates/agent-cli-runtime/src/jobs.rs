@@ -12,6 +12,7 @@
 //! [`Jobs`] and [`Steps`] are the feature `jobs`'s.
 
 use clap::{Args, Subcommand};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{Outcome, Refused, TIMED_OUT, Undo};
@@ -27,7 +28,7 @@ pub(crate) use run::{STEPS, VERSION};
 /// mounts it as `#[command(subcommand)] Job(JobCommand)` and hands it to
 /// [`Jobs::answer`], but `follow`, a stream command, to [`Jobs::follow`].
 /// `run` is the binary's own: it never sends it to a server.
-#[derive(Clone, Debug, PartialEq, Eq, Subcommand, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Subcommand, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "verb", rename_all = "snake_case")]
 pub enum JobCommand {
     /// Lists every job, oldest first, each as `job show` answers it.
@@ -104,7 +105,7 @@ pub enum JobCommand {
 }
 
 /// The flags of every job command: `--wait` and `--timeout`.
-#[derive(Args, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Args, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Wait {
     /// Waits for the job to end and answers what the command answers,
     /// instead of answering it queued.
@@ -117,7 +118,7 @@ pub struct Wait {
 }
 
 /// A job, as `job show` answers it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JobState {
     /// Its id.
@@ -156,7 +157,7 @@ fn is_false(value: &bool) -> bool {
 }
 
 /// `job list`'s answer.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JobList {
     /// Every job, oldest first.
@@ -164,7 +165,7 @@ pub struct JobList {
 }
 
 /// `job run`'s answer.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Ran {
     /// The id of each job it ran, in order.
@@ -173,7 +174,7 @@ pub struct Ran {
 
 /// What a job command answers besides its command's own answer: the tool's
 /// `Answer` holds it as a variant, ahead of any that would read its JSON.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Reply {
     /// One job.

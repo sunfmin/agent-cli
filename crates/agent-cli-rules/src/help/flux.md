@@ -17,7 +17,7 @@ A pure crate opts in with `[package.metadata.flux]`, and the gate requires every
 
 ## When a function does not verify
 
-No exemptions. Never add `#[flux::trusted]`, `#[flux::ignore]` or their equivalents, never move a function out of a pure crate to escape the check, and never edit the gate or `verify.sh` to accept a non-zero count: an exempted function is unproved while the count says otherwise.
+No exemptions. Never add `#[flux::trusted]`, `#[flux::ignore]` or their equivalents, never move a function out of a pure crate to escape the check, and never edit the gate or `verify.sh` to accept a non-zero count: an exempted function is unproved while the count says otherwise. Never hide code behind `cfg(not(flux))` either: `verify.sh --gate` refuses it, but for `#[cfg_attr(not(flux), derive(schemars::JsonSchema))]`, whose generated code unwraps a JSON literal Flux cannot prove and which the crate itself never calls.
 
 - Read the failing obligation: which refinement, at which call.
 - Strengthen the precondition the caller can prove, split the function so each part states what it needs, or change the type so the bad case cannot be built.

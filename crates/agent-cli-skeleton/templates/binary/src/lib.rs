@@ -201,6 +201,7 @@ enum Command {
     /// `{{name}} help all` shows the whole manual. With no topic it answers what `{{name}} --help` does.
     // {{#serve}}
     /// `{{name}} help api` lists the HTTP API: each command's path, in a build with `serve` or `remote`.
+    /// `{{name}} help openapi` answers it as an OpenAPI 3.1 document, its schemas derived from `Request` and `Answer`.
     // {{/serve}}
     #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
     Help {
@@ -410,8 +411,14 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         Command::Help { topic } => {
             // {{#serve}}
             #[cfg(any(feature = "serve", feature = "remote"))]
-            if topic.as_deref() == Some("api") {
-                return Printed::Help(api().markdown());
+            match topic.as_deref() {
+                Some("api") => return Printed::Help(api().markdown()),
+                Some("openapi") => {
+                    let own = <Refusal as agent_help::Table>::ENTRIES;
+                    let openapi = api().openapi::<Request, Answer>(own);
+                    return Printed::Help(format!("{openapi}\n"));
+                }
+                _ => {}
             }
             // {{/serve}}
             let markdown = match topic {

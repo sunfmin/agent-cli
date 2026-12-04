@@ -1,6 +1,9 @@
 //! What `{{name}}` decides: each command as data (a `Request`), what it
 //! answers (an `Answer`) and why it refuses (a `Refusal`). Pure: no I/O;
-//! Flux checks every function, none trusted or ignored.
+//! Flux checks every function, none trusted or ignored. Only each type's
+//! JSON Schema, for `help openapi`, is derived where Flux does not look:
+//! `schemars` unwraps a JSON literal Flux cannot prove, and `verify.sh
+//! --gate` refuses any other code behind `not(flux)`.
 
 // Flux's refinements of the standard library: without them a slice has no
 // length Flux knows of. Both are empty outside Flux.
@@ -39,6 +42,7 @@ pub const STEPS: &[&str] =
 
 /// A command, as data: what the binary parsed, and the body of its HTTP call.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(not(flux), derive(schemars::JsonSchema))]
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum Request {
     /// `{{name}} doctor`.
@@ -72,6 +76,7 @@ pub enum Request {
 
 /// What a command answers: the one JSON object it prints.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(not(flux), derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum Answer {
     /// `doctor`'s answer: each finding with its fix.
@@ -128,6 +133,7 @@ pub enum Answer {
 /// `--dry-run`, would), and, when it did, its undo (`agent-cli help
 /// state`). `get` reads it (`agent-cli help compose`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(not(flux), derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Added {
     pub id: i64,
@@ -144,6 +150,7 @@ impl Format for Added {
 // {{/db}}
 /// What `doctor` found, and the line that fixes it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(not(flux), derive(schemars::JsonSchema))]
 pub struct Finding {
     pub finding: String,
     pub fix: String,
@@ -151,6 +158,7 @@ pub struct Finding {
 
 /// One reason a command was refused: its code, what happened, its fix.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(not(flux), derive(schemars::JsonSchema))]
 pub struct Fault {
     pub code: Refusal,
     pub message: String,
@@ -159,6 +167,7 @@ pub struct Fault {
 
 /// Why `{{name}}` refused a command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, agent_help::Help)]
+#[cfg_attr(not(flux), derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {
     /// The arguments do not parse: the message names what is wrong, and the command's `--help` says what it takes.
