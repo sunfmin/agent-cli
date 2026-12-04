@@ -23,13 +23,9 @@ mod postgres;
 #[cfg(all(feature = "session", feature = "db"))]
 mod sqlite;
 #[cfg(feature = "session")]
-pub(crate) use issue::VERSION;
-#[cfg(feature = "session")]
 pub use issue::{Bearer, Sessions};
-#[cfg(all(feature = "session", feature = "postgres"))]
-pub(crate) use postgres::STEPS as POSTGRES_STEPS;
-#[cfg(all(feature = "session", feature = "db"))]
-pub(crate) use sqlite::STEPS as SQLITE_STEPS;
+#[cfg(feature = "session")]
+pub(crate) use issue::{STEPS, VERSION};
 
 #[cfg(all(feature = "session", not(any(feature = "db", feature = "postgres"))))]
 compile_error!("sessions are kept in the tool's store: take `db` or `postgres` beside `session`");

@@ -3,26 +3,10 @@
 //! writes, locks the rows it reads first (`FOR UPDATE`), so servers sharing
 //! the store rotate a refresh token once.
 
-use super::issue::{Ledger, Next, Row};
-use crate::{Held, Refresh, Refusal, pg::Store, store_failed as failed};
+use postgres::GenericClient;
 
-/// The runtime's own migration steps, run after the tool's on every open.
-/// Only ever appended.
-pub(crate) const STEPS: &[&str] = &["CREATE TABLE session_refresh (
-        hash text PRIMARY KEY,
-        chain text NOT NULL,
-        user_id text NOT NULL,
-        expires bigint NOT NULL,
-        used boolean NOT NULL DEFAULT false,
-        revoked boolean NOT NULL DEFAULT false
-    );
-    CREATE INDEX session_refresh_chain ON session_refresh (chain);
-    CREATE INDEX session_refresh_user ON session_refresh (user_id);
-    CREATE INDEX session_refresh_expires ON session_refresh (expires);
-    CREATE TABLE session_revoked (
-        user_id text PRIMARY KEY,
-        not_before bigint NOT NULL
-    );"];
+use super::issue::{Ledger, Next, Row};
+use crate::{Held, Refresh, Refusal, pg::Store, refresh, store_failed as failed};
 
 impl Ledger for Store {
     fn keep(&mut self, row: &Row<'_>, now: i64) -> Result<(), Refusal> {
@@ -30,13 +14,7 @@ impl Ledger for Store {
         transaction
             .execute("DELETE FROM session_refresh WHERE expires <= $1", &[&now])
             .map_err(failed)?;
-        transaction
-            .execute(
-                "INSERT INTO session_refresh (hash, chain, user_id, expires) \
-                 VALUES ($1, $2, $3, $4)",
-                &[&row.hash, &row.chain, &row.user, &row.expires],
-            )
-            .map_err(failed)?;
+        insert(&mut transaction, row)?;
         transaction.commit().map_err(failed)
     }
 
@@ -44,7 +22,7 @@ impl Ledger for Store {
         &mut self,
         hash: &str,
         next: &Next<'_>,
-        decide: &dyn Fn(Held) -> Result<Refresh, Refusal>,
+        now: i64,
     ) -> Result<Option<(Refresh, String)>, Refusal> {
         let mut transaction = self.client().transaction().map_err(failed)?;
         let Some(row) = transaction
@@ -58,11 +36,12 @@ impl Ledger for Store {
             return Ok(None);
         };
         let (chain, user): (String, String) = (row.get(0), row.get(1));
-        let decided = decide(Held {
+        let held = Held {
             expires: row.get(2),
             used: row.get(3),
             revoked: row.get(4),
-        })?;
+        };
+        let decided = refresh(held, now)?;
         match decided {
             Refresh::Rotate => {
                 transaction
@@ -71,13 +50,13 @@ impl Ledger for Store {
                         &[&hash],
                     )
                     .map_err(failed)?;
-                transaction
-                    .execute(
-                        "INSERT INTO session_refresh (hash, chain, user_id, expires) \
-                         VALUES ($1, $2, $3, $4)",
-                        &[&next.hash, &chain, &user, &next.expires],
-                    )
-                    .map_err(failed)?;
+                let row = Row {
+                    hash: next.hash,
+                    chain: &chain,
+                    user: &user,
+                    expires: next.expires,
+                };
+                insert(&mut transaction, &row)?;
             }
             Refresh::EndChain => {
                 transaction
@@ -163,4 +142,15 @@ impl Ledger for Store {
             .map_err(failed)?;
         Ok(row.map(|row| row.get(0)))
     }
+}
+
+/// Keeps `row`, a refresh token's.
+fn insert(client: &mut impl GenericClient, row: &Row<'_>) -> Result<(), Refusal> {
+    client
+        .execute(
+            "INSERT INTO session_refresh (hash, chain, user_id, expires) VALUES ($1, $2, $3, $4)",
+            &[&row.hash, &row.chain, &row.user, &row.expires],
+        )
+        .map(|_| ())
+        .map_err(failed)
 }

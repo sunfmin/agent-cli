@@ -9,25 +9,8 @@ use super::issue::{Ledger, Next, Row};
 use crate::{
     Held, Refresh, Refusal,
     db::{Store, failed},
+    refresh,
 };
-
-/// The runtime's own migration steps, run after the tool's on every open.
-/// Only ever appended.
-pub(crate) const STEPS: &[&str] = &["CREATE TABLE session_refresh (
-        hash TEXT PRIMARY KEY,
-        chain TEXT NOT NULL,
-        user_id TEXT NOT NULL,
-        expires INTEGER NOT NULL,
-        used INTEGER NOT NULL DEFAULT 0,
-        revoked INTEGER NOT NULL DEFAULT 0
-    );
-    CREATE INDEX session_refresh_chain ON session_refresh (chain);
-    CREATE INDEX session_refresh_user ON session_refresh (user_id);
-    CREATE INDEX session_refresh_expires ON session_refresh (expires);
-    CREATE TABLE session_revoked (
-        user_id TEXT PRIMARY KEY,
-        not_before INTEGER NOT NULL
-    );"];
 
 impl Ledger for Store {
     fn keep(&mut self, row: &Row<'_>, now: i64) -> Result<(), Refusal> {
@@ -38,13 +21,7 @@ impl Ledger for Store {
         transaction
             .execute("DELETE FROM session_refresh WHERE expires <= ?1", [now])
             .map_err(failed)?;
-        transaction
-            .execute(
-                "INSERT INTO session_refresh (hash, chain, user_id, expires) \
-                 VALUES (?1, ?2, ?3, ?4)",
-                (row.hash, row.chain, row.user, row.expires),
-            )
-            .map_err(failed)?;
+        insert(&transaction, row)?;
         transaction.commit().map_err(failed)
     }
 
@@ -52,7 +29,7 @@ impl Ledger for Store {
         &mut self,
         hash: &str,
         next: &Next<'_>,
-        decide: &dyn Fn(Held) -> Result<Refresh, Refusal>,
+        now: i64,
     ) -> Result<Option<(Refresh, String)>, Refusal> {
         let transaction = self
             .connection()
@@ -77,7 +54,7 @@ impl Ledger for Store {
         let Some((chain, user, held)) = found else {
             return Ok(None);
         };
-        let decided = decide(held)?;
+        let decided = refresh(held, now)?;
         match decided {
             Refresh::Rotate => {
                 transaction
@@ -86,13 +63,13 @@ impl Ledger for Store {
                         [hash],
                     )
                     .map_err(failed)?;
-                transaction
-                    .execute(
-                        "INSERT INTO session_refresh (hash, chain, user_id, expires) \
-                         VALUES (?1, ?2, ?3, ?4)",
-                        (next.hash, &chain, &user, next.expires),
-                    )
-                    .map_err(failed)?;
+                let row = Row {
+                    hash: next.hash,
+                    chain: &chain,
+                    user: &user,
+                    expires: next.expires,
+                };
+                insert(&transaction, &row)?;
             }
             Refresh::EndChain => {
                 transaction
@@ -185,4 +162,15 @@ impl Ledger for Store {
             .optional()
             .map_err(failed)
     }
+}
+
+/// Keeps `row`, a refresh token's.
+fn insert(connection: &rusqlite::Connection, row: &Row<'_>) -> Result<(), Refusal> {
+    connection
+        .execute(
+            "INSERT INTO session_refresh (hash, chain, user_id, expires) VALUES (?1, ?2, ?3, ?4)",
+            (row.hash, row.chain, row.user, row.expires),
+        )
+        .map(|_| ())
+        .map_err(failed)
 }

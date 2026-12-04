@@ -403,9 +403,6 @@ impl Answer {
             // {{#jobs}}
             Answer::Job(reply) => ExitCode::bounded(reply.exit_code()),
             // {{/jobs}}
-            // {{#session}}
-            Answer::Session(reply) => ExitCode::bounded(reply.exit_code()),
-            // {{/session}}
             _ => ExitCode::ANSWERED,
         }
     }
@@ -429,9 +426,6 @@ impl Outcome for Answer {
             // {{#jobs}}
             Answer::Job(reply) => reply.http_status(),
             // {{/jobs}}
-            // {{#session}}
-            Answer::Session(reply) => reply.http_status(),
-            // {{/session}}
             _ => 200,
         }
     }

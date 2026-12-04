@@ -52,7 +52,7 @@ impl Store {
         #[cfg(feature = "session")]
         migrate(
             &mut connection,
-            crate::session::SQLITE_STEPS,
+            crate::session::STEPS,
             Kept::Config(crate::session::VERSION),
         )?;
         Ok(Store { connection })

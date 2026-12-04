@@ -23,13 +23,31 @@ use sha2::{Digest, Sha256};
 
 use super::{Ended, ISSUED_IRREVERSIBLE, Issued, Reply, SessionCommand};
 use crate::{
-    ACCESS_MS, Held, KEY_MIN, REFRESH_MS, Refresh, Refusal, Refused, SESSION_OPEN, Undo, admits,
-    env_name, expiry, hex, not_before, refresh, serve::Authenticator, serve::Headers, session_keys,
+    ACCESS_MS, KEY_MIN, REFRESH_MS, Refresh, Refusal, Refused, SESSION_OPEN, Undo, admits,
+    env_name, expiry, hex, not_before, serve::Authenticator, serve::Headers, session_keys,
 };
 
 /// The key of `runtime_config` that holds the version of the session
 /// tables' steps, each store's own.
 pub(crate) const VERSION: &str = "session.version";
+
+/// The runtime's own migration steps of the session tables, run after the
+/// tool's on every open, in SQL both stores take. Only ever appended.
+pub(crate) const STEPS: &[&str] = &["CREATE TABLE session_refresh (
+        hash text PRIMARY KEY,
+        chain text NOT NULL,
+        user_id text NOT NULL,
+        expires bigint NOT NULL,
+        used boolean NOT NULL DEFAULT false,
+        revoked boolean NOT NULL DEFAULT false
+    );
+    CREATE INDEX session_refresh_chain ON session_refresh (chain);
+    CREATE INDEX session_refresh_user ON session_refresh (user_id);
+    CREATE INDEX session_refresh_expires ON session_refresh (expires);
+    CREATE TABLE session_revoked (
+        user_id text PRIMARY KEY,
+        not_before bigint NOT NULL
+    );"];
 
 /// The session tables of one open store: each method one statement, or one
 /// transaction that locks the rows it reads before it writes, so servers
@@ -39,7 +57,7 @@ pub(super) trait Ledger {
     /// Keeps `row`, a refresh token's, and drops the rows expired at `now`.
     fn keep(&mut self, row: &Row<'_>, now: i64) -> Result<(), Refusal>;
     /// In one transaction: the row of the refresh token whose hash is
-    /// `hash`, locked, then what `decide` answers of it: on
+    /// `hash`, locked, then what [`crate::refresh`] decides of it at `now`: on
     /// [`Refresh::Rotate`] the row is marked used and `next` kept, on its
     /// chain and user; on [`Refresh::EndChain`] its chain is ended. What it
     /// decided, and the token's user; none when no row has it.
@@ -47,7 +65,7 @@ pub(super) trait Ledger {
         &mut self,
         hash: &str,
         next: &Next<'_>,
-        decide: &dyn Fn(Held) -> Result<Refresh, Refusal>,
+        now: i64,
     ) -> Result<Option<(Refresh, String)>, Refusal>;
     /// Ends the chain of the refresh token whose hash is `hash`, unless
     /// `dry_run`: none when no row has it, else whether it was still live.
@@ -220,8 +238,7 @@ impl Sessions {
             hash: &next_hash,
             expires: expiry(now, self.refresh_ms),
         };
-        let decide = |held: Held| refresh(held, now);
-        match self.store()?.refresh(&hash(token), &following, &decide)? {
+        match self.store()?.refresh(&hash(token), &following, now)? {
             Some((Refresh::Rotate, user)) => Ok(self.issued(&user, next, following.expires, now)),
             Some((Refresh::EndChain, _)) => Err(Refusal::RefreshReused),
             None => Err(unknown_refresh()),

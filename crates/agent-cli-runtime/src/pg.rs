@@ -49,7 +49,7 @@ impl Store {
         #[cfg(feature = "session")]
         migrate(
             &mut client,
-            crate::session::POSTGRES_STEPS,
+            crate::session::STEPS,
             Kept::Config(crate::session::VERSION),
         )?;
         Ok(Store { client })

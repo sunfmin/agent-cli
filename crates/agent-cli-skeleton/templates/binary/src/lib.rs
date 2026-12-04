@@ -592,11 +592,8 @@ fn serve(process: service::Process, listen: &str) -> Printed {
     };
     // {{/session}}
     // {{#session}}
-    let bearer = match service::bearer(&process) {
-        Ok(bearer) => bearer,
-        Err(refusal) => return Printed::Answer(refusal.into()),
-    };
-    let server = match agent_cli_runtime::serve::Server::guarded(listen, bearer) {
+    let guarded = |bearer| agent_cli_runtime::serve::Server::guarded(listen, bearer);
+    let server = match service::bearer(&process).and_then(guarded) {
         Ok(server) => server,
         Err(refusal) => return Printed::Answer(refusal.into()),
     };
