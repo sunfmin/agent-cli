@@ -264,10 +264,9 @@ fn as_child() {
 #[test]
 fn a_cluster_left_by_a_dead_process_is_stopped_by_the_next_start() {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/postgres.sh");
-    let mut gone = Command::new("true").spawn().unwrap();
-    let dead = gone.id();
-    gone.wait().unwrap();
-    let left = std::env::temp_dir().join(format!("acr-pg-{dead}-left"));
+    // Its owner lives while it starts, so no other test's start reaps it.
+    let mut owner = Command::new("sleep").arg("60").spawn().unwrap();
+    let left = std::env::temp_dir().join(format!("acr-pg-{}-left", owner.id()));
     let _ = std::fs::remove_dir_all(&left);
     let started = Command::new("sh")
         .arg(&script)
@@ -277,6 +276,8 @@ fn a_cluster_left_by_a_dead_process_is_stopped_by_the_next_start() {
         .unwrap();
     assert!(started.status.success(), "{started:?}");
     assert!(left.join("data/postmaster.pid").exists());
+    owner.kill().unwrap();
+    owner.wait().unwrap();
     let _next = cluster::start("next");
     assert!(!left.exists(), "{} is still there", left.display());
 }

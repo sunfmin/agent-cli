@@ -363,24 +363,22 @@ pub fn plan(
 /// without `postgres`; a fault for each name that is none, and one when it
 /// names both stores.
 fn capabilities(with: &[String], faults: &mut Vec<Fault>) -> Vec<Capability> {
-    let mut named = [false; 5];
-    'names: for name in with {
-        for (index, (capability, _)) in CAPABILITIES.iter().enumerate() {
-            if let (true, Some(slot)) = (*capability == name.as_str(), named.get_mut(index)) {
-                *slot = true;
-                continue 'names;
-            }
+    for name in with {
+        if !CAPABILITIES
+            .iter()
+            .any(|(capability, _)| *capability == name)
+        {
+            faults.push(Fault {
+                code: Refusal::UnknownCapability,
+                message: format!("--with names `{name}`, which is no capability"),
+                fix: String::from(
+                    "choose from db, postgres, serve, jobs and stream, comma-separated",
+                ),
+            });
         }
-        faults.push(Fault {
-            code: Refusal::UnknownCapability,
-            message: format!("--with names `{name}`, which is no capability"),
-            fix: String::from("choose from db, postgres, serve, jobs and stream, comma-separated"),
-        });
     }
-    let db = named.first() == Some(&true);
-    let postgres = named.get(1) == Some(&true);
-    let jobs = named.get(3) == Some(&true);
-    if db && postgres {
+    let postgres = names(with, "postgres");
+    if names(with, "db") && postgres {
         faults.push(Fault {
             code: Refusal::TwoStores,
             message: String::from(
@@ -392,14 +390,19 @@ fn capabilities(with: &[String], faults: &mut Vec<Fault>) -> Vec<Capability> {
         });
     }
     let mut chosen = Vec::new();
-    for (index, capability) in CAPABILITIES.iter().enumerate() {
+    for capability in CAPABILITIES {
         // `jobs` brings a store: `db`, unless it has `postgres`.
-        let jobs_needs_db = index == 0 && jobs && !postgres;
-        if named.get(index) == Some(&true) || jobs_needs_db {
-            chosen.push(*capability);
+        let brought = capability.0 == "db" && names(with, "jobs") && !postgres;
+        if names(with, capability.0) || brought {
+            chosen.push(capability);
         }
     }
     chosen
+}
+
+/// Whether `with` names `capability`.
+fn names(with: &[String], capability: &str) -> bool {
+    with.iter().any(|name| name == capability)
 }
 
 /// Every file of the skeleton, filled for `tool` pinned to `pins`, each as

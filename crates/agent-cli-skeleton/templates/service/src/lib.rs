@@ -187,7 +187,6 @@ fn export(process: &Process) -> Result<Answer, Refusal> {
         tables: export["tables"].clone(),
     })
 }
-// {{#db}}
 
 /// `add`: one transaction reads what the store holds for `text` and for
 /// `id`, the core decides the answer, and the entry is written unless it is
@@ -195,6 +194,7 @@ fn export(process: &Process) -> Result<Answer, Refusal> {
 /// write: its answer is the write's.
 fn add(process: &Process, text: &str, id: Option<i64>, dry_run: bool) -> Result<Answer, Refusal> {
     let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
+    // {{#db}}
     let transaction = write(&mut store, dry_run)?;
     let (existing, next, taken) = transaction
         .query_row(
@@ -204,14 +204,36 @@ fn add(process: &Process, text: &str, id: Option<i64>, dry_run: bool) -> Result<
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .map_err(failed)?;
+    // {{/db}}
+    // {{#postgres}}
+    let mut transaction = write(&mut store, dry_run)?;
+    let row = transaction
+        .query_one(
+            "SELECT (SELECT id FROM entry WHERE text = $1), coalesce(max(id), 0) + 1, \
+             EXISTS (SELECT 1 FROM entry WHERE id = $2) FROM entry",
+            &[&text, &id],
+        )
+        .map_err(failed)?;
+    let (existing, next, taken) = (
+        row.try_get(0).map_err(failed)?,
+        row.try_get(1).map_err(failed)?,
+        row.try_get(2).map_err(failed)?,
+    );
+    // {{/postgres}}
     let answer = Answer::added(existing, next, id, taken);
     if let (false, Answer::Added(Stamped(added))) = (dry_run, &answer)
         && added.changed
     {
         transaction
             .execute(
+                // {{#db}}
                 "INSERT INTO entry (id, text) VALUES (?1, ?2)",
                 rusqlite::params![added.id, text],
+                // {{/db}}
+                // {{#postgres}}
+                "INSERT INTO entry (id, text) VALUES ($1, $2)",
+                &[&added.id, &text],
+                // {{/postgres}}
             )
             .map_err(failed)?;
         transaction.commit().map_err(failed)?;
@@ -224,17 +246,29 @@ fn add(process: &Process, text: &str, id: Option<i64>, dry_run: bool) -> Result<
 /// `dry_run` the same reads and the same decision, and no write.
 fn remove(process: &Process, id: i64, dry_run: bool) -> Result<Answer, Refusal> {
     let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
+    // {{#db}}
     let transaction = write(&mut store, dry_run)?;
     let text = text(&transaction, id)?;
+    // {{/db}}
+    // {{#postgres}}
+    let mut transaction = write(&mut store, dry_run)?;
+    let text = text(&mut transaction, id)?;
+    // {{/postgres}}
     let answer = Answer::removed(id, text.as_deref());
     if let (false, Answer::Removed(Added { changed: true, .. })) = (dry_run, &answer) {
         transaction
+            // {{#db}}
             .execute("DELETE FROM entry WHERE id = ?1", [id])
+            // {{/db}}
+            // {{#postgres}}
+            .execute("DELETE FROM entry WHERE id = $1", &[&id])
+            // {{/postgres}}
             .map_err(failed)?;
         transaction.commit().map_err(failed)?;
     }
     Ok(answer)
 }
+// {{#db}}
 
 /// The transaction of a write: it takes the lock before it reads, so no
 /// other write comes between its read and its write; a dry run only reads.
@@ -245,13 +279,36 @@ fn write(store: &mut Store, dry_run: bool) -> Result<rusqlite::Transaction<'_>, 
         .transaction_with_behavior(behavior)
         .map_err(failed)
 }
+// {{/db}}
+// {{#postgres}}
+
+/// The transaction of a write: it locks the table before it reads, so no
+/// other write, from this server or another, comes between its read and
+/// its write (`agent-cli help database`); a dry run only reads, and is
+/// rolled back when it is dropped.
+fn write(store: &mut Store, dry_run: bool) -> Result<Transaction<'_>, Refusal> {
+    let mut transaction = store.client().transaction().map_err(failed)?;
+    if !dry_run {
+        transaction
+            .batch_execute("LOCK TABLE entry IN SHARE ROW EXCLUSIVE MODE")
+            .map_err(failed)?;
+    }
+    Ok(transaction)
+}
+// {{/postgres}}
 
 /// `get`: the entry `id`, its text none when it is not there.
 fn get(process: &Process, id: i64) -> Result<Answer, Refusal> {
     let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
+    // {{#db}}
     let text = text(store.connection(), id)?;
+    // {{/db}}
+    // {{#postgres}}
+    let text = text(store.client(), id)?;
+    // {{/postgres}}
     Ok(Answer::Entry { id, text })
 }
+// {{#db}}
 
 /// The text of entry `id`, none when it is not there.
 fn text(connection: &rusqlite::Connection, id: i64) -> Result<Option<String>, Refusal> {
@@ -271,79 +328,6 @@ fn failed(error: rusqlite::Error) -> Refusal {
 }
 // {{/db}}
 // {{#postgres}}
-
-/// `add`: one transaction locks the table, reads what the store holds for
-/// `text` and for `id`, the core decides the answer, and the entry is
-/// written unless it is there. With `dry_run` the same reads and the same
-/// decision, and no write: its answer is the write's.
-fn add(process: &Process, text: &str, id: Option<i64>, dry_run: bool) -> Result<Answer, Refusal> {
-    let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
-    let mut transaction = write(&mut store, dry_run)?;
-    let row = transaction
-        .query_one(
-            "SELECT (SELECT id FROM entry WHERE text = $1), coalesce(max(id), 0) + 1, \
-             EXISTS (SELECT 1 FROM entry WHERE id = $2) FROM entry",
-            &[&text, &id],
-        )
-        .map_err(failed)?;
-    let (existing, next, taken) = (
-        row.try_get(0).map_err(failed)?,
-        row.try_get(1).map_err(failed)?,
-        row.try_get(2).map_err(failed)?,
-    );
-    let answer = Answer::added(existing, next, id, taken);
-    if let (false, Answer::Added(Stamped(added))) = (dry_run, &answer)
-        && added.changed
-    {
-        transaction
-            .execute(
-                "INSERT INTO entry (id, text) VALUES ($1, $2)",
-                &[&added.id, &text],
-            )
-            .map_err(failed)?;
-        transaction.commit().map_err(failed)?;
-    }
-    Ok(answer)
-}
-
-/// `remove`: one transaction locks the table, reads entry `id`'s text, the
-/// core decides the answer and its undo, and the entry is deleted if it is
-/// there. With `dry_run` the same reads and the same decision, and no
-/// write.
-fn remove(process: &Process, id: i64, dry_run: bool) -> Result<Answer, Refusal> {
-    let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
-    let mut transaction = write(&mut store, dry_run)?;
-    let text = text(&mut transaction, id)?;
-    let answer = Answer::removed(id, text.as_deref());
-    if let (false, Answer::Removed(Added { changed: true, .. })) = (dry_run, &answer) {
-        transaction
-            .execute("DELETE FROM entry WHERE id = $1", &[&id])
-            .map_err(failed)?;
-        transaction.commit().map_err(failed)?;
-    }
-    Ok(answer)
-}
-
-/// The transaction of a write: it locks the table before it reads, so no
-/// other write, from this server or another, comes between its read and
-/// its write (`agent-cli help database`); a dry run only reads, and is
-/// rolled back when it is dropped.
-fn write(store: &mut Store, dry_run: bool) -> Result<Transaction<'_>, Refusal> {
-    let mut transaction = store.client().transaction().map_err(failed)?;
-    if !dry_run {
-        transaction
-            .batch_execute("LOCK TABLE entry IN SHARE ROW EXCLUSIVE MODE")
-            .map_err(failed)?;
-    }
-    Ok(transaction)
-}
-
-/// `get`: the entry `id`, its text none when it is not there.
-fn get(process: &Process, id: i64) -> Result<Answer, Refusal> {
-    let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
-    let text = text(store.client(), id)?;
-    Ok(Answer::Entry { id, text })
-}
 
 /// The text of entry `id`, none when it is not there.
 fn text(client: &mut impl GenericClient, id: i64) -> Result<Option<String>, Refusal> {

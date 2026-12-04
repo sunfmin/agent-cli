@@ -79,24 +79,19 @@ fn reap(script: &Path) {
             .status()
             .is_ok_and(|status| status.success());
         if !alive {
-            let dir = entry.path();
-            let _ = Command::new("sh")
-                .arg(script)
-                .arg("stop")
-                .arg(&dir)
-                .output();
-            let _ = std::fs::remove_dir_all(&dir);
+            stop(script, &entry.path());
         }
     }
 }
 
+/// Stops the cluster in `dir` with `script stop`, and removes `dir`.
+fn stop(script: &Path, dir: &Path) {
+    let _ = Command::new("sh").arg(script).arg("stop").arg(dir).output();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 impl Drop for Cluster {
     fn drop(&mut self) {
-        let _ = Command::new("sh")
-            .arg(&self.script)
-            .arg("stop")
-            .arg(&self.dir)
-            .output();
-        let _ = std::fs::remove_dir_all(&self.dir);
+        stop(&self.script, &self.dir);
     }
 }
