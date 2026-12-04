@@ -146,6 +146,33 @@ fn db_export_answers_the_store_migrated() {
     assert_eq!(answer["version"], 1, "{answer}");
     assert!(answer["tables"]["entry"].is_array(), "{answer}");
 }
+
+/// The ids of the entries with `text` in `export`'s answer.
+fn entries(export: &serde_json::Value, text: &str) -> Vec<serde_json::Value> {
+    let rows = export["tables"]["entry"].as_array().expect("the entries");
+    let rows = rows.iter().filter(|row| row["text"] == text);
+    rows.map(|row| row["id"].clone()).collect()
+}
+
+#[test]
+fn add_with_dry_run_answers_the_write_and_writes_nothing() {
+    let store = Store::new("add");
+    // Its own text: a server's store is shared by every test.
+    let nanos = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+    let text = format!("add-{}-{nanos}", std::process::id());
+    let add = |dry_run: &[&str]| run(binary(&store, &[&["add", &text][..], dry_run].concat()));
+    let export = || run(binary(&store, &["db", "export"])).0;
+    let (dry, code) = add(&["--dry-run"]);
+    assert_eq!((dry["changed"].as_bool(), code), (Some(true), 0), "{dry}");
+    assert!(dry["id"].is_i64(), "{dry}");
+    assert!(entries(&export(), &text).is_empty(), "a dry run wrote");
+    let (written, code) = add(&[]);
+    assert_eq!((written["changed"].as_bool(), code), (Some(true), 0));
+    let there = serde_json::json!({ "id": written["id"], "changed": false });
+    assert_eq!(add(&["--dry-run"]), (there.clone(), 0));
+    assert_eq!(add(&[]), (there, 0));
+    assert_eq!(entries(&export(), &text), [written["id"].clone()]);
+}
 // {{/db}}
 // {{#jobs}}
 

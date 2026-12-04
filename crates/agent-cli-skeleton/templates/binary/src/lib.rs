@@ -119,6 +119,18 @@ enum Command {
         verbatim_doc_comment
     )]
     Db(DbCommand),
+    /// Adds an entry with `text` to the store, unless one has it: a write.
+    ///
+    /// It answers `{"id": <n>, "changed": true}`, or `"changed": false` when the entry was there. With `--dry-run` it reads the store, writes nothing, and answers what the write would.
+    #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
+    Add {
+        /// The entry's text.
+        #[arg(verbatim_doc_comment)]
+        text: String,
+        /// Decides from the store and writes nothing: the answer is the write's.
+        #[arg(long, verbatim_doc_comment)]
+        dry_run: bool,
+    },
     // {{/db}}
     // {{#jobs}}
     /// Adds the entries `one` and `two`, a checkpointed step each: a job.
@@ -390,6 +402,7 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         Command::Doctor => Request::Doctor,
         // {{#db}}
         Command::Db(DbCommand::Export) => Request::DbExport,
+        Command::Add { text, dry_run } => Request::Add { text, dry_run },
         // {{/db}}
         // {{#jobs}}
         Command::Fill { wait } => Request::Fill { wait },
