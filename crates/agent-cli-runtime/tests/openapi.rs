@@ -79,7 +79,7 @@ fn openapi_has_each_path_help_api_lists_and_no_other() {
     let mut sorted = listed.clone();
     sorted.sort();
     assert_eq!(paths, sorted);
-    assert_eq!(listed.len(), 11);
+    assert_eq!(listed.len(), 12);
     for path in &listed {
         let operation = &document["paths"][path]["post"];
         assert_eq!(operation["operationId"], path.as_str());
@@ -102,6 +102,46 @@ fn each_operation_takes_the_request_and_answers_the_answer_or_a_refusal() {
     let request = &document["components"]["schemas"]["Request"]["oneOf"][0];
     assert_eq!(request["properties"]["command"]["const"], "note_add");
     assert_eq!(request["properties"]["text"]["type"], "string");
+}
+
+#[test]
+fn a_command_with_a_file_parameter_takes_multipart_the_request_and_the_file() {
+    let document = openapi();
+    let attach = &document["paths"]["/note/attach"]["post"];
+    let content = attach["requestBody"]["content"].as_object().unwrap();
+    assert_eq!(content.keys().collect::<Vec<_>>(), ["multipart/form-data"]);
+    let multipart = &content["multipart/form-data"];
+    let schema = &multipart["schema"];
+    assert_eq!(schema["required"], serde_json::json!(["request", "photo"]));
+    assert_eq!(
+        schema["properties"]["request"]["$ref"],
+        "#/components/schemas/Request"
+    );
+    let photo = &schema["properties"]["photo"];
+    assert_eq!(photo["type"], "string");
+    assert_eq!(photo["contentMediaType"], "application/octet-stream");
+    assert!(
+        photo["description"]
+            .as_str()
+            .unwrap()
+            .contains("at most 1048576 bytes")
+    );
+    assert_eq!(
+        multipart["encoding"]["request"]["contentType"],
+        "application/json"
+    );
+    // In the Request, the file is the name of its part.
+    let requests = document["components"]["schemas"]["Request"]["oneOf"]
+        .as_array()
+        .unwrap();
+    let request = requests
+        .iter()
+        .find(|request| request["properties"]["command"]["const"] == "note_attach")
+        .unwrap();
+    assert_eq!(request["properties"]["photo"]["type"], "string");
+    // A command without one takes JSON.
+    let list = &document["paths"]["/note/list"]["post"]["requestBody"]["content"];
+    assert!(list.get("application/json").is_some());
 }
 
 /// The codes a fault of `refusal` may have.
