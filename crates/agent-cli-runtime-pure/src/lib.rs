@@ -45,8 +45,16 @@ pub enum Refusal {
     BadListen { listen: String },
     /// The address could not be listened on, such as a port another process holds; the message is the system's.
     ListenFailed { listen: String, message: String },
-    /// The listen address is not loopback. A tool serves another machine only once its own decision record decides its auth; until then it listens on `127.0.0.1`.
+    /// The listen address is not loopback, and the server has no authenticator. A tool serves another machine only with the authenticator its own decision record on auth decides; until then it listens on `127.0.0.1`.
     NotLoopback { listen: String },
+    /// The request carries no credential, and its command needs the caller's identity: every command but those the tool declares open does.
+    NoCredential,
+    /// The request's credential is not one the server knows, such as a token it never issued or one revoked; the message is the tool's authenticator's.
+    BadCredential { message: String },
+    /// The request's credential expired; the message is the tool's authenticator's.
+    CredentialExpired { message: String },
+    /// The caller is known, and may not do this; the message is the tool's authenticator's.
+    Forbidden { message: String },
     /// No command has this method and path: every command is a `POST` to the path `<name> help api` lists.
     UnknownPath { method: String, path: String },
     /// The request's body is not a request of this tool, as JSON.
@@ -131,8 +139,24 @@ impl Refusal {
                 "listen on a port no other process holds, or on port 0 for a free one".to_owned(),
             ),
             Refusal::NotLoopback { listen } => (
-                format!("{listen} is not a loopback address"),
-                "listen on 127.0.0.1; serving another machine needs the tool's own decision record on its auth first".to_owned(),
+                format!("{listen} is not a loopback address, and the server has no authenticator"),
+                "listen on 127.0.0.1, or serve with the tool's authenticator, which its own decision record on auth decides".to_owned(),
+            ),
+            Refusal::NoCredential => (
+                "the request carries no credential, and its command needs the caller's identity".to_owned(),
+                "send the credential the tool's login gives, as its help says (such as `Authorization: Bearer <token>`)".to_owned(),
+            ),
+            Refusal::BadCredential { message } => (
+                format!("the request's credential is not one the server knows: {message}"),
+                "log in again for a credential the server knows".to_owned(),
+            ),
+            Refusal::CredentialExpired { message } => (
+                format!("the request's credential expired: {message}"),
+                "log in again, or renew the credential as the tool's help says".to_owned(),
+            ),
+            Refusal::Forbidden { message } => (
+                format!("the caller may not do this: {message}"),
+                "call it as a caller allowed to, as the tool's help says".to_owned(),
             ),
             Refusal::UnknownPath { method, path } => (
                 format!("no command answers {method} {path}"),
@@ -229,6 +253,8 @@ pub fn status_of(code: &str) -> u16 {
         "no_store_path" | "no_store_url" | "bad_listen" | "not_loopback" | "bad_request"
         | "bad_cap" | "bad_lease" | "bad_input" | "unknown_kind" | "unknown_version"
         | "unknown_field" => 400,
+        "no_credential" | "bad_credential" | "credential_expired" => 401,
+        "forbidden" => 403,
         "unknown_path" | "no_such_job" => 404,
         "store_newer" | "not_lost" | "job_ended" | "job_lost" | "lost_unrepeatable"
         | "job_cancelled" => 409,
@@ -296,14 +322,15 @@ pub fn next_step(version: i64, steps: usize) -> Result<Option<usize>, Refusal> {
 }
 
 /// The address `listen` names, if it may be listened on: an IP address and
-/// a port, the address loopback.
-pub fn listen(listen: &str) -> Result<SocketAddr, Refusal> {
+/// a port, the address loopback unless an authenticator `guarded` the
+/// server.
+pub fn listen(listen: &str, guarded: bool) -> Result<SocketAddr, Refusal> {
     let Ok(address) = listen.parse::<SocketAddr>() else {
         return Err(Refusal::BadListen {
             listen: listen.to_owned(),
         });
     };
-    if address.ip().is_loopback() {
+    if guarded || address.ip().is_loopback() {
         Ok(address)
     } else {
         Err(Refusal::NotLoopback {
