@@ -69,4 +69,4 @@ newest the tap has: `brew install sunfmin/tap/flux-toolchain`. The runtime's
 `postgres` tests need PostgreSQL at the major version `tests/postgres.sh`
 names, which says how to install it.
 
-Last, `./gate.sh` writes the bare sample, `agent-cli new demo`, the full ones on each store (the Postgres one with `session`), and one `--in-repo` into a scratch repository's `server/`, into a temp dir and runs each one's own `./gate.sh`: a broken template cannot land.
+Last, `./gate.sh` writes the bare sample, `agent-cli new demo`, the full ones on each store (the Postgres one with `session` and `operators`), and one `--in-repo` into a scratch repository's `server/`, into a temp dir and runs each one's own `./gate.sh`: a broken template cannot land.

@@ -16,4 +16,4 @@ iMealAgent's back office is a CLI, the client build of its server, run by its op
 
 ## Consequences
 
-`agent-cli new` does not write `operators` yet: a tool wires it by hand, as `agent-cli help operators` says, and a follow-up adds it to the skeleton. A local run is `local:<login>` with the highest role, so the first admin is issued on the host that holds the store.
+`agent-cli new --with operators` writes it (skeleton 12): the core's `Request` declares each command's needs, every command runs through `Operators::dispatch`, and the pattern's `purge` is planned before it runs; a tool with `session` too has a server that verifies either credential. A local run is `local:<login>` with the highest role, so the first admin is issued on the host that holds the store.

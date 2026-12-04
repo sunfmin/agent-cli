@@ -1,0 +1,10 @@
+{
+  "tree": "a75eeaa8926369ffddb1ba5b41af38f11f2e93c1+d1fba762150c532c",
+  "lines": 231,
+  "serves": "agent-cli#75",
+  "considered": "the session capability's sections (agent-cli#68), reused: the operators' local and served paths sit beside them; purge reuses remove instead of a delete of its own; the client's headers replace session's authorized helper rather than adding a second; Operators::dispatch, guard and answer are the runtime's, not copied",
+  "reviewer": "codex:01a24131-ec95-74a1-93a5-ff19222ce71c:default",
+  "author": "claude-code:d1e33fb7-e66e-5927-86c7-ac4a18dfe255:opus",
+  "cut": "In crates/agent-cli-skeleton/templates/service/src/lib.rs, give the four `served` variants one body by keeping the identity type conditional, deriving the optional session caller once, and forwarding stream arguments only when present. In crates/agent-cli-skeleton/templates/binary/src/lib.rs, reuse the existing local closures for plain and streaming requests, selecting `service::local` or `service::handle` inside them so both paths share the stream setup.",
+  "answer": "both made: served has one signature and one match over a conditional Called type; the binary's local closures pick service::local or service::handle inside the existing two, sharing the stream setup. Both samples' gates green after the cuts"
+}

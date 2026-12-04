@@ -77,7 +77,7 @@ What a command answers, the JSON object it prints and the body of its HTTP respo
 _Avoid_: response, result
 
 **Capability**:
-One of `db`, `postgres`, `serve`, `jobs`, `stream`, `session`: what a tool chooses beyond the core, recorded in the tool's agent-cli.toml.
+One of `db`, `postgres`, `serve`, `jobs`, `stream`, `session`, `operators`: what a tool chooses beyond the core, recorded in the tool's agent-cli.toml.
 _Avoid_: plugin, module, extension
 
 **Job**:
@@ -157,5 +157,5 @@ A capability's code in the skeleton that is not the tool's own, such as `db`'s t
 _Avoid_: sample, example, demo
 
 **Sample**:
-The skeleton as `agent-cli new demo` writes it, whose own gate this repo's gate runs: the bare sample, with no capability, the full sample on each store, `--with db,serve,jobs,stream` and `--with postgres,serve,jobs,stream,session`, and the in-repo sample, `--in-repo --with db,serve` in a scratch repository's `server/`.
+The skeleton as `agent-cli new demo` writes it, whose own gate this repo's gate runs: the bare sample, with no capability, the full sample on each store, `--with db,serve,jobs,stream` and `--with postgres,serve,jobs,stream,session,operators`, and the in-repo sample, `--in-repo --with db,serve` in a scratch repository's `server/`.
 _Avoid_: example, fixture

@@ -76,7 +76,7 @@ enum Command {
         /// Where to write it, a directory that is missing or empty; `./<name>` when not given.
         #[arg(long, value_name = "PATH", verbatim_doc_comment)]
         dir: Option<PathBuf>,
-        /// The capabilities the tool chooses, comma-separated: `db`, `postgres`, `serve`, `jobs`, `stream`, `session`; `db` and `postgres` are its store, one or neither; `jobs` brings `db` unless it has `postgres`; `session` brings `serve`, and `db` unless it has `postgres`.
+        /// The capabilities the tool chooses, comma-separated: `db`, `postgres`, `serve`, `jobs`, `stream`, `session`, `operators`; `db` and `postgres` are its store, one or neither; `jobs` brings `db` unless it has `postgres`; `session` and `operators` bring `serve`, and `db` unless it has `postgres`.
         #[arg(
             long,
             value_name = "CAPABILITY,…",
@@ -98,7 +98,7 @@ enum Command {
     /// It reads the tool's repository at `--dir`, `.` when not given, and rewrites whole each file of the skeleton still headed as the skeleton's with what `agent-cli new --with` its capabilities and this one writes, then adds the capability to `agent-cli.toml`. A file the tool made its own is never written: each that the capability's sections change is a finding naming it, with `"diff"` beside its `finding` and `fix`, what those sections change in what `agent-cli new` writes there, a unified diff from the repository's root that `git apply` takes while the file is still as `new` wrote it but the header. `jobs` brings `db` unless the tool has `postgres`. Run again, it writes nothing more. It answers as `upgrade` does, and refuses as it does, or with `unknown_capability`, or with `two_stores` when it adds one store to a tool that has the other.
     #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
     Add {
-        /// The capability: `db`, `postgres`, `serve`, `jobs` or `stream`.
+        /// The capability: `db`, `postgres`, `serve`, `jobs`, `stream`, `session` or `operators`.
         #[arg(verbatim_doc_comment)]
         capability: String,
         #[command(flatten)]

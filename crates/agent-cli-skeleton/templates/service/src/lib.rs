@@ -27,9 +27,21 @@
 //! `login` issues a user a session, kept in the store with
 //! `agent_cli_runtime::session::Sessions`, and `session` refreshes, ends and
 //! revokes them; a server verifies a caller's access token with
-//! [`bearer`].
+//! [`authenticator`].
 // {{/session}}
+// {{#operators}}
+//!
+//! Every command runs through `agent_cli_runtime::operator::Operators`'s
+//! `dispatch`, [`local`] in this process and [`served`] on a server: it
+//! checks the caller's role against what the command needs, audits every
+//! write, and plans `purge`, which is irreversible, before it runs.
+// {{/operators}}
 
+// {{#operators}}
+// {{#stream|jobs}}
+use std::cell::RefCell;
+// {{/stream|jobs}}
+// {{/operators}}
 // {{#stream|jobs}}
 use std::io::BufRead;
 // {{/stream|jobs}}
@@ -48,9 +60,27 @@ use agent_cli_runtime::input::Stamped;
 // {{#jobs}}
 use agent_cli_runtime::jobs::{JobCommand, Jobs, Steps};
 // {{/jobs}}
+// {{#operators}}
+// {{^session}}
+use agent_cli_runtime::operator::{Guard, Mode, Operator, Operators};
+// {{/session}}
+// {{#session}}
+use agent_cli_runtime::operator::{
+    AI_SESSION_HEADER, Guard, Mode, Operator, Operators, ROLES, TOKEN_HEADER,
+};
+// {{/session}}
+// {{/operators}}
 // {{#postgres}}
 use agent_cli_runtime::pg::Store;
 // {{/postgres}}
+// {{#operators}}
+// {{^session}}
+use agent_cli_runtime::serve::Call;
+// {{/session}}
+// {{#session}}
+use agent_cli_runtime::serve::{Authenticator, Call, Headers};
+// {{/session}}
+// {{/operators}}
 // {{#session}}
 use agent_cli_runtime::session::{Bearer, Reply, SessionCommand, Sessions};
 // {{/session}}
@@ -105,12 +135,22 @@ pub fn handle(request: Request, input: &mut dyn BufRead, events: &mut Events<'_>
 // {{/db|postgres}}
 // {{#db|postgres}}
 // {{^stream|jobs}}
+// {{^operators}}
 // {{^session}}
 pub fn handle(process: &Process, request: Request) -> Answer {
 // {{/session}}
 // {{#session}}
 pub fn handle(process: &Process, caller: &Caller, request: Request) -> Answer {
 // {{/session}}
+// {{/operators}}
+// {{#operators}}
+// {{^session}}
+pub fn handle(process: &Process, request: Request, mode: Mode) -> Answer {
+// {{/session}}
+// {{#session}}
+pub fn handle(process: &Process, caller: &Caller, request: Request, mode: Mode) -> Answer {
+// {{/session}}
+// {{/operators}}
 // {{/stream|jobs}}
 // {{#stream|jobs}}
 pub fn handle(
@@ -119,6 +159,9 @@ pub fn handle(
     caller: &Caller,
     // {{/session}}
     request: Request,
+    // {{#operators}}
+    mode: Mode,
+    // {{/operators}}
     input: &mut dyn BufRead,
     events: &mut Events<'_>,
 ) -> Answer {
@@ -176,6 +219,13 @@ pub fn handle(
             whoami: caller.clone(),
         },
         // {{/session}}
+        // {{#operators}}
+        Request::Purge { id, .. } => purge(process, id, mode).unwrap_or_else(Answer::from),
+        Request::Operator(command) => match operators(process) {
+            Ok(operators) => operators.answer(command, mode),
+            Err(refusal) => refusal.into(),
+        },
+        // {{/operators}}
     }
 }
 // {{#db|postgres}}
@@ -450,12 +500,14 @@ fn sessions(process: &Process) -> Result<Sessions, Refusal> {
     Sessions::postgres(BINARY, process.db.as_deref(), STEPS, None)
     // {{/postgres}}
 }
+// {{^operators}}
 
 /// The authenticator of `serve`: a caller is the user its access token
 /// names; `session refresh` and `session logout` are open to anyone.
-pub fn bearer(process: &Process) -> Result<Bearer, Refusal> {
+pub fn authenticator(process: &Process) -> Result<Bearer, Refusal> {
     Ok(sessions(process)?.bearer(&[]))
 }
+// {{/operators}}
 
 /// `login`: issues `user` a session. The pattern verifies no one, so only
 /// the operator, in this process, may: the tool's own login verifies its
@@ -488,6 +540,236 @@ fn session(process: &Process, caller: &Caller, command: SessionCommand) -> Answe
     }
 }
 // {{/session}}
+// {{#operators}}
+
+/// `purge`: removes entry `id` for good, as `remove` does, its plan
+/// reading what its run would remove and writing nothing.
+fn purge(process: &Process, id: i64, mode: Mode) -> Result<Answer, Refusal> {
+    match remove(process, id, mode == Mode::Plan)? {
+        Answer::Removed(Added { changed, .. }) => Ok(Answer::purged(id, changed)),
+        refused => Ok(refused),
+    }
+}
+
+/// The tool's operators, in its store, with the roles `reader`, `support`
+/// and `admin`.
+fn operators(process: &Process) -> Result<Operators, Refusal> {
+    // {{#db}}
+    Operators::new(BINARY, process.db.as_deref(), STEPS)
+    // {{/db}}
+    // {{#postgres}}
+    Operators::postgres(BINARY, process.db.as_deref(), STEPS)
+    // {{/postgres}}
+}
+
+/// Answers `request`, the command at `path` run in this process, through
+/// `dispatch`: its caller the operator of this machine, with the highest
+/// role (`agent-cli help operators`).
+// {{^stream|jobs}}
+pub fn local(process: &Process, path: &str, request: Request) -> Answer {
+// {{/stream|jobs}}
+// {{#stream|jobs}}
+pub fn local(
+    process: &Process,
+    path: &str,
+    request: Request,
+    input: &mut dyn BufRead,
+    events: &mut Events<'_>,
+) -> Answer {
+// {{/stream|jobs}}
+    let by = match operators(process) {
+        Ok(operators) => operators.local(),
+        Err(refusal) => return refusal.into(),
+    };
+    // {{^session}}
+    // {{^stream|jobs}}
+    dispatch(process, &by, path, request)
+    // {{/stream|jobs}}
+    // {{#stream|jobs}}
+    dispatch(process, &by, path, request, input, events)
+    // {{/stream|jobs}}
+    // {{/session}}
+    // {{#session}}
+    // {{^stream|jobs}}
+    dispatch(process, &by, &Caller::Operator, path, request)
+    // {{/stream|jobs}}
+    // {{#stream|jobs}}
+    let caller = Caller::Operator;
+    dispatch(process, &by, &caller, path, request, input, events)
+    // {{/stream|jobs}}
+    // {{/session}}
+}
+
+/// Who calls a served command: the operator `dispatch` checks,
+// {{#session}}
+/// and the caller `handle` takes,
+// {{/session}}
+/// none for a caller of an open command.
+// {{^session}}
+pub type Called = Option<Operator>;
+// {{/session}}
+// {{#session}}
+pub type Called = Option<(Operator, Caller)>;
+// {{/session}}
+
+/// Answers a served `request` as `call` says: through `dispatch` for the
+/// caller its authenticator found, at the command's path; a caller of an
+/// open command runs it without.
+// {{^stream|jobs}}
+pub fn served(process: &Process, call: &Call<Called>, request: Request) -> Answer {
+// {{/stream|jobs}}
+// {{#stream|jobs}}
+pub fn served(
+    process: &Process,
+    call: &Call<Called>,
+    request: Request,
+    input: &mut dyn BufRead,
+    events: &mut Events<'_>,
+) -> Answer {
+// {{/stream|jobs}}
+    match &call.identity {
+        // {{^session}}
+        // {{^stream|jobs}}
+        Some(by) => dispatch(process, by, &call.path, request),
+        None => handle(process, request, Mode::Run),
+        // {{/stream|jobs}}
+        // {{#stream|jobs}}
+        Some(by) => dispatch(process, by, &call.path, request, input, events),
+        None => handle(process, request, Mode::Run, input, events),
+        // {{/stream|jobs}}
+        // {{/session}}
+        // {{#session}}
+        // {{^stream|jobs}}
+        Some((by, caller)) => dispatch(process, by, caller, &call.path, request),
+        None => handle(process, &Caller::Anyone, request, Mode::Run),
+        // {{/stream|jobs}}
+        // {{#stream|jobs}}
+        Some((by, caller)) => dispatch(process, by, caller, &call.path, request, input, events),
+        None => handle(process, &Caller::Anyone, request, Mode::Run, input, events),
+        // {{/stream|jobs}}
+        // {{/session}}
+    }
+}
+
+/// Answers `request`, the command at `path`, called by `by`, with
+/// `handle` once `Operators::dispatch` lets it run: a role below the one
+/// it needs is refused, a write is audited, and an irreversible command
+/// answers its plan until its plan is confirmed.
+// {{^stream|jobs}}
+// {{^session}}
+fn dispatch(process: &Process, by: &Operator, path: &str, request: Request) -> Answer {
+// {{/session}}
+// {{#session}}
+fn dispatch(
+    process: &Process,
+    by: &Operator,
+    caller: &Caller,
+    path: &str,
+    request: Request,
+) -> Answer {
+// {{/session}}
+// {{/stream|jobs}}
+// {{#stream|jobs}}
+fn dispatch(
+    process: &Process,
+    by: &Operator,
+    // {{#session}}
+    caller: &Caller,
+    // {{/session}}
+    path: &str,
+    request: Request,
+    input: &mut dyn BufRead,
+    events: &mut Events<'_>,
+) -> Answer {
+    // A confirm runs `handle` twice, its plan and its run: each borrows
+    // the input and the events in turn.
+    let io = RefCell::new((input, events));
+// {{/stream|jobs}}
+    match operators(process) {
+        Ok(operators) => operators.dispatch(by, path, request, |request, mode| {
+            // {{^stream|jobs}}
+            // {{^session}}
+            handle(process, request, mode)
+            // {{/session}}
+            // {{#session}}
+            handle(process, caller, request, mode)
+            // {{/session}}
+            // {{/stream|jobs}}
+            // {{#stream|jobs}}
+            let mut io = io.borrow_mut();
+            let (input, events) = &mut *io;
+            // {{^session}}
+            handle(process, request, mode, *input, events)
+            // {{/session}}
+            // {{#session}}
+            handle(process, caller, request, mode, *input, events)
+            // {{/session}}
+            // {{/stream|jobs}}
+        }),
+        Err(refusal) => refusal.into(),
+    }
+}
+// {{^session}}
+
+/// The authenticator of `serve`: a caller is the operator its
+/// `X-Operator-Token` names; no command is open.
+pub fn authenticator(process: &Process) -> Result<Guard, Refusal> {
+    Ok(operators(process)?.guard(&[]))
+}
+// {{/session}}
+// {{#session}}
+
+/// The authenticator of `serve`, which verifies either credential: an
+/// operator's `X-Operator-Token`, else a user's access token, the user
+/// dispatched as `user:<id>` with the least role; `session refresh` and
+/// `session logout` are open to anyone.
+pub struct Either {
+    guard: Guard,
+    bearer: Bearer,
+}
+
+impl Authenticator for Either {
+    type Identity = Called;
+
+    fn open(&self) -> &[&str] {
+        self.bearer.open()
+    }
+
+    fn anyone(&self) -> Called {
+        None
+    }
+
+    fn authenticate(&self, headers: &Headers<'_>) -> Result<Called, Refusal> {
+        if headers.get(TOKEN_HEADER).is_some() {
+            let by = self.guard.authenticate(headers)?;
+            return Ok(by.map(|by| (by, Caller::Operator)));
+        }
+        let user = self.bearer.authenticate(headers)?;
+        Ok(user.map(|user| {
+            let by = Operator {
+                name: format!("user:{user}"),
+                role: ROLES[0].to_owned(),
+                ai_session: headers.get(AI_SESSION_HEADER).map(str::to_owned),
+                // A user's session drives no AI model of the back office's,
+                // and never reveals the personal fields it masks.
+                ai_model: None,
+                reveal: false,
+            };
+            (by, Caller::User(user))
+        }))
+    }
+}
+
+/// The authenticator of `serve`, verifying an operator's credential or a
+/// user's session.
+pub fn authenticator(process: &Process) -> Result<Either, Refusal> {
+    Ok(Either {
+        guard: operators(process)?.guard(&[]),
+        bearer: sessions(process)?.bearer(&[]),
+    })
+}
+// {{/session}}
+// {{/operators}}
 // {{#stream}}
 
 /// `count`: the lines and bytes of `input`, read a chunk at a time, an

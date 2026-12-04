@@ -804,19 +804,33 @@ fn a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40() {
 
 /// The skeleton's Rust is as rustfmt writes it for any name, the shortest
 /// and the longest, and any capabilities: its gate's `cargo fmt --check`
-/// holds whatever the tool is. Its 64 cases run at once, each in its own
-/// directory: one after another they were the slowest test of the gate.
+/// holds whatever the tool is. Its cases run on as many threads as the
+/// host has cores, each in its own directory: one after another they were
+/// the slowest test of the gate, and all at once, each starting `new`, git
+/// and rustfmt, they start more processes than a loaded host admits.
 #[test]
 fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
     let names = ["a".to_owned(), format!("{}c", "ab-".repeat(13))];
+    // A tool has one store: `db` and `postgres` together are refused;
+    // `session` and `operators` bring `serve` and a store, so they are
+    // chosen with them.
+    let served = |chosen: &usize| chosen & 96 == 0 || chosen & 7 > 4;
+    let chosen = (0..128).filter(|chosen| chosen & 3 != 3 && served(chosen));
+    let cases: Vec<(&str, usize)> = names
+        .iter()
+        .flat_map(|name| chosen.clone().map(move |chosen| (name.as_str(), chosen)))
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(4, usize::from);
     std::thread::scope(|scope| {
-        for name in &names {
-            // A tool has one store: `db` and `postgres` together are refused;
-            // `session` brings `serve` and a store, so it is chosen with them.
-            let session = |chosen: usize| chosen & 32 == 0 || chosen & 7 > 4;
-            for chosen in (0..64).filter(|chosen| chosen & 3 != 3 && session(*chosen)) {
-                scope.spawn(move || formatted(name, chosen));
-            }
+        for _ in 0..threads {
+            scope.spawn(|| {
+                while let Some(&(name, chosen)) =
+                    cases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                {
+                    formatted(name, chosen);
+                }
+            });
         }
     });
 }
@@ -824,8 +838,16 @@ fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
 /// `new` of `name` with the capabilities whose bits `chosen` sets writes
 /// Rust rustfmt leaves as it is.
 fn formatted(name: &str, chosen: usize) {
-    let capabilities = ["db", "postgres", "serve", "jobs", "stream", "session"];
-    let with: Vec<&str> = (0..6)
+    let capabilities = [
+        "db",
+        "postgres",
+        "serve",
+        "jobs",
+        "stream",
+        "session",
+        "operators",
+    ];
+    let with: Vec<&str> = (0..7)
         .filter(|bit| chosen & (1 << bit) != 0)
         .map(|bit| capabilities[bit])
         .collect();

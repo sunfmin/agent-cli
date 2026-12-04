@@ -107,6 +107,16 @@ if [ -z "${{env}}TOKEN" ]; then
 fi
 export {{env}}TOKEN
 # {{/session}}
+# {{#operators}}
+# An operator's credential, the role `admin`, issued in this process on the
+# server's store: the tests are sent with it.
+{{env}}OPERATOR_TOKEN=$("$served/{{name}}" operator issue --operator gate --role admin --db "$store" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+if [ -z "${{env}}OPERATOR_TOKEN" ]; then
+    echo "gate: {{name}} operator issue issued no credential" >&2
+    exit 1
+fi
+export {{env}}OPERATOR_TOKEN
+# {{/operators}}
 "$served/{{name}}" serve --listen 127.0.0.1:0 --db "$store" >"$served/serving" &
 server=$!
 for _ in $(seq 100); do
