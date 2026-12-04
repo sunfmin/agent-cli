@@ -351,6 +351,7 @@ The process holds nothing: the truth lives in the world (files, other CLIs, the 
 - Writing what is already there changes nothing, version included, and answers `"changed": false`.
 - A write answers `changed` and takes `--dry-run`, which answers what the write would and writes nothing. It decides from its arguments alone, reading no credential or environment, so it runs and is tested without them; a write to the tool's own database decides from the store too ([database](help:database)). A tool that only reads needs no dry run.
 - A write that changed something answers `undo` beside `changed`: the command lines, in order, that put the world back as it was, built in the pure crate from what the write decided. A write that changed nothing answers no `undo`, and `--dry-run` answers the `undo` the write would. Each line is itself a write of the tool, under these same rules: idempotent, with `--dry-run`, answering its own `undo`. An agent that may not ask acts on a write it can take back ([beliefs](help:beliefs)); to make a delete undoable, keep what it deletes.
+- An `undo` line never carries a secret value: a command line lands in argv and in its caller's logs. A write whose undo would restore one keeps what it replaces or deletes sealed, never in plaintext, and its line names that copy without its value (`<tool> restore <ref>`); a write that keeps no sealed copy is irreversible, as below. A line that reads the value on stdin is no undo: whoever runs it holds no copy to give.
 - A write that cannot be undone (it sent something out, it deleted what it holds no copy of) says so in its help, and answers `"undo": null` with `irreversible` saying why; its `--dry-run` answers the same, so the caller knows before it runs. With agent-cli-runtime the field is its `Undo`, which its `job cancel` and `job resume` answer.
 
 ### `agent-cli help handle`
@@ -444,8 +445,16 @@ A tool with `serve` builds as one, two or three binaries of one name: local, ser
 
 #### Listening
 
-- `serve` listens on `127.0.0.1` by default, without auth.
-- A listen address that is not loopback is refused until the tool's own decision record decides its auth: the refusal names that fix. No tool serves another machine without one.
+- `serve` listens on `127.0.0.1` by default, without auth: `Server::bind` refuses any other address (`not_loopback`).
+- A tool serves another machine only with an authenticator, and only once its own decision record decides its auth: how a caller logs in, and how its credential is issued and kept. No tool serves another machine without one.
+
+#### Auth
+
+- The tool's core defines its caller's identity, a type of its own (an enum such as `Anyone`, `Operator`, `User(id)`), and `handle` takes it beside the `Request`: `handle(&caller, request)`. Whether a caller may do a command is `handle`'s to answer, from it.
+- Its effect crate implements `agent_cli_runtime::serve::Authenticator`: `authenticate` reads the request's `Headers` (`bearer()` is the token of `Authorization: Bearer <token>`) and answers the identity or a refusal, `no_credential`, `bad_credential` or `credential_expired` (401), or `forbidden` (403); the status derives from the refusal, as every refusal's does. `open` lists the paths of the commands any caller may call, such as a health check and the login itself: they are never authenticated, and `handle` takes `anyone()`.
+- `Server::guarded(listen, authenticator)` listens on any address, `0.0.0.0` too, and `run_as` (`run_streams_as` with streams) answers each request with `handle` and the caller's identity; a refused caller is answered its refusal, and `handle` is not called.
+- A command run in the process, with no HTTP, has no request to authenticate: the tool passes `handle` the identity its help names for a local run, such as the machine's operator.
+- The client sends its credential with `serve::call_with(server, path, &request, &[("Authorization", "Bearer <token>")])`.
 
 ### `agent-cli help jobs`
 
@@ -589,7 +598,7 @@ Check each of these before a tool ships.
 - [ ] `agent_help::check` passes in a test, and help names nothing the reader cannot open
 - [ ] Every error carries the line that fixes it
 - [ ] Killing it mid-run and running it again loses nothing
-- [ ] Running a write's `undo` restores the world as it was before the write
+- [ ] Running a write's `undo` restores the world as it was before the write, and no `undo` line carries a secret value
 - [ ] Every command is a `Request` answered by `handle`; run locally and through `serve`, it answers the same JSON and exit code
 - [ ] Each command's help says which machine it reads, and, with `jobs` or `stream`, whether it is a job or a stream
 - [ ] `agent-cli doctor` finds no drift, or each departure is declared in `agent-cli.toml`

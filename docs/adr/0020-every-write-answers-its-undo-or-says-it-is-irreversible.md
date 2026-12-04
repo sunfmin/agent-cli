@@ -8,10 +8,13 @@ An agent that may not ask (belief 5) needs the undo more than a person does: it 
 
 So a write that changed something answers `undo` beside `changed`: the command lines, in order, that put the world back as it was, built in the pure crate from what the write decided, each itself a write of the tool under the same rules. A write that changed nothing answers no `undo`. A write that cannot be undone says so in its help and answers `"undo": null` with `irreversible` saying why, and its `--dry-run` answers the same, so the caller knows before it runs. `help state` holds the rule, and `help checklist` a line for it.
 
-agent-cli-runtime's `Undo` is the field's one type: absent when nothing changed, the lines, or `null`. `job cancel` and `job resume` answer it `null`, each with its reason: neither can be taken back. The skeleton's sample write, `add`, answers `<name> remove <id>`; `remove`, a write the sample gains for it, answers `<name> add --id <id> -- '<text>'`, so each restores the store exactly, the entry's id included. The sample's test runs each write, then its `undo`, and finds the store as before, and each dry run answering what its write does.
+An undo restoring a secret never carries it, as a line lands in argv and logs: the write keeps the old value sealed, its line naming that copy (`<tool> restore <ref>`, still `Undo::Lines`); keeping none, it is irreversible.
+
+agent-cli-runtime's `Undo` is the field's one type: absent when nothing changed, the lines, or `null`. `job cancel` and `job resume` answer it `null`, each with its reason: neither can be taken back. The skeleton's sample write, `add`, answers `<name> remove <id>`; `remove`, a write the sample gains for it, answers `<name> add --id <id> -- '<text>'`, so each restores the store exactly, the entry's id included. The sample's test runs each write, then its `undo`, and finds the store as before, each dry run answering what its write does.
 
 ## Considered Options
 
+- **A secret's undo reading it on stdin**: its runner holds no copy; **always irreversible**: an agent stops where a sealed copy lets it act.
 - **A confirmation instead of an undo**: an agent is never asked, so a prompt only stops it; TAOUP reads a prompt as the sign an undo is missing.
 - **`remove`'s undo as `add <text>` alone**: the entry would come back under the next free id, not its own, and the world would not be as it was; hence `add --id`, refused `id_taken` when another entry holds the id.
 - **Each undo as a list of arguments**: unambiguous, but not what a caller runs; a command line, its text quoted for a POSIX shell, is.

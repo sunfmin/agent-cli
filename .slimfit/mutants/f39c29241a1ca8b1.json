@@ -1,0 +1,39 @@
+{
+  "tree": "802e676c595b3a90eb71305fb9777ad29b53fcb5+d1fba762150c532c",
+  "picker": "codex:01a23f6d-2ce4-7a83-b8d9-787c6348118d:default",
+  "author": "claude-code:d36655f8-48fd-5849-9410-fa8962d49c83:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-help/src/fault.rs:179:9: replace <impl fmt::Display for Fault>::fmt -> fmt::Result with Ok(Default::default())",
+        "why": "The field-limit test checks the structured fault, so it could pass even if the diagnostic and its guidance rendered as an empty string.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-help/src/shared.rs:171:55: replace || with && in walk",
+        "why": "Checks that positional arguments and inherited globals each stay outside the option budget when field flags are present.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-help/src/shared.rs:109:23: replace match guard !path.as_os_str().is_empty() with true in given",
+        "why": "An empty path would stop fallback, and the removed test explicitly checked that an empty XDG directory falls through to home.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:268:9: delete field env_db from struct Places expression in store_url",
+        "why": "Checks that Postgres still takes its URL from the environment when the explicit flag is empty.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/agent-cli-runtime-pure/tests/decide.rs:32: the_store_path_is_db_then_env_then_xdg_then_home"
+    ]
+  },
+  "added_lines": 181
+}
