@@ -218,19 +218,25 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
                     &then_pins,
                     &file.path,
                 );
+                let chosen = match new_names.as_slice() {
+                    [] => String::from("no capability"),
+                    names => record::written(names),
+                };
                 let finding = format!(
-                    "{} is the tool's own: agent-cli does not write it, and skeleton {VERSION} with {} may change it",
+                    "{} is the tool's own: agent-cli does not write it, and skeleton {VERSION} with {chosen} may change it",
                     file.path,
-                    record::written(&new_names)
                 );
                 let fix = match (&diff, add) {
                     (Some(_), Some(capability)) => format!(
                         "apply `diff`, what `--with {capability}` changes there in what `agent-cli new` writes, from the repository's root: `git apply`, or by hand where the file no longer matches its context"
                     ),
                     _ => format!(
-                        "bring in by hand what `agent-cli new {} --with {} --dir <scratch>{}` writes there",
+                        "bring in by hand what `agent-cli new {}{} --dir <scratch>{}` writes there",
                         tool.name,
-                        new_names.join(","),
+                        match new_names.as_slice() {
+                            [] => String::new(),
+                            names => format!(" --with {}", names.join(",")),
+                        },
                         if tool.record.in_repo {
                             " --in-repo"
                         } else {
