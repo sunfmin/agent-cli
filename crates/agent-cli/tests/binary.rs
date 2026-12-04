@@ -166,6 +166,8 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
         "crates/demo-service/src/lib.rs",
         "crates/demo/src/main.rs",
         "crates/demo/tests/binary.rs",
+        "README.md",
+        "skills/demo/SKILL.md",
     ] {
         let path = dir.join(file);
         assert!(
@@ -174,7 +176,7 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
         );
         assert!(path.is_file(), "{file} is not written");
     }
-    assert_eq!(written.len(), 18, "{answer}");
+    assert_eq!(written.len(), 20, "{answer}");
     for path in &written {
         assert!(Path::new(path).is_file(), "{path} is not written");
     }
@@ -186,7 +188,7 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
             .collect::<Vec<_>>(),
         [
             "name = \"demo\"",
-            "skeleton = 5",
+            "skeleton = 6",
             "with = []",
             "release = true"
         ]
@@ -231,6 +233,8 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
         ".docfit/baseline.json",
         ".slimfit/baseline.json",
         "gate.sh",
+        "README.md",
+        "skills/demo/SKILL.md",
     ] {
         assert!(staged.lines().any(|line| line == file), "{file}: {staged}");
     }
@@ -245,17 +249,17 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
         .collect();
     assert_eq!(
         findings.len(),
-        4,
-        "the core's refinements, the README, the skill, a promise: {answer}"
+        2,
+        "the core's refinements, a promise: {answer}"
     );
     assert!(
         findings[0]
             .starts_with("demo-core, a pure crate, refines none of the tool's own decisions"),
         "{answer}"
     );
-    assert!(findings[3].starts_with("truefit finds a promise to mark at CLAUDE.md:3"));
+    assert!(findings[1].starts_with("truefit finds a promise to mark at CLAUDE.md:3"));
     assert!(
-        answer["findings"][3]["fix"]
+        answer["findings"][1]["fix"]
             .as_str()
             .unwrap()
             .contains("truefit promise --mark 33333333333 promise"),
@@ -296,14 +300,14 @@ fn a_program_new_runs_that_fails_is_a_finding_with_its_fix() {
     let findings = answer["findings"].as_array().unwrap();
     let said = |finding: &serde_json::Value, key: &str| finding[key].as_str().unwrap().to_owned();
     assert!(
-        said(&findings[3], "finding").contains("TAP_REV"),
+        said(&findings[1], "finding").contains("TAP_REV"),
         "{answer}"
     );
     assert!(
-        said(&findings[3], "fix").contains("brew tap-info --json sunfmin/tap"),
+        said(&findings[1], "fix").contains("brew tap-info --json sunfmin/tap"),
         "{answer}"
     );
-    for (finding, (program, fix)) in findings[4..].iter().zip([
+    for (finding, (program, fix)) in findings[2..].iter().zip([
         ("rolesmith use", "rolesmith source add felix"),
         ("docfit init", "brew install sunfmin/tap/docfit"),
         ("slimfit init", "slimfit doctor"),
@@ -318,10 +322,10 @@ fn a_program_new_runs_that_fails_is_a_finding_with_its_fix() {
     }
     // What the program said last on stderr is why, as it said it.
     assert!(
-        said(&findings[4], "finding").ends_with("source felix has no role rust-cli-coder on main"),
+        said(&findings[2], "finding").ends_with("source felix has no role rust-cli-coder on main"),
         "{answer}"
     );
-    assert_eq!(findings.len(), 8, "{answer}");
+    assert_eq!(findings.len(), 6, "{answer}");
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -363,7 +367,7 @@ fn new_dry_run_writes_nothing_and_answers_the_same() {
     let (wet, _) = run_json(&["new", "demo", "--dir", dir.to_str().unwrap()]);
     assert_eq!(dry["written"], wet["written"]);
     let found = |answer: &serde_json::Value| answer["findings"].as_array().unwrap().clone();
-    assert_eq!(found(&dry)[..], found(&wet)[..3], "{dry}\n{wet}");
+    assert_eq!(found(&dry)[..], found(&wet)[..1], "{dry}\n{wet}");
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -389,10 +393,10 @@ fn new_records_with_and_no_release_and_names_what_it_does_not_write() {
         .collect();
     assert_eq!(
         fixes.len(),
-        7,
-        "the core's refinements, the README, the skill, then db, serve, jobs and stream: {answer}"
+        5,
+        "the core's refinements, then db, serve, jobs and stream: {answer}"
     );
-    for (fix, topic) in fixes[3..]
+    for (fix, topic) in fixes[1..]
         .iter()
         .zip(["database", "serve", "jobs", "streams"])
     {
@@ -638,7 +642,7 @@ fn upgrade_brings_a_skeleton_made_before_headers_to_this_one() {
         let old = match path.as_str() {
             "agent-cli.toml" => text
                 .replace("name = \"demo\"\n", "")
-                .replace("skeleton = 5", "skeleton = 2"),
+                .replace("skeleton = 6", "skeleton = 2"),
             _ => unheaded(&text)
                 .replace(&format!("rev = \"{}\"", commit(&text)), "rev = \"0000000\""),
         };
@@ -753,6 +757,7 @@ fn add_writes_what_new_with_writes_and_never_the_tool_s_own() {
         unheaded(&fs::read_to_string(dir.join(own)).unwrap())
     );
     fs::write(dir.join(own), &mine).unwrap();
+    let readme = fs::read_to_string(dir.join("README.md")).unwrap();
     let (answer, code) = run_json(&["add", "jobs", "--dir", &at(&dir)]);
     assert_eq!(code, 0, "{answer}");
     assert!(
@@ -765,6 +770,9 @@ fn add_writes_what_new_with_writes_and_never_the_tool_s_own() {
     let (mut added, mut wanted) = (tree(&dir), tree(&jobs));
     added.remove(own);
     wanted.remove(own);
+    // The README is a seed, the tool's own: `add` leaves it as `new` wrote it.
+    assert_eq!(added.remove("README.md"), Some(readme));
+    wanted.remove("README.md");
     assert_eq!(added, wanted);
     let (doctor, _) = run_json(&["doctor", &at(&dir)]);
     assert!(doctor["counts"]["skeleton"].is_null(), "{doctor}");
@@ -797,9 +805,20 @@ fn an_edit_under_the_header_is_drift_and_next_answers_it_as_a_task() {
         .unwrap()
         .replace("fast_limit = 600", "fast_limit = 90");
     fs::write(&seed, &limited).unwrap();
+    let readme = dir.join("README.md");
+    let own = format!(
+        "{}More of the tool's own.\n",
+        fs::read_to_string(&readme).unwrap()
+    );
+    fs::write(&readme, &own).unwrap();
+    let skill = dir.join("skills/demo/SKILL.md");
+    fs::remove_file(&skill).unwrap();
     let (answer, _) = run_json(&["upgrade", "--dir", at]);
     assert_eq!(answer["written"], serde_json::json!([]), "{answer}");
     assert_eq!(fs::read_to_string(&seed).unwrap(), limited);
+    assert_eq!(fs::read_to_string(&readme).unwrap(), own);
+    assert!(!skill.exists(), "upgrade wrote the skill, a seed");
+    fs::write(&skill, "the tool's own").unwrap();
     let (doctor, _) = run_json(&["doctor", at]);
     assert!(!doctor.to_string().contains("factorium.toml"), "{doctor}");
     let (next, code) = run_json(&["next", "--all", at]);

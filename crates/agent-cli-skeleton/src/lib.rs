@@ -23,7 +23,7 @@ pub mod record;
 
 /// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
 /// raised whenever a template changes what a new tool gets.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 /// The longest name a tool may have.
 pub const MAX_NAME: usize = 40;
@@ -58,7 +58,7 @@ macro_rules! templates {
     };
 }
 
-const TEMPLATES: [(&str, &str, Mode); 18] = templates![
+const TEMPLATES: [(&str, &str, Mode); 20] = templates![
     (".gitignore", "gitignore", Seed),
     ("Cargo.toml", "Cargo.toml.tmpl", Skeleton),
     ("agent-cli.toml", "agent-cli.toml", Seed),
@@ -69,6 +69,10 @@ const TEMPLATES: [(&str, &str, Mode); 18] = templates![
     ("slimfit.toml", "slimfit.toml", Seed),
     ("truefit.toml", "truefit.toml", Seed),
     (".github/workflows/gate.yml", "gate.yml", Seed),
+    // Written before `docfit init`, which registers them under `readme` and
+    // `skill`: the gate is green on the tree `new` stages.
+    ("README.md", "README.md", Seed),
+    ("skills/{{name}}/SKILL.md", "skill/SKILL.md", Seed),
     // This repo's own, not a template: it reads the tool's name from
     // agent-cli.toml. Kept only by a tool that is released.
     (
