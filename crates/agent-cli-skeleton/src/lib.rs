@@ -189,7 +189,8 @@ pub trait Tree {
 pub struct Pins {
     /// The agent-cli commit its agent-help and agent-cli-runtime are at.
     pub agent_cli: String,
-    /// The Flux revision of its spec crates.
+    /// The Flux revision of its spec crates: the one the installed
+    /// flux-toolchain was built from, which its `verify.sh` requires.
     pub flux: String,
     /// The nightly its `gate.sh` runs.
     pub toolchain: String,
@@ -201,7 +202,8 @@ pub struct Pins {
 
 impl Pins {
     /// What this binary pins a tool to: the commit it was built from, this
-    /// workspace's Flux and nightly; no tap.
+    /// workspace's Flux and nightly; no tap. The effect crate pins Flux at
+    /// the installed toolchain's revision where brew names one.
     pub fn current() -> Pins {
         Pins {
             agent_cli: String::from(AGENT_CLI_COMMIT),
@@ -317,7 +319,7 @@ pub fn plan(
     match tool {
         Some(tool) if faults.is_empty() => {
             let files = headed(files(&tool, &chosen, release, pins));
-            let mut findings = drift::of_new(&Written(&files));
+            let mut findings = drift::of_new(&Written(&files), pins);
             if pins.tap.is_none() {
                 findings.push(Finding {
                     finding: format!("{WORKFLOW} pins the fits to no tap commit: `TAP_REV` is `{NO_TAP}`"),
