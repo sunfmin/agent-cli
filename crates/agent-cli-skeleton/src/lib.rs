@@ -848,8 +848,8 @@ fn patterns(chosen: &[Capability]) -> Vec<Finding> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CAPABILITIES, Capability, IN_REPO, Name, Pins, RELEASE, Shape, TEMPLATES, files, sections,
-        sections_diff,
+        CAPABILITIES, Capability, IN_REPO, Name, Pins, RELEASE, Shape, TEMPLATES, capabilities,
+        files, sections, sections_diff,
     };
 
     /// A section is kept when one of its names is chosen, and its inverse
@@ -899,6 +899,28 @@ mod tests {
             }
             assert!(open.is_empty(), "{path}: {open:?} never closed");
         }
+    }
+
+    /// `session` and `operators`, each alone, bring `serve` and a store:
+    /// `db`, unless the tool has `postgres`, its one store.
+    #[test]
+    fn session_and_operators_bring_serve_and_a_store() {
+        let chosen = |with: &[&str]| {
+            let with: Vec<String> = with.iter().map(|name| name.to_string()).collect();
+            let mut faults = Vec::new();
+            let chosen: Vec<&str> = capabilities(&with, &mut faults)
+                .iter()
+                .map(|(name, _)| *name)
+                .collect();
+            assert!(faults.is_empty(), "{with:?}");
+            chosen
+        };
+        assert_eq!(chosen(&["operators"]), ["db", "serve", "operators"]);
+        assert_eq!(chosen(&["session"]), ["db", "serve", "session"]);
+        assert_eq!(
+            chosen(&["postgres", "operators"]),
+            ["postgres", "serve", "operators"]
+        );
     }
 
     /// Only `help openapi` reads a JSON Schema, and only a tool with serve

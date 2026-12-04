@@ -1,0 +1,29 @@
+{
+  "tip": "3f295e56fa5fe910bf1214b6fd38bdf120ed032f",
+  "from": "accfee4828a4e90c1dff612ba807762d889bf4d1",
+  "pool": 11,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:497:87: replace && with || in capabilities",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:464:5: replace capabilities -> Vec<Capability> with vec![Default::default()]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:497:48: delete ! in capabilities",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:494:45: replace || with && in capabilities",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:497:27: replace == with != in capabilities",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
