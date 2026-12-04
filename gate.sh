@@ -55,7 +55,8 @@ slimfit check
 # full one on each store, SQLite's `db` and `postgres`, with the other three,
 # whose gate also runs its tests against a server, from its client build and
 # from its all-in-one build; the Postgres one's on throwaway clusters, as the
-# runtime's tests are. Their agent-help and
+# runtime's tests are, and with `session`, its server guarded, each served
+# test sent with a session its operator issued. Their agent-help and
 # agent-cli-runtime are this tree's: the commit the skeleton pins them to is
 # not on GitHub until it lands, and cargo fetches a pinned commit even when
 # it is patched.
@@ -99,7 +100,7 @@ sample() {
     sed -i.pinned "s|$pinned|\1 = { path = \"$PWD/crates/\1\" }|" "$sample/Cargo.toml"
     CARGO_TARGET_DIR="$PWD/target/sample" "$sample/gate.sh"
 }
-for with in "" db,serve,jobs,stream postgres,serve,jobs,stream; do
+for with in "" db,serve,jobs,stream postgres,serve,jobs,stream,session; do
     sample "$samples/demo${with:+-${with%%,*}}" agent-help${with:+,agent-cli-runtime} ${with:+--with "$with"}
 done
 

@@ -293,7 +293,12 @@ fn in_process_and_served_answer_the_same() {
                 {"id": 2, "text": "second", "done": 0},
             ],
             "ran": [],
-            "runtime_config": [{"key": "jobs.version", "value": "2"}],
+            "runtime_config": [
+                {"key": "jobs.version", "value": "2"},
+                {"key": "session.version", "value": "1"},
+            ],
+            "session_refresh": [],
+            "session_revoked": [],
         }})
     );
 

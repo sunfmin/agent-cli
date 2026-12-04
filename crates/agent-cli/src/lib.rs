@@ -73,7 +73,7 @@ enum Command {
         /// Where to write it, a directory that is missing or empty; `./<name>` when not given.
         #[arg(long, value_name = "PATH", verbatim_doc_comment)]
         dir: Option<PathBuf>,
-        /// The capabilities the tool chooses, comma-separated: `db`, `postgres`, `serve`, `jobs`, `stream`; `db` and `postgres` are its store, one or neither; `jobs` brings `db` unless it has `postgres`.
+        /// The capabilities the tool chooses, comma-separated: `db`, `postgres`, `serve`, `jobs`, `stream`, `session`; `db` and `postgres` are its store, one or neither; `jobs` brings `db` unless it has `postgres`; `session` brings `serve`, and `db` unless it has `postgres`.
         #[arg(
             long,
             value_name = "CAPABILITY,…",
