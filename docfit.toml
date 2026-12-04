@@ -39,4 +39,5 @@ ignore = [
 "docs/adr/0022-jobs-run-in-either-store-and-a-runner-takes-a-lost-job-on.md" = "adr"
 "docs/adr/0023-a-file-parameter-is-a-path-here-and-a-multipart-part-served.md" = "adr"
 "docs/adr/0024-new-writes-a-tool-on-postgres-and-the-gate-runs-its-sample.md" = "adr"
+"docs/adr/0025-new-in-repo-writes-a-subdirectory-and-answers-the-root-s-lines.md" = "adr"
 "skills/agent-cli/.skill-spec.md" = "skill"
