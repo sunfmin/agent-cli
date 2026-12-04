@@ -9,7 +9,8 @@
 //! chose `db`, `{{^db}}` one kept when it did not, and `{{/db}}` closes it.
 //! A section may name several, `{{#stream|jobs}}`, kept when it chose any;
 //! sections nest, and the marker lines are never written. A section named
-//! `release` is kept when the tool is released.
+//! `release` is kept when the tool is released, and one named `in_repo` when
+//! it is written into a subdirectory of an existing repository.
 
 // Flux's refinements of the standard library: without them a slice has no
 // length Flux knows of. Both are empty outside Flux.
@@ -25,7 +26,7 @@ pub mod record;
 
 /// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
 /// raised whenever a template changes what a new tool gets.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 
 /// The longest name a tool may have.
 pub const MAX_NAME: usize = 40;
@@ -44,6 +45,9 @@ enum Mode {
     /// Executable, and written only for a tool that keeps the sections
     /// of the name: `release`, or a capability.
     Only(&'static str),
+    /// A seed written only for a tool that is a repository of its own:
+    /// one written into an existing repository has that repository's.
+    Own,
     /// A seed: `new` writes it unheaded, the tool's own from the start,
     /// which the tool, a fit or rolesmith goes on editing; `upgrade` never
     /// writes it.
@@ -68,10 +72,12 @@ const TEMPLATES: [(&str, &str, Mode); 21] = templates![
     ("gate.sh", "gate.sh", Executable),
     // This repo's own, not a template.
     ("verify.sh", "../../../verify.sh", Executable),
-    ("factorium.toml", "factorium.toml", Seed),
-    ("slimfit.toml", "slimfit.toml", Seed),
+    // The repository's own, for a tool written into one: `new` answers what
+    // to add to them as findings ([`in_repo`]).
+    ("factorium.toml", "factorium.toml", Own),
+    ("slimfit.toml", "slimfit.toml", Own),
     ("truefit.toml", "truefit.toml", Seed),
-    (".github/workflows/gate.yml", "gate.yml", Seed),
+    (".github/workflows/gate.yml", "gate.yml", Own),
     // Written before `docfit init`, which registers them under `readme` and
     // `skill`: the gate is green on the tree `new` stages.
     ("README.md", "README.md", Seed),
@@ -134,7 +140,7 @@ const TEMPLATES: [(&str, &str, Mode); 21] = templates![
 pub enum Refusal {
     /// The name is not one a tool can have: lowercase ASCII letters, digits and single `-` between them, starting with a letter, at most {const:MAX_NAME} characters, since it names the binary and its crates.
     BadName,
-    /// `--with` names a capability there is not: the capabilities are `db`, `postgres`, `serve`, `jobs` and `stream`.
+    /// `--with` names a capability there is not: the capabilities are `db`, `postgres`, `serve`, `jobs`, `stream` and `session`.
     UnknownCapability,
     /// `--with` names both stores, `db` and `postgres`, or `add` adds one to a tool that has the other: a tool has one store, its migration steps written in one SQL dialect. Choose `db`, SQLite, for data on the machine the tool runs on, or `postgres` for many servers sharing one database.
     TwoStores,
@@ -148,6 +154,8 @@ pub enum Refusal {
     NewerSkeleton,
     /// Neither `agent-cli.toml`'s `name` nor the workspace's first member, `crates/<name>`, names the tool.
     NoName,
+    /// `--in-repo`, and the target directory is in no git repository: `--in-repo` writes into a subdirectory of an existing one.
+    NotInRepo,
 }
 
 impl Refusal {
@@ -242,6 +250,27 @@ pub const WORKFLOW: &str = ".github/workflows/gate.yml";
 /// What the CI workflow's `TAP_REV` says when the tap was not read.
 const NO_TAP: &str = "<the sunfmin/tap commit>";
 
+/// Where `new` puts the tool, as the effect crate found it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Home {
+    /// The directory becomes a repository of its own.
+    Own,
+    /// `--in-repo`: the directory is this path, `/`-separated, from the
+    /// root of the git repository that holds it.
+    InRepo(String),
+    /// `--in-repo`, and the directory is in no git repository.
+    NoRepo,
+}
+
+/// What a tool chose beyond its capabilities, which keeps sections and
+/// files: whether it is released, and whether it lives in a subdirectory of
+/// an existing repository.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Shape {
+    release: bool,
+    in_repo: bool,
+}
+
 /// What the effect crate found where the tool is to go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -258,12 +287,13 @@ pub enum Target {
 /// Each capability a tool may choose beyond the core, in the order
 /// `agent-cli.toml` lists them: its name, as `--with` writes it, and the
 /// topic of agent-cli's manual that says how to make it the tool's own.
-const CAPABILITIES: [Capability; 5] = [
+const CAPABILITIES: [Capability; 6] = [
     ("db", "database"),
     ("postgres", "database"),
     ("serve", "serve"),
     ("jobs", "jobs"),
     ("stream", "streams"),
+    ("session", "sessions"),
 ];
 
 /// A capability's name and topic.
@@ -302,14 +332,15 @@ impl<'a> Name<'a> {
 }
 
 /// What `agent-cli new <name> --with <with>` writes into `dir`, found as
-/// `target`, pinned to `pins`: the files and the findings, or every fault
-/// at once.
+/// `target` at `home`, pinned to `pins`: the files and the findings, or
+/// every fault at once. A tool in an existing repository is never released.
 pub fn plan(
     name: &str,
     with: &[String],
     release: bool,
     dir: &str,
     target: Target,
+    home: &Home,
     pins: &Pins,
 ) -> Result<Plan, Vec<Fault>> {
     let mut faults = Vec::new();
@@ -339,11 +370,24 @@ pub fn plan(
             fix: String::from("give --dir a directory that is missing or empty"),
         }),
     }
+    if *home == Home::NoRepo {
+        faults.push(Fault {
+            code: Refusal::NotInRepo,
+            message: format!("--in-repo, and {dir} is in no git repository"),
+            fix: String::from(
+                "give --dir a directory inside the repository it belongs in, or leave out --in-repo to make it a repository of its own",
+            ),
+        });
+    }
+    let shape = Shape {
+        release: release && *home == Home::Own,
+        in_repo: *home != Home::Own,
+    };
     match tool {
         Some(tool) if faults.is_empty() => {
-            let files = headed(files(&tool, &chosen, release, pins));
+            let files = headed(files(&tool, &chosen, shape, pins));
             let mut findings = drift::of_new(&Written(&files), pins);
-            if pins.tap.is_none() {
+            if pins.tap.is_none() && files.iter().any(|file| file.path == WORKFLOW) {
                 findings.push(Finding {
                     diff: None,
                     finding: format!("{WORKFLOW} pins the fits to no tap commit: `TAP_REV` is `{NO_TAP}`"),
@@ -353,6 +397,9 @@ pub fn plan(
                 });
             }
             findings.extend(patterns(&chosen));
+            if let Home::InRepo(at) = home {
+                findings.extend(in_repo(&tool, at));
+            }
             Ok(Plan { files, findings })
         }
         _ => Err(faults),
@@ -360,8 +407,8 @@ pub fn plan(
 }
 
 /// The capabilities `with` names, in their order, `db` added for `jobs`
-/// without `postgres`; a fault for each name that is none, and one when it
-/// names both stores.
+/// or `session` without `postgres`, and `serve` for `session`; a fault for
+/// each name that is none, and one when it names both stores.
 fn capabilities(with: &[String], faults: &mut Vec<Fault>) -> Vec<Capability> {
     for name in with {
         if !CAPABILITIES
@@ -372,7 +419,7 @@ fn capabilities(with: &[String], faults: &mut Vec<Fault>) -> Vec<Capability> {
                 code: Refusal::UnknownCapability,
                 message: format!("--with names `{name}`, which is no capability"),
                 fix: String::from(
-                    "choose from db, postgres, serve, jobs and stream, comma-separated",
+                    "choose from db, postgres, serve, jobs, stream and session, comma-separated",
                 ),
             });
         }
@@ -391,8 +438,11 @@ fn capabilities(with: &[String], faults: &mut Vec<Fault>) -> Vec<Capability> {
     }
     let mut chosen = Vec::new();
     for capability in CAPABILITIES {
-        // `jobs` brings a store: `db`, unless it has `postgres`.
-        let brought = capability.0 == "db" && names(with, "jobs") && !postgres;
+        // `jobs` and `session` bring a store, `db`, unless it has
+        // `postgres`; `session` brings `serve`.
+        let stored = names(with, "jobs") || names(with, "session");
+        let brought = (capability.0 == "db" && stored && !postgres)
+            || (capability.0 == "serve" && names(with, "session"));
         if names(with, capability.0) || brought {
             chosen.push(capability);
         }
@@ -407,15 +457,15 @@ fn names(with: &[String], capability: &str) -> bool {
 
 /// Every file of the skeleton, filled for `tool` pinned to `pins`, each as
 /// its template writes it, unheaded.
-fn files(tool: &Name, chosen: &[Capability], release: bool, pins: &Pins) -> Vec<File> {
-    let on = keeps(chosen, release);
+fn files(tool: &Name, chosen: &[Capability], shape: Shape, pins: &Pins) -> Vec<File> {
+    let on = keeps(chosen, shape);
     let mut files = Vec::new();
-    for (path, template, mode) in filled(tool, chosen, release, pins) {
+    for (path, template, mode) in filled(tool, chosen, shape, pins) {
         files.push(File {
             path,
             contents: sections(&template, &on),
             executable: matches!(mode, Mode::Executable | Mode::Only(_)),
-            seed: mode == Mode::Seed,
+            seed: matches!(mode, Mode::Seed | Mode::Own),
         });
     }
     files
@@ -427,7 +477,7 @@ fn files(tool: &Name, chosen: &[Capability], release: bool, pins: &Pins) -> Vec<
 fn filled(
     tool: &Name,
     chosen: &[Capability],
-    release: bool,
+    shape: Shape,
     pins: &Pins,
 ) -> Vec<(String, String, Mode)> {
     let names: Vec<&str> = chosen.iter().map(|(capability, _)| *capability).collect();
@@ -441,18 +491,21 @@ fn filled(
         ("{{crate}}", snake.as_str()),
         ("{{env}}", env.as_str()),
         ("{{with}}", with),
-        ("{{release}}", if release { "true" } else { "false" }),
+        ("{{release}}", if shape.release { "true" } else { "false" }),
         ("{{skeleton}}", skeleton.as_str()),
         ("{{agent_cli}}", pins.agent_cli.as_str()),
         ("{{flux}}", pins.flux.as_str()),
         ("{{tap}}", pins.tap.as_deref().unwrap_or(NO_TAP)),
     ];
-    let on = keeps(chosen, release);
+    let on = keeps(chosen, shape);
     let mut filled = Vec::new();
     for (path, template, mode) in TEMPLATES {
-        if let Mode::Only(name) = mode
-            && !on(name)
-        {
+        let kept = match mode {
+            Mode::Only(name) => on(name),
+            Mode::Own => !shape.in_repo,
+            Mode::Skeleton | Mode::Executable | Mode::Seed => true,
+        };
+        if !kept {
             continue;
         }
         filled.push((fill(path, &values), fill(template, &values), mode));
@@ -460,11 +513,13 @@ fn filled(
     filled
 }
 
-/// Whether a tool choosing `chosen`, released when `release`, keeps the
-/// sections of a name: a capability, or `release`.
-fn keeps(chosen: &[Capability], release: bool) -> impl Fn(&str) -> bool + '_ {
+/// Whether a tool choosing `chosen`, of `shape`, keeps the sections of a
+/// name: a capability, `release` or `in_repo`.
+fn keeps(chosen: &[Capability], shape: Shape) -> impl Fn(&str) -> bool + '_ {
     move |name: &str| {
-        (release && name == RELEASE) || chosen.iter().any(|(capability, _)| *capability == name)
+        (shape.release && name == RELEASE)
+            || (shape.in_repo && name == IN_REPO)
+            || chosen.iter().any(|(capability, _)| *capability == name)
     }
 }
 
@@ -475,13 +530,13 @@ fn sections_diff(
     tool: &Name,
     then: &[Capability],
     now: &[Capability],
-    release: bool,
+    shape: Shape,
     pins: &Pins,
     path: &str,
 ) -> Option<String> {
-    let was = keeps(then, release);
-    let is = keeps(now, release);
-    for (at, template, _) in filled(tool, then, release, pins) {
+    let was = keeps(then, shape);
+    let is = keeps(now, shape);
+    for (at, template, _) in filled(tool, then, shape, pins) {
         if at == path {
             return diff::unified(
                 path,
@@ -495,6 +550,9 @@ fn sections_diff(
 
 /// The name of the section a released tool keeps.
 const RELEASE: &str = "release";
+
+/// The name of the section a tool in an existing repository keeps.
+const IN_REPO: &str = "in_repo";
 
 /// `files` as written: each headed as the skeleton's, but the seeds.
 fn headed(files: Vec<File>) -> Vec<File> {
@@ -624,6 +682,67 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
     filled
 }
 
+/// The role a new tool's agents get, as rolesmith's source names it.
+pub const ROLE: &str = "felix/rust-cli-coder";
+
+/// What a tool written at `at` in an existing repository needs at that
+/// repository's root, which `new` never writes: the line its gate runs, the
+/// fits whose configuration lives only there (slimfit's and docfit's), what
+/// factorium regenerates and finds as debt, and the role. Each is a finding
+/// whose fix says what to add.
+fn in_repo(tool: &Name, at: &str) -> Vec<Finding> {
+    let name = tool.0;
+    let finding = |finding: String, fix: String| Finding {
+        diff: None,
+        finding,
+        fix,
+    };
+    vec![
+        finding(
+            format!("the repository's gate does not run {at}/gate.sh"),
+            format!(
+                "add the line `{at}/gate.sh` to gate.sh at the repository's root, which runs `docfit check` and `slimfit check` once for the whole repository: {at}/gate.sh leaves them to it"
+            ),
+        ),
+        finding(
+            format!("slimfit.toml, the repository root's, has no suite for {at}"),
+            format!(
+                "add a `[[suite]]` with `name = \"{name}\"`, `preset = \"rust\"` and `root = \"{at}\"` to slimfit.toml at the repository's root, then run `slimfit ratchet` there; with no slimfit.toml there yet, run `slimfit init` there, which writes one"
+            ),
+        ),
+        finding(
+            format!(
+                "docfit.toml, the repository root's, registers neither {at}/README.md nor {at}/skills/{name}/SKILL.md"
+            ),
+            String::from(
+                "run `docfit init` at the repository's root, with these files staged: it registers them under `readme` and `skill`",
+            ),
+        ),
+        finding(
+            String::from(
+                "factorium.toml, the repository root's, may not regenerate the fits' baselines",
+            ),
+            String::from(
+                "add `.slimfit/baseline.json` and `.docfit/baseline.json` to `regenerated` under `[gate]` in factorium.toml at the repository's root, where it lacks them",
+            ),
+        ),
+        finding(
+            format!("factorium.toml, the repository root's, finds no debt of {at}"),
+            format!(
+                "add `(cd {at} && truefit next --all) && agent-cli next --all {at}` to `tasks` under `[idle]` in factorium.toml at the repository's root, beside the root's `slimfit next --all --sample 5 && docfit next --all`"
+            ),
+        ),
+        finding(
+            format!(
+                "rolesmith.toml, the repository root's, may not record the role of {at}'s agents"
+            ),
+            format!(
+                "run `rolesmith use {ROLE} --into claude-code` at the repository's root, which records it in rolesmith.toml"
+            ),
+        ),
+    ]
+}
+
 /// Each chosen capability's pattern, which is not the tool's own.
 fn patterns(chosen: &[Capability]) -> Vec<Finding> {
     let mut findings = Vec::new();
@@ -642,7 +761,8 @@ fn patterns(chosen: &[Capability]) -> Vec<Finding> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CAPABILITIES, Capability, Name, Pins, RELEASE, TEMPLATES, files, sections, sections_diff,
+        CAPABILITIES, Capability, IN_REPO, Name, Pins, RELEASE, Shape, TEMPLATES, files, sections,
+        sections_diff,
     };
 
     /// A section is kept when one of its names is chosen, and its inverse
@@ -662,8 +782,8 @@ mod tests {
 
     /// A section opened by a line ending in `{{#names}}` or `{{^names}}` is
     /// closed by one ending in `{{/names}}`, the same names, each a
-    /// capability or `release`: a section left open or misnamed would drop code no test
-    /// of one sample shows.
+    /// capability, `release` or `in_repo`: a section left open or misnamed
+    /// would drop code no test of one sample shows.
     #[test]
     fn every_section_names_capabilities_and_closes() {
         for (path, template, _) in TEMPLATES {
@@ -679,6 +799,7 @@ mod tests {
                 if let Some(names) = marker.strip_prefix('#').or(marker.strip_prefix('^')) {
                     for name in names.split('|') {
                         let known = name == RELEASE
+                            || name == IN_REPO
                             || CAPABILITIES
                                 .iter()
                                 .any(|(capability, _)| *capability == name);
@@ -700,8 +821,9 @@ mod tests {
     fn only_a_tool_with_serve_has_schemars() {
         let tool = Name("demo");
         let pins = Pins::current();
-        // A tool has one store: `db` and `postgres` together are refused.
-        for set in (0..32u32).filter(|set| set & 3 != 3) {
+        // A tool has one store: `db` and `postgres` together are refused;
+        // `session` comes with `serve` and a store.
+        for set in (0..64u32).filter(|set| set & 3 != 3 && (set & 32 == 0 || set & 7 > 4)) {
             let chosen: Vec<_> = CAPABILITIES
                 .iter()
                 .enumerate()
@@ -709,7 +831,11 @@ mod tests {
                 .map(|(_, capability)| *capability)
                 .collect();
             let serve = chosen.iter().any(|(name, _)| *name == "serve");
-            let files = files(&tool, &chosen, false, &pins);
+            let shape = Shape {
+                release: false,
+                in_repo: false,
+            };
+            let files = files(&tool, &chosen, shape, &pins);
             for file in files
                 .iter()
                 .filter(|f| f.path.ends_with(".toml") || f.path.ends_with(".rs"))
@@ -717,7 +843,7 @@ mod tests {
                 if !serve {
                     assert!(
                         !file.contents.contains("schemars"),
-                        "{} with {set:05b}",
+                        "{} with {set:06b}",
                         file.path
                     );
                 }
@@ -729,7 +855,7 @@ mod tests {
             assert_eq!(
                 core.contents.contains("derive(schemars::JsonSchema)"),
                 serve,
-                "{set:05b}"
+                "{set:06b}"
             );
         }
     }
@@ -787,7 +913,7 @@ mod tests {
         let pins = Pins::current();
         let stores =
             |set: &[Capability]| set.iter().filter(|(_, topic)| *topic == "database").count();
-        for set in 0..32u32 {
+        for set in 0..64u32 {
             let then: Vec<_> = CAPABILITIES
                 .iter()
                 .enumerate()
@@ -803,12 +929,13 @@ mod tests {
                 if stores(&now) > 1 {
                     continue;
                 }
-                for release in [true, false] {
-                    let before = files(&tool, &then, release, &pins);
-                    let after = files(&tool, &now, release, &pins);
+                for (release, in_repo) in [(true, false), (false, false), (false, true)] {
+                    let shape = Shape { release, in_repo };
+                    let before = files(&tool, &then, shape, &pins);
+                    let after = files(&tool, &now, shape, &pins);
                     for old in before.iter().filter(|old| !old.seed) {
                         let new = after.iter().find(|new| new.path == old.path).unwrap();
-                        let diff = sections_diff(&tool, &then, &now, release, &pins, &old.path);
+                        let diff = sections_diff(&tool, &then, &now, shape, &pins, &old.path);
                         let at = format!("{} {then:?} + {capability:?}", old.path);
                         match diff {
                             Some(diff) => {
@@ -820,11 +947,15 @@ mod tests {
                 }
             }
         }
+        let released = Shape {
+            release: true,
+            in_repo: false,
+        };
         let serve = [CAPABILITIES[2]];
         let db_serve = [CAPABILITIES[0], CAPABILITIES[2]];
         for path in ["gate.sh", "verify.sh"] {
             assert_eq!(
-                sections_diff(&tool, &serve, &db_serve, true, &pins, path),
+                sections_diff(&tool, &serve, &db_serve, released, &pins, path),
                 None,
                 "{path}"
             );
@@ -834,7 +965,7 @@ mod tests {
                 &tool,
                 &serve,
                 &db_serve,
-                true,
+                released,
                 &pins,
                 "crates/demo-core/Cargo.toml"
             )

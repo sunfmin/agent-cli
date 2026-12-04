@@ -4,12 +4,9 @@
 
 use std::path::Path;
 
-use agent_cli_skeleton::Finding;
+use agent_cli_skeleton::{Finding, ROLE};
 
 use crate::program::succeed;
-
-/// The role, as its source names it.
-const ROLE: &str = "felix/rust-cli-coder";
 
 /// Installs [`ROLE`] for Claude Code in `dir`: rolesmith writes
 /// `rolesmith.toml`, its managed section of `CLAUDE.md`, the role's skills

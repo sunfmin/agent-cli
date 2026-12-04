@@ -38,6 +38,17 @@
 //! - `files`: [`file::FileArg`], a command's file parameter, `--photo
 //!   <path>`, read as the [`File`] its `handle` takes; `serve` brings it,
 //!   and carries the file as a part of a `multipart/form-data` body.
+//! - `session` (beside `db` or `postgres`, and `serve`):
+//!   [`session::Sessions`], a user's sessions in the store: the tool's
+//!   login issues a short access token, signed by a key of
+//!   `<NAME>_SESSION_KEYS`, and a refresh token kept as its hash;
+//!   [`session::SessionCommand`] is the `session` command a tool mounts,
+//!   which refreshes one, rotating it and ending the chain of a token used
+//!   twice, logs out and revokes a user's; [`session::Bearer`] is the
+//!   authenticator that verifies an access token on any server sharing the
+//!   store.
+//! - `session-command` (in `session`): [`session::SessionCommand`] and the
+//!   answers of [`session::Reply`] alone, with no store, for a client build.
 //! - `input`: [`input::read`], the one reader of another command's answer,
 //!   given as a file or on stdin: its type the producing command's answer,
 //!   its kind and version admitted and every field known, or refused;
@@ -73,6 +84,8 @@ mod multipart;
 pub mod pg;
 #[cfg(feature = "serve")]
 pub mod serve;
+#[cfg(feature = "session-command")]
+pub mod session;
 #[cfg(feature = "stream")]
 pub mod stream;
 

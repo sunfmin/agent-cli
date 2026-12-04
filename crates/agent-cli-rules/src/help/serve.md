@@ -32,6 +32,7 @@ A tool with `serve` builds as one, two or three binaries of one name: local, ser
 - Its effect crate implements `agent_cli_runtime::serve::Authenticator`: `authenticate` reads the request's `Headers` (`bearer()` is the token of `Authorization: Bearer <token>`) and answers the identity or a refusal, `no_credential`, `bad_credential` or `credential_expired` (401), or `forbidden` (403); the status derives from the refusal, as every refusal's does. `open` lists the paths of the commands any caller may call, such as a health check and the login itself: they are never authenticated, and `handle` takes `anyone()`.
 - `Server::guarded(listen, authenticator)` listens on any address, `0.0.0.0` too, and `run_as` (`run_streams_as` with streams) answers each request with `handle` and its `serve::Call`: `call.identity`, the caller's identity, `call.client`, the client's address, and `call.request_id`; a refused caller is answered its refusal, and `handle` is not called.
 - A command run in the process, with no HTTP, has no request to authenticate: the tool passes `handle` the identity its help names for a local run, such as the machine's operator.
+- A tool whose users log in takes `session`: its login issues sessions, and `Sessions::bearer` is its authenticator, ready made ([sessions](help:sessions)).
 - The client sends its credential with `serve::call_with(server, path, &request, &[("Authorization", "Bearer <token>")])`.
 
 ## Behind a load balancer

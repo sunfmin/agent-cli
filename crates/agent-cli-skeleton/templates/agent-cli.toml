@@ -4,3 +4,9 @@ name = "{{name}}"
 skeleton = {{skeleton}}
 with = [{{with}}]
 release = {{release}}
+# {{#in_repo}}
+# Written into a subdirectory of an existing repository, whose root keeps
+# the gate that runs this one's, slimfit's and docfit's configuration,
+# factorium.toml and rolesmith.toml (`agent-cli new --help`).
+in_repo = true
+# {{/in_repo}}

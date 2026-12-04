@@ -5,8 +5,8 @@
 //! named with what it lacks. Run again, it writes nothing more.
 
 use crate::{
-    Capability, Fault, File, Finding, Name, Pins, Plan, Refusal, Tree, VERSION, capabilities,
-    drift, files, generated,
+    Capability, Fault, File, Finding, Name, Pins, Plan, Refusal, Shape, Tree, VERSION,
+    capabilities, drift, files, generated,
     generated::State,
     headed,
     record::{self, Record},
@@ -51,6 +51,14 @@ impl Tool {
     /// Its name, as the templates fill it.
     pub(crate) fn name(&self) -> Name<'_> {
         Name(&self.name)
+    }
+
+    /// What it chose beyond its capabilities, as its record says.
+    pub(crate) fn shape(&self) -> Shape {
+        Shape {
+            release: self.record.release,
+            in_repo: self.record.in_repo,
+        }
     }
 }
 
@@ -120,9 +128,8 @@ pub(crate) fn survey(
     now: &[Capability],
     pins: &Pins,
 ) -> Vec<Surveyed> {
-    let release = tool.record.release;
-    let current = headed(files(&tool.name(), now, release, pins));
-    let then = files(&tool.name(), &tool.chosen, release, &pinned(tree));
+    let current = headed(files(&tool.name(), now, tool.shape(), pins));
+    let then = files(&tool.name(), &tool.chosen, tool.shape(), &pinned(tree));
     let unheaded = tool.record.skeleton.unwrap_or(VERSION) < HEADED_SINCE;
     let mut surveyed = Vec::new();
     for file in current {
@@ -191,7 +198,6 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
         files: Vec::new(),
         findings: Vec::new(),
     };
-    let release = tool.record.release;
     let then_pins = pinned(tree);
     let mut generated = Vec::new();
     let surveyed = survey(tree, &tool, &now, pins);
@@ -209,23 +215,34 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
                     &tool.name(),
                     &tool.chosen,
                     &now,
-                    release,
+                    tool.shape(),
                     &then_pins,
                     &file.path,
                 );
+                let chosen = match new_names.as_slice() {
+                    [] => String::from("no capability"),
+                    names => record::written(names),
+                };
                 let finding = format!(
-                    "{} is the tool's own: agent-cli does not write it, and skeleton {VERSION} with {} may change it",
+                    "{} is the tool's own: agent-cli does not write it, and skeleton {VERSION} with {chosen} may change it",
                     file.path,
-                    record::written(&new_names)
                 );
                 let fix = match (&diff, add) {
                     (Some(_), Some(capability)) => format!(
                         "apply `diff`, what `--with {capability}` changes there in what `agent-cli new` writes, from the repository's root: `git apply`, or by hand where the file no longer matches its context"
                     ),
                     _ => format!(
-                        "bring in by hand what `agent-cli new {} --with {} --dir <scratch>` writes there",
+                        "bring in by hand what `agent-cli new {}{} --dir <scratch>{}` writes there",
                         tool.name,
-                        new_names.join(",")
+                        match new_names.as_slice() {
+                            [] => String::new(),
+                            names => format!(" --with {}", names.join(",")),
+                        },
+                        if tool.record.in_repo {
+                            " --in-repo"
+                        } else {
+                            ""
+                        }
                     ),
                 };
                 if older || diff.is_some() {
@@ -264,7 +281,7 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
 #[cfg(test)]
 mod tests {
     use super::align;
-    use crate::{File, Pins, Target, Written, drift, generated, plan};
+    use crate::{File, Home, Pins, Target, Written, drift, generated, plan};
 
     /// A root manifest the tool made its own that lacks a dependency the
     /// skeleton's member manifests take from the workspace: `upgrade` writes
@@ -280,6 +297,7 @@ mod tests {
             true,
             "demo",
             Target::Missing,
+            &Home::Own,
             &Pins::current(),
         )
         .unwrap();
@@ -338,9 +356,17 @@ mod tests {
     /// the source no longer uses it.
     #[test]
     fn a_dependency_the_skeleton_s_manifest_drops_that_an_own_source_uses_is_a_finding() {
-        let mut files = plan("demo", &[], true, "demo", Target::Missing, &Pins::current())
-            .unwrap()
-            .files;
+        let mut files = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &Pins::current(),
+        )
+        .unwrap()
+        .files;
         let (core, lib) = ("crates/demo-core/Cargo.toml", "crates/demo-core/src/lib.rs");
         let mut new_lib = String::new();
         // As skeleton 8 wrote them for a tool without serve: the manifest
@@ -402,7 +428,16 @@ mod tests {
     /// file its own: `upgrade` does not write it back, whatever it holds.
     #[test]
     fn a_current_skeleton_s_file_without_its_header_is_the_tool_s_own() {
-        let made = plan("demo", &[], true, "demo", Target::Missing, &Pins::current()).unwrap();
+        let made = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &Pins::current(),
+        )
+        .unwrap();
         let files: Vec<File> = made
             .files
             .into_iter()
