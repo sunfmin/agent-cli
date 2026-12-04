@@ -6,7 +6,7 @@
 
 use crate::{
     Finding, Pins, Tree, VERSION,
-    align::{self, Kind},
+    align::{self, Kind, Surveyed},
     generated,
     lexed::{self, Piece},
     record::{self, Record},
@@ -24,6 +24,8 @@ pub enum Rule {
     Edited,
     /// A manifest the tool owns pins agent-help or agent-cli-runtime to a commit other than this agent-cli's.
     Pin,
+    /// A manifest of the skeleton's takes a dependency from the workspace (`<dep>.workspace = true`) that the root `Cargo.toml`, the tool's own, lacks in `[workspace.dependencies]`, so the tree does not build.
+    WorkspaceDependency,
     /// There is no `gate.sh`, the one definition of "may land".
     Gate,
     /// `gate.sh` sets `RUSTUP_TOOLCHAIN` to a nightly written in by hand, not the one the installed flux-toolchain names, which `./verify.sh --toolchain` prints: two nightlies in one gate, the hand's never moving.
@@ -63,11 +65,12 @@ impl Rule {
 }
 
 /// Every rule, in the order `doctor` answers them.
-const RULES: [Rule; 16] = [
+const RULES: [Rule; 17] = [
     Rule::Record,
     Rule::Skeleton,
     Rule::Edited,
     Rule::Pin,
+    Rule::WorkspaceDependency,
     Rule::Gate,
     Rule::Nightly,
     Rule::Flux,
@@ -560,7 +563,9 @@ fn skeleton(
             &[record::PATH],
         ));
     }
-    for surveyed in align::survey(tree, &tool, &tool.chosen, pins) {
+    let surveyed = align::survey(tree, &tool, &tool.chosen, pins);
+    drifts.extend(workspace(tree, &surveyed));
+    for surveyed in surveyed {
         let path = surveyed.file.path.as_str();
         if !matches!(surveyed.kind, Kind::Own | Kind::Edited) {
             generated.push(String::from(path));
@@ -627,6 +632,105 @@ pub(crate) fn pins(tree: &impl Tree, generated: &[String], pins: &Pins) -> Vec<D
         }
     }
     drifts
+}
+
+/// A drift for each dependency that a member manifest still the skeleton's,
+/// as `surveyed` writes it, takes from the workspace and the root
+/// `Cargo.toml`, the tool's own, lacks in `[workspace.dependencies]`: its fix
+/// the line the skeleton's root writes for it.
+pub(crate) fn workspace(tree: &impl Tree, surveyed: &[Surveyed]) -> Vec<Drift> {
+    let owned = |kind: Kind| matches!(kind, Kind::Own | Kind::Edited);
+    let Some(root) = surveyed
+        .iter()
+        .find(|surveyed| surveyed.file.path == "Cargo.toml" && owned(surveyed.kind))
+    else {
+        return Vec::new();
+    };
+    let own = tree.read("Cargo.toml").unwrap_or_default();
+    let has: Vec<&str> = workspace_dependencies(&own)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let mut missing: Vec<(&str, Vec<&str>)> = Vec::new();
+    for member in surveyed {
+        let path = member.file.path.as_str();
+        if path == "Cargo.toml" || !path.ends_with("/Cargo.toml") || owned(member.kind) {
+            continue;
+        }
+        for name in from_workspace(&member.file.contents) {
+            if has.contains(&name) {
+                continue;
+            }
+            match missing.iter_mut().find(|(missed, _)| *missed == name) {
+                Some((_, members)) => members.push(path),
+                None => missing.push((name, vec![path])),
+            }
+        }
+    }
+    let skeleton_s = workspace_dependencies(&root.file.contents);
+    missing
+        .into_iter()
+        .map(|(name, members)| {
+            let line = skeleton_s
+                .iter()
+                .find(|(theirs, _)| *theirs == name)
+                .map_or_else(|| format!("{name} = <its version>"), |(_, line)| String::from(*line));
+            Drift::new(
+                Rule::WorkspaceDependency,
+                format!(
+                    "{} takes `{name}` from the workspace, and Cargo.toml, the tool's own, has no `{name}` in [workspace.dependencies]",
+                    members.join(", ")
+                ),
+                format!("add `{line}` under [workspace.dependencies] in Cargo.toml, as the skeleton's writes it"),
+                &["Cargo.toml"],
+            )
+        })
+        .collect()
+}
+
+/// Each entry of `manifest`'s `[workspace.dependencies]`: its name and its
+/// line, trimmed.
+fn workspace_dependencies(manifest: &str) -> Vec<(&str, &str)> {
+    let mut section = "";
+    let mut found = Vec::new();
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            section = line;
+        } else if section == "[workspace.dependencies]" && !line.starts_with('#') {
+            if let Some((name, _)) = line.split_once('=') {
+                let name = name.split('.').next().unwrap_or_default().trim();
+                found.push((name, line));
+            }
+        }
+    }
+    found
+}
+
+/// The name of each dependency of `manifest` taken from the workspace:
+/// `<name>.workspace = true`, or `<name> = { workspace = true, … }`.
+fn from_workspace(manifest: &str) -> Vec<&str> {
+    let mut section = "";
+    let mut found = Vec::new();
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            section = line;
+            continue;
+        }
+        if !section.ends_with("dependencies]") || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let name = match key.strip_suffix(".workspace") {
+            Some(name) if value.trim() == "true" => name,
+            None if value.contains("workspace = true") => key,
+            _ => continue,
+        };
+        found.push(name.trim());
+    }
+    found
 }
 
 /// What a tool `new` writes still lacks: the drift of the files it plans,
