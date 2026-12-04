@@ -53,11 +53,12 @@ pub(super) trait Queue {
         decide: &mut dyn FnMut(Option<Stored>) -> Result<Change, Refusal>,
     ) -> Result<bool, Refusal>;
     /// In one transaction: every job not yet ended, oldest first, and the
-    /// cap the store keeps, from which `pick` picks the one to take; it is
-    /// then taken, a new attempt, run by `runner` until `lease_until`.
+    /// cap the store keeps, from which [`to_take`] picks the one to take,
+    /// `wanted` first; it is then taken, a new attempt, run by `runner`
+    /// until `lease_until`.
     fn claim(
         &mut self,
-        pick: &mut Pick<'_>,
+        wanted: Option<i64>,
         runner: u32,
         lease_until: i64,
         now: i64,
@@ -71,16 +72,16 @@ pub(super) trait Queue {
         answer: &str,
         ended: i64,
     ) -> Result<(), Refusal>;
-    /// In one transaction, before step `step` of job `id`: `check` is
-    /// given the attempt that runs it and whether it was asked to cancel;
-    /// then what the store holds of the step, one that cannot be repeated
-    /// (`once`) recorded as begun when it holds nothing.
+    /// In one transaction, before step `step` of job `id`, run by attempt
+    /// `attempt`: refused by [`still_runs`] unless that attempt runs it
+    /// and it was not asked to cancel; then what the store holds of the
+    /// step, one that cannot be repeated (`once`) recorded as begun when it
+    /// holds nothing.
     fn before_step(
         &mut self,
-        id: i64,
+        at: (i64, i64),
         step: u32,
         once: bool,
-        check: &mut dyn FnMut(i64, bool) -> Result<(), Refusal>,
     ) -> Result<Option<Option<String>>, Refusal>;
     /// Checkpoints step `step` of job `id` with its `output`, unless
     /// another runner has taken the job since attempt `attempt`.
@@ -95,10 +96,44 @@ pub(super) trait Queue {
     fn beat(&mut self, at: (i64, i64), lease_until: i64) -> Result<bool, Refusal>;
 }
 
-/// Picks the job a claim takes, from every job not yet ended, oldest
-/// first, and the cap the store keeps.
-pub(super) type Pick<'a> =
-    dyn FnMut(&[(i64, Stored)], Option<String>) -> Result<Option<i64>, Refusal> + 'a;
+/// The job a claim takes, as [`job_to_take`] decides: `wanted`, else the
+/// oldest of `rows`, every job not yet ended, queued or lost at `now`,
+/// while the cap allows; `cap` the one the store keeps, else half the
+/// cores.
+pub(super) fn to_take(
+    rows: &[(i64, Stored)],
+    cap: Option<String>,
+    wanted: Option<i64>,
+    now: i64,
+) -> Result<Option<i64>, Refusal> {
+    let cap = match cap {
+        Some(cap) => crate::cap(&cap)?,
+        None => default_cap(thread::available_parallelism().map_or(1, usize::from)),
+    };
+    let jobs = rows
+        .iter()
+        .map(|(id, row)| Ok((*id, row.at(now)?)))
+        .collect::<Result<Vec<_>, Refusal>>()?;
+    Ok(job_to_take(wanted, &jobs, cap))
+}
+
+/// Whether attempt `attempt` of job `id` still runs it, the job now at
+/// attempt `taken`, asked to cancel when `cancelled`: `job_lost` when
+/// another runner has taken it, `job_cancelled` when asked to stop.
+pub(super) fn still_runs(
+    (id, attempt): (i64, i64),
+    taken: i64,
+    cancelled: bool,
+) -> Result<(), Refusal> {
+    let job = id.to_string();
+    if taken != attempt {
+        Err(Refusal::JobLost { job })
+    } else if cancelled {
+        Err(Refusal::JobCancelled { job })
+    } else {
+        Ok(())
+    }
+}
 
 /// A job's status and lease, as its row holds them.
 pub(super) struct Stored {
@@ -417,23 +452,7 @@ impl Jobs {
         let mut store = self.store()?;
         self.configure(&mut *store)?;
         let now = now();
-        let mut pick = |rows: &[(i64, Stored)], cap: Option<String>| {
-            let cap = match cap {
-                Some(cap) => crate::cap(&cap)?,
-                None => default_cap(thread::available_parallelism().map_or(1, usize::from)),
-            };
-            let jobs = rows
-                .iter()
-                .map(|(id, row)| Ok((*id, row.at(now)?)))
-                .collect::<Result<Vec<_>, Refusal>>()?;
-            Ok(job_to_take(wanted, &jobs, cap))
-        };
-        store.claim(
-            &mut pick,
-            std::process::id(),
-            now.saturating_add(lease),
-            now,
-        )
+        store.claim(wanted, std::process::id(), now.saturating_add(lease), now)
     }
 
     /// Ends the job `claim` took with `answer`, unless another runner has
@@ -442,28 +461,6 @@ impl Jobs {
         let status = Status::of_exit(answer.exit_code()).name();
         let answer = serde_json::to_string(answer).map_err(failed)?;
         self.store()?.finish(claim, status, &answer, now())
-    }
-
-    /// Before step `step` of job `id`, run by attempt `attempt`: what the
-    /// store holds of the step. A step that cannot be repeated is recorded
-    /// as begun before it runs.
-    fn before_step(
-        &self,
-        (id, attempt): (i64, i64),
-        step: u32,
-        once: bool,
-    ) -> Result<Option<Option<String>>, Refusal> {
-        let job = id.to_string();
-        self.store()?
-            .before_step(id, step, once, &mut |taken, cancelled| {
-                if taken != attempt {
-                    Err(Refusal::JobLost { job: job.clone() })
-                } else if cancelled {
-                    Err(Refusal::JobCancelled { job: job.clone() })
-                } else {
-                    Ok(())
-                }
-            })
     }
 
     /// Job `job` as it is now, and its answer once it has one.
@@ -635,7 +632,7 @@ impl Steps<'_> {
         let Some((jobs, id, attempt)) = self.at else {
             return run();
         };
-        let recorded = jobs.before_step((id, attempt), step, once)?;
+        let recorded = jobs.store()?.before_step((id, attempt), step, once)?;
         match replay(
             &id.to_string(),
             step,

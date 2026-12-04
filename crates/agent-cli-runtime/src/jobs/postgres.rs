@@ -8,7 +8,7 @@
 
 use postgres::Transaction;
 
-use super::run::{CAP, Change, Claim, Pick, Queue, Row, Stored};
+use super::run::{CAP, Change, Claim, Queue, Row, Stored, still_runs, to_take};
 use crate::{
     Refusal,
     pg::{Store, config, set_config},
@@ -107,7 +107,7 @@ impl Queue for Store {
 
     fn claim(
         &mut self,
-        pick: &mut Pick<'_>,
+        wanted: Option<i64>,
         runner: u32,
         lease_until: i64,
         now: i64,
@@ -130,7 +130,7 @@ impl Queue for Store {
             })
             .collect();
         let cap = config(&mut transaction, CAP)?;
-        let Some(job) = pick(&rows, cap)? else {
+        let Some(job) = to_take(&rows, cap, wanted, now)? else {
             return Ok(None);
         };
         let row = transaction
@@ -169,16 +169,15 @@ impl Queue for Store {
 
     fn before_step(
         &mut self,
-        id: i64,
+        (id, attempt): (i64, i64),
         step: u32,
         once: bool,
-        check: &mut dyn FnMut(i64, bool) -> Result<(), Refusal>,
     ) -> Result<Option<Option<String>>, Refusal> {
         let mut transaction = locked(self)?;
         let row = transaction
             .query_one("SELECT attempt, cancel FROM job WHERE id = $1", &[&id])
             .map_err(failed)?;
-        check(row.get(0), row.get(1))?;
+        still_runs((id, attempt), row.get(0), row.get(1))?;
         let step = i64::from(step);
         let recorded: Option<Option<String>> = transaction
             .query_opt(

@@ -4,7 +4,7 @@
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
-use super::run::{CAP, Change, Claim, Pick, Queue, Row, Stored};
+use super::run::{CAP, Change, Claim, Queue, Row, Stored, still_runs, to_take};
 use crate::{
     Refusal,
     db::{Store, config, failed, set_config},
@@ -112,7 +112,7 @@ impl Queue for Store {
 
     fn claim(
         &mut self,
-        pick: &mut Pick<'_>,
+        wanted: Option<i64>,
         runner: u32,
         lease_until: i64,
         now: i64,
@@ -137,7 +137,7 @@ impl Queue for Store {
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(failed)?
         };
-        let Some(job) = pick(&rows, config(&transaction, CAP)?)? else {
+        let Some(job) = to_take(&rows, config(&transaction, CAP)?, wanted, now)? else {
             return Ok(None);
         };
         let claim = transaction
@@ -179,10 +179,9 @@ impl Queue for Store {
 
     fn before_step(
         &mut self,
-        id: i64,
+        (id, attempt): (i64, i64),
         step: u32,
         once: bool,
-        check: &mut dyn FnMut(i64, bool) -> Result<(), Refusal>,
     ) -> Result<Option<Option<String>>, Refusal> {
         let transaction = immediate(self.connection())?;
         let (taken, cancelled): (i64, bool) = transaction
@@ -192,7 +191,7 @@ impl Queue for Store {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .map_err(failed)?;
-        check(taken, cancelled)?;
+        still_runs((id, attempt), taken, cancelled)?;
         let recorded: Option<Option<String>> = transaction
             .query_row(
                 "SELECT output FROM job_step WHERE job = ?1 AND step = ?2",

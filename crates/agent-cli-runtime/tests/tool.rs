@@ -143,8 +143,8 @@ impl Via {
         Via::Local(db.db(), db.store())
     }
 
-    /// Runs `notes` with `args` there.
-    fn run(&self, args: &[&str]) -> (Value, u8) {
+    /// `args` run there, and the kind of its store.
+    fn args<'a>(&'a self, args: &[&'a str]) -> (Vec<&'a str>, &'static str) {
         let mut args = args.to_vec();
         let store = match self {
             Via::Local(db, store) => {
@@ -156,6 +156,12 @@ impl Via {
                 served.store
             }
         };
+        (args, store)
+    }
+
+    /// Runs `notes` with `args` there.
+    fn run(&self, args: &[&str]) -> (Value, u8) {
+        let (args, store) = self.args(args);
         notes_on(store, &args)
     }
 
@@ -655,17 +661,7 @@ on_each_store! {
 /// Runs `notes` with `args` there, `input` its stdin: all it printed, and
 /// its exit code.
 fn streamed(via: &Via, args: &[&str], input: &[u8]) -> (String, u8) {
-    let mut args = args.to_vec();
-    let store = match via {
-        Via::Local(db, store) => {
-            args.extend(["--db", db]);
-            store
-        }
-        Via::Served(served) => {
-            args.extend(["--server", &served.url]);
-            served.store
-        }
-    };
+    let (args, store) = via.args(args);
     let mut child = Command::new(env!("CARGO_BIN_EXE_notes"))
         .args(&args)
         .env("NOTES_STORE", store)
