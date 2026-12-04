@@ -617,46 +617,54 @@ fn a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40() {
 
 /// The skeleton's Rust is as rustfmt writes it for any name, the shortest
 /// and the longest, and any capabilities: its gate's `cargo fmt --check`
-/// holds whatever the tool is.
+/// holds whatever the tool is. Its 32 cases run at once, each in its own
+/// directory: one after another they were the slowest test of the gate.
 #[test]
 fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
-    let capabilities = ["db", "serve", "jobs", "stream"];
     let names = ["a".to_owned(), format!("{}c", "ab-".repeat(13))];
-    for (name, chosen) in names
-        .iter()
-        .flat_map(|name| (0..16).map(move |chosen: usize| (name, chosen)))
-    {
-        let with: Vec<&str> = (0..4)
-            .filter(|bit| chosen & (1 << bit) != 0)
-            .map(|bit| capabilities[bit])
-            .collect();
-        let with = with.join(",");
-        let dir = scratch(&format!("fmt-{}-{chosen}", name.len()));
-        let mut args = vec!["new", name, "--dir", dir.to_str().unwrap()];
-        if !with.is_empty() {
-            args.extend(["--with", &with]);
+    std::thread::scope(|scope| {
+        for name in &names {
+            for chosen in 0..16 {
+                scope.spawn(move || formatted(name, chosen));
+            }
         }
-        let (answer, code) = run_json(&args);
-        assert_eq!(code, 0, "{with}: {answer}");
-        let rust: Vec<&str> = answer["written"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|path| path.as_str().unwrap())
-            .filter(|path| path.ends_with(".rs"))
-            .collect();
-        let output = Command::new("rustfmt")
-            .args(["--check", "--edition", "2024"])
-            .args(&rust)
-            .output()
-            .expect("rustfmt runs");
-        assert!(
-            output.status.success(),
-            "{name} --with {with}:\n{}",
-            String::from_utf8_lossy(&output.stdout)
-        );
-        fs::remove_dir_all(&dir).unwrap();
+    });
+}
+
+/// `new` of `name` with the capabilities whose bits `chosen` sets writes
+/// Rust rustfmt leaves as it is.
+fn formatted(name: &str, chosen: usize) {
+    let capabilities = ["db", "serve", "jobs", "stream"];
+    let with: Vec<&str> = (0..4)
+        .filter(|bit| chosen & (1 << bit) != 0)
+        .map(|bit| capabilities[bit])
+        .collect();
+    let with = with.join(",");
+    let dir = scratch(&format!("fmt-{}-{chosen}", name.len()));
+    let mut args = vec!["new", name, "--dir", dir.to_str().unwrap()];
+    if !with.is_empty() {
+        args.extend(["--with", &with]);
     }
+    let (answer, code) = run_json(&args);
+    assert_eq!(code, 0, "{with}: {answer}");
+    let rust: Vec<&str> = answer["written"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|path| path.as_str().unwrap())
+        .filter(|path| path.ends_with(".rs"))
+        .collect();
+    let output = Command::new("rustfmt")
+        .args(["--check", "--edition", "2024"])
+        .args(&rust)
+        .output()
+        .expect("rustfmt runs");
+    assert!(
+        output.status.success(),
+        "{name} --with {with}:\n{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
