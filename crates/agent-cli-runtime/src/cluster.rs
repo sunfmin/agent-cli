@@ -23,8 +23,9 @@ impl Cluster {
     /// others this process starts. A test's own: it panics with what
     /// failed.
     pub fn start(script: &Path, name: &str) -> Cluster {
+        reap(script);
         // Short: a unix socket's path is at most 103 bytes on macOS.
-        let dir = std::env::temp_dir().join(format!("acr-pg-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("{PREFIX}{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let started = Command::new("sh")
             .arg(script)
@@ -48,6 +49,44 @@ impl Cluster {
     /// The connection string of its database `postgres`, the store.
     pub fn url(&self) -> String {
         self.url.clone()
+    }
+}
+
+/// What a cluster's directory is named by, before the id of the process
+/// that started it.
+const PREFIX: &str = "acr-pg-";
+
+/// Stops and removes each cluster in the temp dir whose process is gone: one
+/// killed mid-test is never dropped, and left running it holds shared memory
+/// the host has little of, until no cluster starts.
+fn reap(script: &Path) {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let pid = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(PREFIX))
+            .and_then(|rest| rest.split_once('-'))
+            .map(|(pid, _)| pid.to_owned());
+        let Some(pid) = pid.filter(|pid| pid.parse::<u32>().is_ok()) else {
+            continue;
+        };
+        let alive = Command::new("kill")
+            .args(["-0", &pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        if !alive {
+            let dir = entry.path();
+            let _ = Command::new("sh")
+                .arg(script)
+                .arg("stop")
+                .arg(&dir)
+                .output();
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }
 
