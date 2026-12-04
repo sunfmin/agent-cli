@@ -1,0 +1,10 @@
+{
+  "tree": "38590f4e0d130d794aeaa0f8d1baeede6b99a6e5+d1fba762150c532c",
+  "lines": 84,
+  "serves": "agent-cli#47",
+  "considered": "Reusing Added for remove's answer instead of a Removed type; one text lookup for get and remove; one write-transaction helper for add and remove; argv arrays instead of quoted lines (rejected: a caller runs a line); undo for remove as plain add <text> without --id (rejected: the id would change, the world would not be as before); leaving jobs out (rejected: the issue names JobState)",
+  "reviewer": "codex:01a23f4d-2ef2-7de0-b6fe-40f7fe6ba5f4:default",
+  "author": "claude-code:87bcb790-4071-5e6d-96a3-70fee7e9a167:opus",
+  "cut": "In crates/agent-cli-skeleton/templates/core/src/lib.rs, reuse Added as the payload for Removed and keep Stamped on add alone, build the remove payload once from the optional text, and import Undo under the db guard alongside the existing shared imports. In crates/agent-cli-skeleton/templates/service/src/lib.rs, share the entry-text lookup between get and remove, and bind the Added payload before checking changed to eliminate the multiline destructuring pattern.",
+  "answer": "Made every cut: Removed is gone, remove answers Added unstamped; removed() builds its undo once and derives changed from the text; Undo is imported in the db block beside input; get and remove share text(); add binds the Added payload and checks changed in a let chain."
+}

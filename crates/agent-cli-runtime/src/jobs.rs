@@ -14,7 +14,7 @@
 use clap::{Args, Subcommand};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::{Outcome, Refused, TIMED_OUT};
+use crate::{Outcome, Refused, TIMED_OUT, Undo};
 
 #[cfg(feature = "jobs")]
 mod run;
@@ -69,7 +69,9 @@ pub enum JobCommand {
     /// Cancels a job.
     ///
     /// A queued or lost job ends cancelled at once; a running one at its
-    /// runner's next step. Its answer is then `job_cancelled`.
+    /// runner's next step. Its answer is then `job_cancelled`. It cannot be
+    /// undone: a cancel that changed the job answers `"undo": null`, and
+    /// `irreversible` says why.
     #[command(verbatim_doc_comment)]
     Cancel {
         /// The job's id.
@@ -79,7 +81,9 @@ pub enum JobCommand {
     ///
     /// It is queued again and run by a runner of its own: the steps it had
     /// done answer what they did without running again. A job lost in a
-    /// step that cannot be repeated fails there, `lost_unrepeatable`.
+    /// step that cannot be repeated fails there, `lost_unrepeatable`. It
+    /// cannot be undone: it answers `"undo": null`, and `irreversible` says
+    /// why.
     #[command(verbatim_doc_comment)]
     Resume {
         /// The job's id.
@@ -135,6 +139,13 @@ pub struct JobState {
     /// Whether a cancel or resume changed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<bool>,
+    /// How a cancel or resume that changed it is undone: neither can be, so
+    /// it is `null`, `irreversible` beside it.
+    #[serde(default, skip_serializing_if = "Undo::is_unchanged")]
+    pub undo: Undo,
+    /// Why a cancel or resume that changed it cannot be undone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub irreversible: Option<String>,
     /// Set when a wait ran out before the job ended.
     #[serde(default, skip_serializing_if = "is_false")]
     pub timed_out: bool,

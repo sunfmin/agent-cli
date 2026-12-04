@@ -104,7 +104,12 @@ pub fn handle(
         // {{#db}}
         Request::Doctor => doctor(process),
         Request::DbExport => export(process).unwrap_or_else(Answer::from),
-        Request::Add { text, dry_run } => add(process, &text, dry_run).unwrap_or_else(Answer::from),
+        Request::Add { text, id, dry_run } => {
+            add(process, &text, id, dry_run).unwrap_or_else(Answer::from)
+        }
+        Request::Remove { id, dry_run } => {
+            remove(process, id, dry_run).unwrap_or_else(Answer::from)
+        }
         Request::Get { id } => get(process, id).unwrap_or_else(Answer::from),
         // {{/db}}
         // {{#jobs}}
@@ -161,32 +166,29 @@ fn export(process: &Process) -> Result<Answer, Refusal> {
     })
 }
 
-/// `add`: one transaction reads what the store holds for `text`, the core
-/// decides the answer, and the entry is written unless it is there. With
-/// `dry_run` the same reads and the same decision, and no write: its answer
-/// is the write's.
-fn add(process: &Process, text: &str, dry_run: bool) -> Result<Answer, Refusal> {
+/// `add`: one transaction reads what the store holds for `text` and for
+/// `id`, the core decides the answer, and the entry is written unless it is
+/// there. With `dry_run` the same reads and the same decision, and no
+/// write: its answer is the write's.
+fn add(process: &Process, text: &str, id: Option<i64>, dry_run: bool) -> Result<Answer, Refusal> {
     let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
-    // A write takes the lock before it reads, so no other write comes
-    // between its read and its write; a dry run only reads.
-    let behavior = if dry_run { Deferred } else { Immediate };
-    let transaction = store
-        .connection()
-        .transaction_with_behavior(behavior)
-        .map_err(failed)?;
-    let (existing, next) = transaction
+    let transaction = write(&mut store, dry_run)?;
+    let (existing, next, taken) = transaction
         .query_row(
-            "SELECT (SELECT id FROM entry WHERE text = ?1), coalesce(max(id), 0) + 1 FROM entry",
-            [text],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            "SELECT (SELECT id FROM entry WHERE text = ?1), coalesce(max(id), 0) + 1, \
+             EXISTS (SELECT 1 FROM entry WHERE id = ?2) FROM entry",
+            rusqlite::params![text, id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .map_err(failed)?;
-    let answer = Answer::added(existing, next);
-    if let (false, Answer::Added(Stamped(Added { id, changed: true }))) = (dry_run, &answer) {
+    let answer = Answer::added(existing, next, id, taken);
+    if let (false, Answer::Added(Stamped(added))) = (dry_run, &answer)
+        && added.changed
+    {
         transaction
             .execute(
                 "INSERT INTO entry (id, text) VALUES (?1, ?2)",
-                rusqlite::params![id, text],
+                rusqlite::params![added.id, text],
             )
             .map_err(failed)?;
         transaction.commit().map_err(failed)?;
@@ -194,17 +196,48 @@ fn add(process: &Process, text: &str, dry_run: bool) -> Result<Answer, Refusal> 
     Ok(answer)
 }
 
+/// `remove`: one transaction reads entry `id`'s text, the core decides the
+/// answer and its undo, and the entry is deleted if it is there. With
+/// `dry_run` the same reads and the same decision, and no write.
+fn remove(process: &Process, id: i64, dry_run: bool) -> Result<Answer, Refusal> {
+    let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
+    let transaction = write(&mut store, dry_run)?;
+    let text = text(&transaction, id)?;
+    let answer = Answer::removed(id, text.as_deref());
+    if let (false, Answer::Removed(Added { changed: true, .. })) = (dry_run, &answer) {
+        transaction
+            .execute("DELETE FROM entry WHERE id = ?1", [id])
+            .map_err(failed)?;
+        transaction.commit().map_err(failed)?;
+    }
+    Ok(answer)
+}
+
+/// The transaction of a write: it takes the lock before it reads, so no
+/// other write comes between its read and its write; a dry run only reads.
+fn write(store: &mut Store, dry_run: bool) -> Result<rusqlite::Transaction<'_>, Refusal> {
+    let behavior = if dry_run { Deferred } else { Immediate };
+    store
+        .connection()
+        .transaction_with_behavior(behavior)
+        .map_err(failed)
+}
+
 /// `get`: the entry `id`, its text none when it is not there.
 fn get(process: &Process, id: i64) -> Result<Answer, Refusal> {
     let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
-    let text = store
-        .connection()
+    let text = text(store.connection(), id)?;
+    Ok(Answer::Entry { id, text })
+}
+
+/// The text of entry `id`, none when it is not there.
+fn text(connection: &rusqlite::Connection, id: i64) -> Result<Option<String>, Refusal> {
+    connection
         .query_row("SELECT text FROM entry WHERE id = ?1", [id], |row| {
             row.get(0)
         })
         .optional()
-        .map_err(failed)?;
-    Ok(Answer::Entry { id, text })
+        .map_err(failed)
 }
 
 /// What SQLite refused, as the runtime's refusal.

@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use agent_cli_runtime::{REFUSED, Refusal, TIMED_OUT, serve::call};
+use agent_cli_runtime::{CANCEL_IRREVERSIBLE, REFUSED, Refusal, TIMED_OUT, serve::call};
 use serde_json::{Value, json};
 
 /// A runner's lease in these tests: a killed runner's job is lost this soon.
@@ -500,12 +500,21 @@ fn a_job_cancelled_answers_job_cancelled() {
     via.until(job, |state| state["status"] == "running");
     let (asked, code) = via.run(&["job", "cancel", job]);
     assert_eq!((&asked["changed"], code), (&json!(true), 0));
+    // A cancel cannot be undone: it says so, and why.
+    assert_eq!(asked["undo"], Value::Null, "{asked}");
+    assert_eq!(asked["irreversible"], CANCEL_IRREVERSIBLE, "{asked}");
     let (refused, code) = via.run(&["job", "wait", job]);
     assert_eq!(code, REFUSED);
     assert_eq!(refused["faults"][0]["code"], "job_cancelled");
     assert_eq!(refused["faults"][0]["fix"], "run the command again");
     assert_eq!(via.show(job)["status"], "cancelled");
-    assert_eq!(via.run(&["job", "cancel", job]).0["changed"], false);
+    let (again, _) = via.run(&["job", "cancel", job]);
+    assert_eq!(again["changed"], false);
+    // Changing nothing, it answers no undo.
+    assert!(
+        again.get("undo").is_none() && again.get("irreversible").is_none(),
+        "{again}"
+    );
 
     let (done, _) = via.run(&["note", "import", "1", "--wait"]);
     assert_eq!(done, json!({"imported": [1]}));
