@@ -92,7 +92,16 @@
 //! [`check`] is the one test a tool needs to keep its manual whole: it fails
 //! naming every command without text, every `[...](help:<topic>)` link or
 //! placeholder that names nothing, every topic name used twice, every topic
-//! that does not open with a sentence, and a topic named `all`.
+//! that does not open with a sentence, a topic named `all`, a shared flag
+//! declared by hand, and a command with more than [`MAX_OPTIONS`] options of
+//! its own.
+//!
+//! # Shared flags
+//!
+//! A flag many tools take means one thing in each, its help written once
+//! here: [`DryRun`] (`--dry-run`), [`Db`] (`--db <PATH>`) and [`All`]
+//! (`--all`), each a clap `Args` type a tool flattens in with
+//! `#[command(flatten)]`. [`check`] refuses one declared by hand.
 //! [`code_blocks`] hands the tool the manual's fenced blocks of one language,
 //! so it can compile the examples its help shows.
 
@@ -106,11 +115,13 @@ mod manual;
 mod markdown;
 #[cfg(flux)]
 mod rejected;
+mod shared;
 mod topic;
 
 pub use agent_help_derive::Help;
 pub use fault::{Error, Fault};
 pub use manual::{CodeBlock, Help, check, code_blocks};
+pub use shared::{All, Db, DryRun, MAX_OPTIONS, env_name};
 pub use topic::{Topic, TopicRef};
 
 /// One variant of a [`Table`]: its name and its help.

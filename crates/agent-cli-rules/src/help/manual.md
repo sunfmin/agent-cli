@@ -26,6 +26,6 @@ A tool whose help is not on agent-help yet (a hand-written `about`, `long_about`
 ## Shipping it
 
 - Every tool ships `skills/<tool>/SKILL.md`: a description of when to use it and a few lines that send the agent to `--help`, the index, nothing more.
-- `agent_help::check` is the one test that keeps the manual whole: every command has text and a group, every placeholder and topic link names something, every topic opens with a sentence, none is named `all`.
+- `agent_help::check` is the one test that keeps the manual whole: every command has text and a group, every placeholder and topic link names something, every topic opens with a sentence, none is named `all`, no shared flag is declared by hand, and no command takes more than {const:MAX_OPTIONS} options of its own ([compose](help:compose)).
 - When a command changes, its help changes in the same commit.
 - Test it as a stranger: from `--help` and the command's `--help` alone, could an agent that never saw the tool run it?

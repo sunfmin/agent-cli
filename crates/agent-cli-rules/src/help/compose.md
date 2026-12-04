@@ -14,3 +14,13 @@ A tool reaches no other machine itself: how bytes get to another machine is its 
 - A tool reads and writes the machine it runs on. Another machine is reached by its caller, through a pipe, `<tool> … | ssh <host> <tool> … -`, or through the tool's own `serve` and its HTTP transport ([serve](help:serve)).
 - A tool never runs a remote shell or copy program: `ssh`, `scp`, `sftp`, `rsync` or the like. A tool whose job is to call a service's API over HTTP is not caught by this rule.
 - A source that runs one of them is drift, `remote_shell` ([alignment](help:alignment)), named by its file and line; its tests drive what they like.
+
+## Flags
+
+A flag's name means one thing in every tool, and a command does one job: an agent guesses what a flag does from its name, and each option doubles the cases to test.
+
+- A new job is a new command, not a flag on an old one. A command takes at most {const:MAX_OPTIONS} options of its own, its positional arguments and the global options it inherits aside; past it, split the command.
+- What a tool can detect is no flag: it reads the terminal, the file or the store itself rather than ask.
+- `-` names stdin where a file is taken; `--` ends the options, so an argument after it is never read as one.
+- The shared flags mean the same everywhere, and a tool takes each from agent-help, flattened in with `#[command(flatten)]`, never declared by hand: `agent_help::DryRun`, `--dry-run`, which writes nothing and answers what the write would; `agent_help::Db`, `--db <PATH>`, global, the store, else `<NAME>_DB`, else the XDG data directory's; `agent_help::All`, `--all`, every one, not only those the command answers without it. There is no `--json`: every answer is JSON already.
+- `agent_help::check` refuses a shared flag declared by hand and a command past the bound, naming the command and its count.

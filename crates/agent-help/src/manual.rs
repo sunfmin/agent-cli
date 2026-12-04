@@ -518,6 +518,12 @@ impl Help {
         format!("{}\n", text.trim_end())
     }
 
+    /// The value of constant `name` that agent-help's own text names, the
+    /// shared flags' help: `DB_ENV`, this tool's `<NAME>_DB`.
+    fn own_constant(&self, name: &str) -> Option<String> {
+        (name == "DB_ENV").then(|| crate::env_name(self.command.get_name(), "DB"))
+    }
+
     /// `text` with each `{table:<name>}` and `{const:<NAME>}` replaced; `at`
     /// says where it is written, for a fault to name.
     fn expand(&self, text: &str, at: &str, in_table: bool, faults: &mut Faults) -> String {
@@ -560,12 +566,14 @@ impl Help {
                     }
                 }
                 Placeholder::Constant(name) => {
-                    match self
+                    let value = self
                         .constants
                         .iter()
                         .find(|(constant, _)| *constant == name)
-                    {
-                        Some((_, value)) => expanded.push_str(value),
+                        .map(|(_, value)| value.clone())
+                        .or_else(|| self.own_constant(name));
+                    match value {
+                        Some(value) => expanded.push_str(&value),
                         None => faults.push(Fault::UnknownConstant {
                             constant: name.to_owned(),
                             at: at.to_owned(),
@@ -672,8 +680,11 @@ fn listed(tree: &Command) -> Vec<Listed<'_>> {
 /// command, hidden ones too, has text and a group, every placeholder and
 /// every `help:` link names something registered, no two topics share a
 /// name, every topic opens with a sentence, its line in the index, and none
-/// is named `all`, which `<binary> help all` answers with the whole manual.
-/// Fails naming every fault at once.
+/// is named `all`, which `<binary> help all` answers with the whole manual,
+/// no command declares a shared flag ([`DryRun`](crate::DryRun),
+/// [`Db`](crate::Db), [`All`](crate::All)) by hand rather than through its
+/// type, and none takes more than [`MAX_OPTIONS`](crate::MAX_OPTIONS) options
+/// of its own. Fails naming every fault at once.
 ///
 /// ```no_run
 /// # fn help() -> agent_help::Help { unimplemented!() }
@@ -687,11 +698,13 @@ pub fn check(help: &Help) -> Result<(), Error> {
         Ok(_) => Faults::default(),
         Err(error) => Faults::from(error),
     };
-    for (title, command) in every(&help.tree()) {
+    let tree = help.tree();
+    for (title, command) in every(&tree) {
         if written(command).is_none() {
             faults.push(Fault::NoText { command: title });
         }
     }
+    crate::shared::options(&tree, &mut faults);
     for topic in &help.topics {
         if topic.reference.topic() == ALL {
             faults.push(Fault::TopicNamedAll {

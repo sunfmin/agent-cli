@@ -26,9 +26,10 @@ macro_rules! topics {
         )*
 
         /// The manual of `command`, the tool's clap command: every rule, as a
-        /// topic, in the order to read them.
+        /// topic, in the order to read them, and the constants they name.
         pub fn manual(command: clap::Command) -> Help {
             Help::new(command)$(.topic::<$topic>())*
+                .constant("MAX_OPTIONS", agent_help::MAX_OPTIONS)
         }
     };
 }
