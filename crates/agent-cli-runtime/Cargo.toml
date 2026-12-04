@@ -15,8 +15,9 @@ serve = ["dep:chunked_transfer", "dep:serde_json", "dep:tiny_http", "dep:ureq", 
 # A command's file parameter, `--photo <path>`, read as the `File` its
 # `handle` takes: a local build's, without `serve`.
 files = ["dep:clap"]
-# `job follow` is a stream command of every tool with jobs.
-jobs = ["db", "job-command", "stream"]
+# `job follow` is a stream command of every tool with jobs. Its jobs run in
+# the tool's store, `db`'s or `postgres`'s, which it takes beside it.
+jobs = ["job-command", "stream"]
 # The `job` command and its answers alone, without a store: what a client
 # (a build without `db`) sends a server whose tool has `jobs`.
 job-command = ["dep:clap", "clap/derive"]

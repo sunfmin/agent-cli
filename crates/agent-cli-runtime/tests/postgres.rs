@@ -3,98 +3,17 @@
 //! the test ends. The Postgres it runs is the one `tests/postgres.sh` of the
 //! repo names.
 
+mod cluster;
+
 use std::{
     io::{BufRead, BufReader, Write},
-    path::{Path, PathBuf},
+    path::Path,
     process::{Child, Command, Stdio},
 };
 
 use agent_cli_runtime::{Refusal, db, pg::Store};
+use cluster::Cluster;
 use serde_json::json;
-
-/// A throwaway Postgres cluster, stopped and removed on drop.
-struct Cluster {
-    dir: PathBuf,
-    bin: PathBuf,
-}
-
-impl Cluster {
-    fn start(name: &str) -> Cluster {
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/postgres.sh");
-        let found = Command::new("sh").arg(&script).output().unwrap();
-        assert!(
-            found.status.success(),
-            "{}",
-            String::from_utf8_lossy(&found.stderr)
-        );
-        let bin = PathBuf::from(String::from_utf8(found.stdout).unwrap().trim());
-        // Short: a unix socket's path is at most 103 bytes on macOS.
-        let dir = std::env::temp_dir().join(format!("acr-pg-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("s")).unwrap();
-        let cluster = Cluster { dir, bin };
-        cluster.run(
-            "initdb",
-            &[
-                "-A",
-                "trust",
-                "-U",
-                "postgres",
-                "--no-locale",
-                "-E",
-                "UTF8",
-                "-D",
-            ],
-            &[&cluster.dir.join("data")],
-        );
-        let options = format!(
-            "-k {} -c listen_addresses= -F",
-            cluster.dir.join("s").display()
-        );
-        cluster.run(
-            "pg_ctl",
-            &["-w", "-o", &options, "start", "-D"],
-            &[
-                &cluster.dir.join("data"),
-                Path::new("-l"),
-                &cluster.dir.join("log"),
-            ],
-        );
-        cluster
-    }
-
-    fn run(&self, program: &str, args: &[&str], paths: &[&Path]) {
-        let output = Command::new(self.bin.join(program))
-            .args(args)
-            .args(paths)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{program}: {}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    /// The connection string of its database `postgres`, the store.
-    fn url(&self) -> String {
-        format!(
-            "host={} user=postgres dbname=postgres",
-            self.dir.join("s").display()
-        )
-    }
-}
-
-impl Drop for Cluster {
-    fn drop(&mut self) {
-        let _ = Command::new(self.bin.join("pg_ctl"))
-            .args(["-w", "-m", "immediate", "stop", "-D"])
-            .arg(self.dir.join("data"))
-            .output();
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
 
 fn open(url: &str, steps: &[&str]) -> Result<Store, Refusal> {
     Store::open("notes", Some(Path::new(url)), steps)
@@ -106,9 +25,16 @@ fn the_first_open_makes_and_migrates_the_store_and_the_next_writes_nothing() {
     let url = cluster.url();
     let steps = ["CREATE TABLE note (id bigint PRIMARY KEY, body text NOT NULL)"];
     let mut store = open(&url, &steps).unwrap();
+    // The tests build `jobs`: its tables are migrated after the tool's.
     assert_eq!(
         store.export().unwrap(),
-        json!({"version": 1, "tables": {"note": []}})
+        json!({"version": 1, "tables": {
+            "job": [],
+            "job_event": [],
+            "job_step": [],
+            "note": [],
+            "runtime_config": [{"key": "jobs.version", "value": "1"}],
+        }})
     );
     drop(store);
     let mut store = open(&url, &steps).unwrap();
@@ -241,10 +167,23 @@ fn export_answers_as_the_sqlite_store_does_for_the_same_data() {
         .unwrap();
     let export = store.export().unwrap();
     let sqlite = sqlite.export().unwrap();
-    // The tests build `db` with `jobs`, whose tables only SQLite has here.
+    // The tests build `jobs`, whose tables both have, each its own steps.
     assert_eq!(export["version"], sqlite["version"]);
-    assert_eq!(export["tables"]["a\"b"], sqlite["tables"]["a\"b"]);
-    assert_eq!(export["tables"].as_object().unwrap().len(), 1);
+    let names = |export: &serde_json::Value| -> Vec<String> {
+        export["tables"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect()
+    };
+    assert_eq!(names(&export), names(&sqlite));
+    for table in names(&export)
+        .iter()
+        .filter(|name| *name != "runtime_config")
+    {
+        assert_eq!(export["tables"][table], sqlite["tables"][table], "{table}");
+    }
     assert_eq!(
         export["tables"]["a\"b"],
         json!([{"n": 1, "r": 1.5, "t": "x", "b": "00ff", "z": null}])

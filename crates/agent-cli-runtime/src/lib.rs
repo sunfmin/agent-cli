@@ -16,9 +16,12 @@
 //!   [`serve::Api`] lists those paths, for `<name> help api`, and answers
 //!   them as an OpenAPI 3.1 document, for `<name> help openapi`, its
 //!   schemas derived from the tool's `Request` and `Answer` by `schemars`.
-//! - `jobs` (implies `db`): [`jobs::Jobs`], a long command queued as a row
-//!   of the store and run by a process of its own, `<name> job run <id>`,
-//!   with a lease, checkpointed steps, resume and a cap on how many run;
+//! - `jobs` (beside `db` or `postgres`): [`jobs::Jobs`], a long command
+//!   queued as a row of the store and run by a process of its own,
+//!   `<name> job run <id>`, with a lease, checkpointed steps, resume and a
+//!   cap on how many run; [`jobs::Jobs::new`] runs them in the SQLite
+//!   store, [`jobs::Jobs::postgres`] in the Postgres one, where the runners
+//!   of every server share the queue;
 //!   [`jobs::JobCommand`] is the `job` command a tool mounts; a job's
 //!   events are rows of the store, which `job follow` streams.
 //! - `job-command` (in `jobs`): [`jobs::JobCommand`] and the answers of

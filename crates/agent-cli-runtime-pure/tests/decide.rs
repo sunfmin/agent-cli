@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use agent_cli_runtime_pure::{
     Cancel, Db, LEASE_MS, OCTETS, Places, Refusal, Replay, Status, admit, api_item, beat_ms,
-    cancel, cap, content_type_of, default_cap, env_name, lease_ms, listen, may_start, next_step,
-    path_of, replay, resume, route, status_of, store_path, store_url, waited,
+    cancel, cap, content_type_of, default_cap, env_name, job_to_take, lease_ms, listen, may_start,
+    next_step, path_of, replay, resume, route, status_of, store_path, store_url, waited,
 };
 use agent_help::Table;
 
@@ -309,6 +309,24 @@ fn the_lease_and_the_cap_are_given_or_defaulted() {
     );
     assert!(may_start(0, 1));
     assert!(!may_start(1, 1));
+}
+
+#[test]
+fn a_runner_takes_its_job_else_the_oldest_queued_or_lost_while_the_cap_allows() {
+    use Status::{Lost, Queued, Running};
+    let jobs = [(1, Lost), (2, Running), (3, Queued), (4, Queued)];
+    // The job it was started for, while it may be taken.
+    assert_eq!(job_to_take(Some(4), &jobs, 2), Some(4));
+    // Taken by another runner since, or not one there is: the oldest.
+    assert_eq!(job_to_take(Some(2), &jobs, 2), Some(1));
+    assert_eq!(job_to_take(Some(9), &jobs, 2), Some(1));
+    assert_eq!(job_to_take(None, &jobs[1..], 2), Some(3));
+    // A lost job is no runner's: it does not count against the cap.
+    assert_eq!(job_to_take(None, &[(1, Lost), (2, Lost)], 1), Some(1));
+    // The cap full, or nothing to take.
+    assert_eq!(job_to_take(Some(4), &jobs, 1), None);
+    assert_eq!(job_to_take(None, &[(2, Running)], 2), None);
+    assert_eq!(job_to_take(None, &[], 1), None);
 }
 
 #[test]

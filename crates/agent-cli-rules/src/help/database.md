@@ -28,5 +28,6 @@ The runtime's feature `postgres` is the same store on Postgres, `pg::Store`, eac
 - A write is one transaction (`store.client().transaction()`): a kill or a lost connection rolls it back, so it is whole or not begun.
 - A write that reads first locks what it decides from before it reads, under Postgres's default isolation, read committed: `SELECT … FOR UPDATE` for rows that exist, `LOCK TABLE <table> IN SHARE ROW EXCLUSIVE MODE` when it decides from rows that may not (the next number, a name not yet taken). Without it, two servers decide from the same read and both write.
 - A write's `--dry-run` runs the write's own transaction and rolls it back.
+- With `jobs`, the job tables are migrated after the tool's steps, their version kept in `runtime_config` as SQLite's are, and `jobs::Jobs::postgres` runs them there.
 - `<name> db export` answers the same JSON as SQLite's, the tables of its schema but `store_version`: an integer or a float a number, a boolean a boolean, `bytea` lowercase hex, any other type its text.
 - Its tests run on a throwaway cluster of their own: `initdb` into a temp dir, `pg_ctl` starting it on a unix socket there, stopped and removed when the test ends. No container, no account, no server shared between tests.
