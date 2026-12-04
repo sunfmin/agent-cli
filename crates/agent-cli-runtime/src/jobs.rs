@@ -16,12 +16,23 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{Outcome, Refused, TIMED_OUT, Undo};
 
+#[cfg(all(feature = "jobs", feature = "postgres"))]
+mod postgres;
 #[cfg(feature = "jobs")]
 mod run;
+#[cfg(all(feature = "jobs", feature = "db"))]
+mod sqlite;
+#[cfg(all(feature = "jobs", feature = "postgres"))]
+pub(crate) use postgres::STEPS as POSTGRES_STEPS;
+#[cfg(feature = "jobs")]
+pub(crate) use run::VERSION;
 #[cfg(feature = "jobs")]
 pub use run::{Jobs, Steps};
-#[cfg(feature = "jobs")]
-pub(crate) use run::{STEPS, VERSION};
+#[cfg(all(feature = "jobs", feature = "db"))]
+pub(crate) use sqlite::STEPS as SQLITE_STEPS;
+
+#[cfg(all(feature = "jobs", not(any(feature = "db", feature = "postgres"))))]
+compile_error!("jobs run in the tool's store: take `db` or `postgres` beside `jobs`");
 
 /// The `job` command of a tool with `jobs`, and its `Request`: the tool
 /// mounts it as `#[command(subcommand)] Job(JobCommand)` and hands it to
@@ -36,7 +47,8 @@ pub enum JobCommand {
     /// Answers a job's state: its command, status, steps done and runner.
     ///
     /// Its status is `queued`, `running`, `lost` (its runner stopped beating
-    /// its lease: `job resume` it), `done`, `failed` or `cancelled`.
+    /// its lease: the next runner to take a job takes it, or `job resume`
+    /// it), `done`, `failed` or `cancelled`.
     #[command(verbatim_doc_comment)]
     Show {
         /// The job's id, as its command answered it.

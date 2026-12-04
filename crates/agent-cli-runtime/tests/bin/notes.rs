@@ -3,7 +3,8 @@
 //! answers it from the store, and the binary carries the two in-process or,
 //! with `--server`, over HTTP to a served copy. `note import` is a job,
 //! `note count` and `job follow` are streams; `tests/tool.rs` runs the
-//! binary.
+//! binary. It runs on SQLite, or with `NOTES_STORE=postgres` on Postgres,
+//! as the same tool built with `postgres` would: its store is `--db`.
 
 use std::{
     io::{self, BufRead, Write},
@@ -14,9 +15,9 @@ use std::{
 };
 
 use agent_cli_runtime::{
-    Outcome, Refusal, Refused,
-    db::Store,
+    Outcome, Refusal, Refused, db,
     jobs::{JobCommand, Jobs, Reply, Steps, Wait},
+    pg,
     serve::{Api, Server, call},
     stream::{self, Events},
 };
@@ -181,6 +182,149 @@ const STEPS: &[&str] = &[
     "CREATE TABLE ran (step INTEGER NOT NULL)",
 ];
 
+/// The same schema on Postgres.
+const POSTGRES_STEPS: &[&str] = &[
+    "CREATE TABLE note (id bigserial PRIMARY KEY, text text NOT NULL)",
+    "ALTER TABLE note ADD COLUMN done bigint NOT NULL DEFAULT 0",
+    "CREATE TABLE ran (step bigint NOT NULL)",
+];
+
+/// Whether it runs on Postgres: `NOTES_STORE=postgres`, which the runners
+/// it spawns inherit.
+fn on_postgres() -> bool {
+    std::env::var("NOTES_STORE").is_ok_and(|store| store == "postgres")
+}
+
+/// Its jobs, in its store.
+fn jobs(db: Option<&Path>, cap: Option<&str>) -> Result<Jobs, Refusal> {
+    if on_postgres() {
+        Jobs::postgres("notes", db, POSTGRES_STEPS, cap)
+    } else {
+        Jobs::new("notes", db, STEPS, cap)
+    }
+}
+
+/// Its store, open: the notes' reads and writes, in each store's SQL.
+enum Notes {
+    Sqlite(db::Store),
+    Postgres(pg::Store),
+}
+
+impl Notes {
+    fn open(db: Option<&Path>) -> Result<Notes, Refusal> {
+        Ok(if on_postgres() {
+            Notes::Postgres(pg::Store::open("notes", db, POSTGRES_STEPS)?)
+        } else {
+            Notes::Sqlite(db::Store::open("notes", db, STEPS)?)
+        })
+    }
+
+    /// Adds a note: its id.
+    fn add(&mut self, text: &str) -> Result<i64, Refusal> {
+        match self {
+            Notes::Sqlite(store) => {
+                let connection = store.connection();
+                connection
+                    .execute("INSERT INTO note (text) VALUES (?1)", [text])
+                    .map_err(failed)?;
+                Ok(connection.last_insert_rowid())
+            }
+            Notes::Postgres(store) => store
+                .client()
+                .query_one("INSERT INTO note (text) VALUES ($1) RETURNING id", &[&text])
+                .map(|row| row.get(0))
+                .map_err(failed),
+        }
+    }
+
+    fn list(&mut self) -> Result<Vec<String>, Refusal> {
+        let sql = "SELECT text FROM note ORDER BY id";
+        match self {
+            Notes::Sqlite(store) => {
+                let mut statement = store.connection().prepare(sql).map_err(failed)?;
+                statement
+                    .query_map([], |row| row.get::<_, String>(0))
+                    .map_err(failed)?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(failed)
+            }
+            Notes::Postgres(store) => Ok(store
+                .client()
+                .query(sql, &[])
+                .map_err(failed)?
+                .iter()
+                .map(|row| row.get(0))
+                .collect()),
+        }
+    }
+
+    /// Records that step `step` of an import ran.
+    fn ran(&mut self, step: u32) -> Result<(), Refusal> {
+        match self {
+            Notes::Sqlite(store) => {
+                store
+                    .connection()
+                    .execute("INSERT INTO ran (step) VALUES (?1)", [step])
+                    .map_err(failed)?;
+            }
+            Notes::Postgres(store) => {
+                store
+                    .client()
+                    .execute("INSERT INTO ran (step) VALUES ($1)", &[&i64::from(step)])
+                    .map_err(failed)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The note `text`, added unless there is one: its id.
+    fn note(&mut self, text: &str) -> Result<i64, Refusal> {
+        match self {
+            Notes::Sqlite(store) => {
+                let connection = store.connection();
+                connection
+                    .execute(
+                        "INSERT INTO note (text) SELECT ?1 \
+                         WHERE NOT EXISTS (SELECT 1 FROM note WHERE text = ?1)",
+                        [text],
+                    )
+                    .map_err(failed)?;
+                connection
+                    .query_row(
+                        "SELECT id FROM note WHERE text = ?1 ORDER BY id LIMIT 1",
+                        [text],
+                        |row| row.get(0),
+                    )
+                    .map_err(failed)
+            }
+            Notes::Postgres(store) => {
+                let client = store.client();
+                client
+                    .execute(
+                        "INSERT INTO note (text) SELECT $1 \
+                         WHERE NOT EXISTS (SELECT FROM note WHERE text = $1)",
+                        &[&text],
+                    )
+                    .map_err(failed)?;
+                client
+                    .query_one(
+                        "SELECT id FROM note WHERE text = $1 ORDER BY id LIMIT 1",
+                        &[&text],
+                    )
+                    .map(|row| row.get(0))
+                    .map_err(failed)
+            }
+        }
+    }
+
+    fn export(&mut self) -> Result<Value, Refusal> {
+        match self {
+            Notes::Sqlite(store) => store.export(),
+            Notes::Postgres(store) => store.export(),
+        }
+    }
+}
+
 /// The one function every command runs through: a stream reads `input`
 /// and emits on `events`, the others neither.
 fn handle(
@@ -190,7 +334,7 @@ fn handle(
     input: &mut dyn BufRead,
     events: &mut Events<'_>,
 ) -> Answer {
-    let jobs = || Jobs::new("notes", db, STEPS, cap);
+    let jobs = || jobs(db, cap);
     match request {
         Request::NoteCount { every } => match count(input, events, every) {
             Ok(json) => Answer::Done(json),
@@ -247,7 +391,7 @@ fn work(db: Option<&Path>, steps: &mut Steps, events: &mut Events<'_>, request: 
     }
 }
 
-fn failed(error: rusqlite::Error) -> Refusal {
+fn failed(error: impl ToString) -> Refusal {
     Refusal::Store {
         message: error.to_string(),
     }
@@ -259,33 +403,17 @@ fn answer(
     events: &mut Events<'_>,
     request: Request,
 ) -> Result<Value, Refusal> {
-    let mut store = Store::open("notes", db, STEPS)?;
-    let connection = store.connection();
+    let mut notes = Notes::open(db)?;
     Ok(match request {
-        Request::NoteAdd { text } => {
-            connection
-                .execute("INSERT INTO note (text) VALUES (?1)", [&text])
-                .map_err(failed)?;
-            json!({ "id": connection.last_insert_rowid(), "changed": true })
-        }
-        Request::NoteList => {
-            let mut statement = connection
-                .prepare("SELECT text FROM note ORDER BY id")
-                .map_err(failed)?;
-            let notes = statement
-                .query_map([], |row| row.get::<_, String>(0))
-                .map_err(failed)?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(failed)?;
-            json!({ "notes": notes })
-        }
+        Request::NoteAdd { text } => json!({ "id": notes.add(&text)?, "changed": true }),
+        Request::NoteList => json!({ "notes": notes.list()? }),
         Request::NoteImport {
             count,
             step_ms,
             once,
             ..
         } => {
-            drop(store);
+            drop(notes);
             let mut ids = Vec::new();
             for step in 0..count {
                 // Emitted inside the step: a resumed job does not emit it again.
@@ -302,7 +430,7 @@ fn answer(
             }
             json!({ "imported": ids })
         }
-        Request::DbExport => store.export()?,
+        Request::DbExport => notes.export()?,
         Request::NoteCount { .. } | Request::Job(_) => {
             unreachable!("handle answers a stream and a job command")
         }
@@ -312,24 +440,10 @@ fn answer(
 /// Imports note `step`, idempotently: it records that it ran, takes
 /// `step_ms`, and answers the note's id.
 fn import(db: Option<&Path>, step: u32, step_ms: u64) -> Result<i64, Refusal> {
-    let mut store = Store::open("notes", db, STEPS)?;
-    let connection = store.connection();
-    connection
-        .execute("INSERT INTO ran (step) VALUES (?1)", [step])
-        .map_err(failed)?;
+    let mut notes = Notes::open(db)?;
+    notes.ran(step)?;
     thread::sleep(Duration::from_millis(step_ms));
-    let text = format!("imported {step}");
-    connection
-        .execute(
-            "INSERT INTO note (text) SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM note WHERE text = ?1)",
-            [&text],
-        )
-        .map_err(failed)?;
-    connection
-        .query_row("SELECT id FROM note WHERE text = ?1", [&text], |row| {
-            row.get(0)
-        })
-        .map_err(failed)
+    notes.note(&format!("imported {step}"))
 }
 
 fn api() -> Api {
@@ -427,7 +541,7 @@ fn main() -> ExitCode {
                     return ExitCode::from(answer.exit_code());
                 }
             };
-            let resumed = Jobs::new("notes", db, STEPS, cap).and_then(|jobs| jobs.resume_lost());
+            let resumed = jobs(db, cap).and_then(|jobs| jobs.resume_lost());
             match resumed {
                 Ok(resumed) => print(&json!({
                     "serving": format!("http://{}", server.address()),

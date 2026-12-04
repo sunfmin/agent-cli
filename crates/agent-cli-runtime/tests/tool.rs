@@ -3,7 +3,10 @@
 //! against a served copy of itself. Every command run both ways answers the
 //! same JSON and exit code, and a job's runner is a process a test can kill.
 //! A stream prints the same bytes both ways, in bounded memory however long
-//! its stdin, and ends quietly when its reader closes it.
+//! its stdin, and ends quietly when its reader closes it. Each test of
+//! jobs runs twice, on SQLite and on Postgres, a cluster of its own.
+
+mod cluster;
 
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -15,17 +18,74 @@ use std::{
 };
 
 use agent_cli_runtime::{CANCEL_IRREVERSIBLE, REFUSED, Refusal, TIMED_OUT, serve::call};
+use cluster::Cluster;
 use serde_json::{Value, json};
 
 /// A runner's lease in these tests: a killed runner's job is lost this soon.
 const LEASE_MS: &str = "500";
 
+/// A store `notes` runs on: a SQLite file, or a Postgres cluster.
+enum Db {
+    Sqlite(PathBuf),
+    Postgres(Cluster),
+}
+
+impl Db {
+    /// The SQLite store at `path`.
+    fn at(path: &Path) -> Db {
+        Db::Sqlite(path.to_owned())
+    }
+
+    /// Its `--db`.
+    fn db(&self) -> String {
+        match self {
+            Db::Sqlite(path) => path.to_str().unwrap().to_owned(),
+            Db::Postgres(cluster) => cluster.url(),
+        }
+    }
+
+    /// Its `NOTES_STORE`.
+    fn store(&self) -> &'static str {
+        match self {
+            Db::Sqlite(_) => "sqlite",
+            Db::Postgres(_) => "postgres",
+        }
+    }
+}
+
+/// Defines, for each test `name` that takes a [`Db`], a module of two
+/// tests: `sqlite`, on a store of its own, and `postgres`, on a cluster of
+/// its own, `short` its name (a unix socket's path is short).
+macro_rules! on_each_store {
+    ($($(#[$attr:meta])* $name:ident: $short:literal),* $(,)?) => {$(
+        $(#[$attr])*
+        mod $name {
+            #[test]
+            fn sqlite() {
+                let db = super::scratch(stringify!($name)).join("notes.db");
+                super::$name(&super::Db::at(&db));
+            }
+
+            #[test]
+            fn postgres() {
+                super::$name(&super::Db::Postgres(super::Cluster::start($short)));
+            }
+        }
+    )*};
+}
+
 /// Runs `notes` with `args`: the last line it printed, as JSON, and its exit
 /// code.
 fn notes(args: &[&str]) -> (Value, u8) {
+    notes_on("sqlite", args)
+}
+
+/// Runs `notes` on a store of kind `store` with `args`, as [`notes`].
+fn notes_on(store: &str, args: &[&str]) -> (Value, u8) {
     let output = Command::new(env!("CARGO_BIN_EXE_notes"))
         .args(args)
         .env("NOTES_JOB_LEASE_MS", LEASE_MS)
+        .env("NOTES_STORE", store)
         .output()
         .unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();
@@ -39,6 +99,7 @@ struct Served {
     child: Child,
     url: String,
     resumed: Value,
+    store: &'static str,
 }
 
 impl Drop for Served {
@@ -49,11 +110,12 @@ impl Drop for Served {
 }
 
 /// Serves `notes` on store `db`, with `args` besides.
-fn served(db: &Path, args: &[&str]) -> Served {
+fn served(db: &Db, args: &[&str]) -> Served {
     let mut child = Command::new(env!("CARGO_BIN_EXE_notes"))
-        .args(["serve", "--db", db.to_str().unwrap()])
+        .args(["serve", "--db", &db.db()])
         .args(args)
         .env("NOTES_JOB_LEASE_MS", LEASE_MS)
+        .env("NOTES_STORE", db.store())
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
@@ -66,28 +128,35 @@ fn served(db: &Path, args: &[&str]) -> Served {
         child,
         url: answer["serving"].as_str().unwrap().to_owned(),
         resumed: answer["resumed"].clone(),
+        store: db.store(),
     }
 }
 
-/// Where a command runs: its own store, or a server.
+/// Where a command runs: its own store, `--db` and its kind, or a server.
 enum Via {
-    Local(String),
+    Local(String, &'static str),
     Served(Served),
 }
 
 impl Via {
-    fn local(db: &Path) -> Via {
-        Via::Local(db.to_str().unwrap().to_owned())
+    fn local(db: &Db) -> Via {
+        Via::Local(db.db(), db.store())
     }
 
     /// Runs `notes` with `args` there.
     fn run(&self, args: &[&str]) -> (Value, u8) {
         let mut args = args.to_vec();
-        match self {
-            Via::Local(db) => args.extend(["--db", db]),
-            Via::Served(served) => args.extend(["--server", &served.url]),
-        }
-        notes(&args)
+        let store = match self {
+            Via::Local(db, store) => {
+                args.extend(["--db", db]);
+                store
+            }
+            Via::Served(served) => {
+                args.extend(["--server", &served.url]);
+                served.store
+            }
+        };
+        notes_on(store, &args)
     }
 
     /// Job `job` as `job show` answers it.
@@ -125,7 +194,10 @@ fn in_process_and_served_answer_the_same() {
     let dir = scratch("same");
     let local = dir.join("local").join("notes.db");
     let remote = dir.join("remote").join("notes.db");
-    let (here, there) = (Via::local(&local), Via::Served(served(&remote, &[])));
+    let (here, there) = (
+        Via::local(&Db::at(&local)),
+        Via::Served(served(&Db::at(&remote), &[])),
+    );
     let both = |args: &[&str]| {
         let (here, there) = (here.run(args), there.run(args));
         assert_eq!(here, there, "{args:?}");
@@ -208,7 +280,7 @@ fn serve_refuses_a_port_another_process_holds() {
 
 #[test]
 fn a_server_refuses_what_is_not_a_command_with_its_status() {
-    let server = served(&scratch("refuses").join("notes.db"), &[]);
+    let server = served(&Db::at(&scratch("refuses").join("notes.db")), &[]);
     let post = |path: &str, body: &str| {
         let mut response = ureq::post(format!("{}{path}", server.url))
             .config()
@@ -314,33 +386,31 @@ fn a_job_answers_what_its_command_answers_quick(via: &Via, quick: &Via) {
     );
 }
 
-#[test]
-fn a_job_waited_answers_what_its_command_answers_quick() {
-    let dir = scratch("quick");
-    let quick = Via::local(&dir.join("quick.db"));
-    a_job_answers_what_its_command_answers_quick(&Via::local(&dir.join("local.db")), &quick);
+/// Its quick run imports the notes first, on the same store: the job's
+/// import finds them, and answers their ids again.
+fn a_job_waited_answers_what_its_command_answers_quick(db: &Db) {
+    a_job_answers_what_its_command_answers_quick(&Via::local(db), &Via::local(db));
 }
 
-#[test]
-fn a_served_job_waited_answers_what_its_command_answers_quick() {
-    let dir = scratch("served-quick");
-    let quick = Via::local(&dir.join("quick.db"));
-    let served = Via::Served(served(&dir.join("served.db"), &[]));
-    a_job_answers_what_its_command_answers_quick(&served, &quick);
+fn a_served_job_waited_answers_what_its_command_answers_quick(db: &Db) {
+    let served = Via::Served(served(db, &[]));
+    a_job_answers_what_its_command_answers_quick(&served, &Via::local(db));
 }
 
-/// Kills the runner of job `job` once its first step is checkpointed.
+/// Kills the runner of job `job` once its first step is checkpointed: the
+/// runner it killed.
 #[cfg(unix)]
-fn kill_in_its_second_step(via: &Via, job: &str) {
+fn kill_in_its_second_step(via: &Via, job: &str) -> Value {
     let state = via.until(job, |state| state["steps"] == 1);
-    let runner = state["runner"].to_string();
+    let runner = state["runner"].clone();
     assert!(
         Command::new("kill")
-            .args(["-9", &runner])
+            .args(["-9", &runner.to_string()])
             .status()
             .unwrap()
             .success()
     );
+    runner
 }
 
 /// The steps `notes` ran, in order, from its store's export.
@@ -386,24 +456,19 @@ fn a_killed_runner_s_job_resumes_from_its_last_checkpoint(via: &Via) {
     assert_eq!(refused["faults"][0]["code"], "not_lost");
 }
 
-#[test]
 #[cfg(unix)]
-fn a_killed_runner_s_job_is_lost_and_resumed() {
-    let db = scratch("lost").join("notes.db");
-    a_killed_runner_s_job_resumes_from_its_last_checkpoint(&Via::local(&db));
+fn a_killed_runner_s_job_is_lost_and_resumed(db: &Db) {
+    a_killed_runner_s_job_resumes_from_its_last_checkpoint(&Via::local(db));
 }
 
-#[test]
 #[cfg(unix)]
-fn a_killed_served_runner_s_job_is_lost_and_resumed() {
-    let served = Via::Served(served(&scratch("served-lost").join("notes.db"), &[]));
-    a_killed_runner_s_job_resumes_from_its_last_checkpoint(&served);
+fn a_killed_served_runner_s_job_is_lost_and_resumed(db: &Db) {
+    a_killed_runner_s_job_resumes_from_its_last_checkpoint(&Via::Served(served(db, &[])));
 }
 
-#[test]
 #[cfg(unix)]
-fn a_job_lost_in_a_step_that_cannot_be_repeated_fails_there() {
-    let via = Via::local(&scratch("once").join("notes.db"));
+fn a_job_lost_in_a_step_that_cannot_be_repeated_fails_there(db: &Db) {
+    let via = Via::local(db);
     let (queued, _) = via.run(&["note", "import", "3", "--step-ms", "300", "--once"]);
     let job = queued["job"].as_str().unwrap();
     kill_in_its_second_step(&via, job);
@@ -418,17 +483,15 @@ fn a_job_lost_in_a_step_that_cannot_be_repeated_fails_there() {
     assert_eq!(via.show(job)["status"], "failed");
 }
 
-#[test]
 #[cfg(unix)]
-fn serve_resumes_its_lost_jobs_when_it_starts() {
-    let db = scratch("restart").join("notes.db");
-    let local = Via::local(&db);
+fn serve_resumes_its_lost_jobs_when_it_starts(db: &Db) {
+    let local = Via::local(db);
     let (queued, _) = local.run(&["note", "import", "2", "--step-ms", "300"]);
     let job = queued["job"].as_str().unwrap();
     kill_in_its_second_step(&local, job);
     local.until(job, |state| state["status"] == "lost");
 
-    let server = served(&db, &[]);
+    let server = served(db, &[]);
     assert_eq!(server.resumed, json!([job]));
     let served = Via::Served(server);
     assert_eq!(
@@ -465,25 +528,17 @@ fn a_second_job_waits_for_the_first(via: &Via, cap: &[&str]) {
     assert_eq!(ran(via), vec![json!(0), json!(1), json!(0)]);
 }
 
-#[test]
-fn with_the_cap_at_one_a_second_job_waits_for_the_first() {
-    let db = scratch("cap").join("notes.db");
-    a_second_job_waits_for_the_first(&Via::local(&db), &["--jobs", "1"]);
+fn with_the_cap_at_one_a_second_job_waits_for_the_first(db: &Db) {
+    a_second_job_waits_for_the_first(&Via::local(db), &["--jobs", "1"]);
 }
 
-#[test]
-fn with_a_served_cap_at_one_a_second_job_waits_for_the_first() {
-    let served = Via::Served(served(
-        &scratch("served-cap").join("notes.db"),
-        &["--jobs", "1"],
-    ));
+fn with_a_served_cap_at_one_a_second_job_waits_for_the_first(db: &Db) {
+    let served = Via::Served(served(db, &["--jobs", "1"]));
     a_second_job_waits_for_the_first(&served, &[]);
 }
 
-#[test]
-fn a_cap_that_is_not_a_number_above_0_is_refused() {
-    let db = scratch("bad-cap").join("notes.db");
-    let (refused, code) = Via::local(&db).run(&["note", "import", "1", "--jobs", "0"]);
+fn a_cap_that_is_not_a_number_above_0_is_refused(db: &Db) {
+    let (refused, code) = Via::local(db).run(&["note", "import", "1", "--jobs", "0"]);
     assert_eq!(code, REFUSED);
     assert_eq!(refused["faults"][0]["code"], "bad_cap");
     assert_eq!(
@@ -492,9 +547,8 @@ fn a_cap_that_is_not_a_number_above_0_is_refused() {
     );
 }
 
-#[test]
-fn a_job_cancelled_answers_job_cancelled() {
-    let via = Via::local(&scratch("cancel").join("notes.db"));
+fn a_job_cancelled_answers_job_cancelled(db: &Db) {
+    let via = Via::local(db);
     let (queued, _) = via.run(&["note", "import", "3", "--step-ms", "300"]);
     let job = queued["job"].as_str().unwrap();
     via.until(job, |state| state["status"] == "running");
@@ -523,16 +577,98 @@ fn a_job_cancelled_answers_job_cancelled() {
     assert_eq!(refused["faults"][0]["code"], "job_ended");
 }
 
+/// How many jobs [`two_servers_run_each_job_once`] submits at once.
+const AT_ONCE: usize = 8;
+
+/// Two servers on one store, as servers scaled out are: jobs submitted to
+/// both at once are taken by their runners as they race, and each runs
+/// once, its two steps once each.
+fn two_servers_run_each_job_once(db: &Db) {
+    let servers = [
+        Via::Served(served(db, &["--jobs", "4"])),
+        Via::Served(served(db, &[])),
+    ];
+    let jobs: Vec<(&Via, String)> = (0..AT_ONCE)
+        .map(|i| {
+            let via = &servers[i % 2];
+            let (queued, _) = via.run(&["note", "import", "2", "--step-ms", "50"]);
+            (via, queued["job"].as_str().unwrap().to_owned())
+        })
+        .collect();
+    for (via, job) in &jobs {
+        assert_eq!(
+            via.run(&["job", "wait", job]),
+            (json!({"imported": [1, 2]}), 0)
+        );
+    }
+    let ran = ran(&servers[0]);
+    assert_eq!(ran.len(), 2 * AT_ONCE, "{ran:?}");
+}
+
+/// A runner of one server killed mid-job: once its lease passes, the next
+/// runner of the other server to take a job takes it too, and runs it on
+/// from its checkpoint, step 0 not run again.
+#[cfg(unix)]
+fn another_server_s_runner_takes_a_killed_runner_s_job(db: &Db) {
+    let (a, b) = (Via::Served(served(db, &[])), Via::Served(served(db, &[])));
+    let (queued, _) = a.run(&["note", "import", "3", "--step-ms", "300"]);
+    let job = queued["job"].as_str().unwrap();
+    let killed = kill_in_its_second_step(&a, job);
+    a.until(job, |state| state["status"] == "lost");
+
+    // The other server's runner takes the job it was started for, then the
+    // lost one.
+    let (other, code) = b.run(&["note", "import", "1", "--wait"]);
+    assert_eq!((other, code), (json!({"imported": [1]}), 0));
+    let taken = b.until(job, |state| state["status"] != "lost");
+    assert_ne!(taken["runner"], killed, "{taken}");
+    assert_eq!(
+        b.run(&["job", "wait", job]),
+        (json!({"imported": [1, 2, 3]}), 0)
+    );
+    // Its steps 0 and 1 (killed in it), the other job's 0, its 1 again and 2.
+    let ran = ran(&a);
+    assert_eq!(ran, [0, 1, 0, 1, 2].map(|step| json!(step)), "{ran:?}");
+}
+
+on_each_store! {
+    a_job_waited_answers_what_its_command_answers_quick: "quick",
+    a_served_job_waited_answers_what_its_command_answers_quick: "squick",
+    #[cfg(unix)]
+    a_killed_runner_s_job_is_lost_and_resumed: "lost",
+    #[cfg(unix)]
+    a_killed_served_runner_s_job_is_lost_and_resumed: "slost",
+    #[cfg(unix)]
+    a_job_lost_in_a_step_that_cannot_be_repeated_fails_there: "once",
+    #[cfg(unix)]
+    serve_resumes_its_lost_jobs_when_it_starts: "restart",
+    with_the_cap_at_one_a_second_job_waits_for_the_first: "cap",
+    with_a_served_cap_at_one_a_second_job_waits_for_the_first: "scap",
+    a_cap_that_is_not_a_number_above_0_is_refused: "badcap",
+    a_job_cancelled_answers_job_cancelled: "cancel",
+    a_job_followed_prints_its_events_then_its_answer: "follow",
+    two_servers_run_each_job_once: "twice",
+    #[cfg(unix)]
+    another_server_s_runner_takes_a_killed_runner_s_job: "taken",
+}
+
 /// Runs `notes` with `args` there, `input` its stdin: all it printed, and
 /// its exit code.
 fn streamed(via: &Via, args: &[&str], input: &[u8]) -> (String, u8) {
     let mut args = args.to_vec();
-    match via {
-        Via::Local(db) => args.extend(["--db", db]),
-        Via::Served(served) => args.extend(["--server", &served.url]),
-    }
+    let store = match via {
+        Via::Local(db, store) => {
+            args.extend(["--db", db]);
+            store
+        }
+        Via::Served(served) => {
+            args.extend(["--server", &served.url]);
+            served.store
+        }
+    };
     let mut child = Command::new(env!("CARGO_BIN_EXE_notes"))
         .args(&args)
+        .env("NOTES_STORE", store)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -546,8 +682,8 @@ fn streamed(via: &Via, args: &[&str], input: &[u8]) -> (String, u8) {
 #[test]
 fn a_stream_prints_the_same_bytes_here_and_served() {
     let dir = scratch("stream");
-    let here = Via::local(&dir.join("local").join("notes.db"));
-    let there = Via::Served(served(&dir.join("remote").join("notes.db"), &[]));
+    let here = Via::local(&Db::at(&dir.join("local").join("notes.db")));
+    let there = Via::Served(served(&Db::at(&dir.join("remote").join("notes.db")), &[]));
     let both = |args: &[&str], input: &[u8]| {
         let (here, there) = (streamed(&here, args, input), streamed(&there, args, input));
         assert_eq!(here, there, "{args:?}");
@@ -562,21 +698,27 @@ fn a_stream_prints_the_same_bytes_here_and_served() {
             0
         )
     );
+}
 
-    // `job follow` streams the job's events from the store as they are kept,
-    // then its answer.
-    for via in [&here, &there] {
-        via.run(&["note", "import", "2", "--step-ms", "200"]);
-    }
+/// `job follow` streams the job's events from the store as they are kept,
+/// then its answer, the same bytes here and served.
+fn a_job_followed_prints_its_events_then_its_answer(db: &Db) {
+    let (here, there) = (Via::local(db), Via::Served(served(db, &[])));
+    let both = |args: &[&str]| {
+        let (here, there) = (streamed(&here, args, b""), streamed(&there, args, b""));
+        assert_eq!(here, there, "{args:?}");
+        here
+    };
+    here.run(&["note", "import", "2", "--step-ms", "200"]);
     assert_eq!(
-        both(&["job", "follow", "1"], b""),
+        both(&["job", "follow", "1"]),
         (
             "{\"event\":{\"imported\":1}}\n{\"event\":{\"imported\":2}}\n{\"imported\":[1,2]}\n"
                 .to_owned(),
             0
         )
     );
-    let (refused, code) = both(&["job", "follow", "9"], b"");
+    let (refused, code) = both(&["job", "follow", "9"]);
     assert_eq!(code, REFUSED);
     let refused: Value = serde_json::from_str(&refused).unwrap();
     assert_eq!(refused["faults"][0]["code"], "no_such_job");
@@ -613,7 +755,7 @@ fn rss_kib(pid: u32) -> u64 {
 fn count_through(via: &Via) -> u64 {
     let mut args = vec!["note", "count"];
     let (pids, place) = match via {
-        Via::Local(db) => (vec![], ["--db", db]),
+        Via::Local(db, _) => (vec![], ["--db", db]),
         Via::Served(served) => (vec![served.child.id()], ["--server", &served.url]),
     };
     args.extend(place);
@@ -656,8 +798,8 @@ fn count_through(via: &Via) -> u64 {
 fn a_large_stdin_streams_through_in_bounded_memory() {
     let dir = scratch("large");
     for via in [
-        Via::local(&dir.join("notes.db")),
-        Via::Served(served(&dir.join("served.db"), &[])),
+        Via::local(&Db::at(&dir.join("notes.db"))),
+        Via::Served(served(&Db::at(&dir.join("served.db")), &[])),
     ] {
         let peak = count_through(&via);
         println!("{} MiB through, {peak} KiB held at most", stream_mib());
@@ -672,11 +814,11 @@ fn a_large_stdin_streams_through_in_bounded_memory() {
 #[test]
 fn a_reader_closing_early_ends_quietly() {
     let dir = scratch("closed");
-    let served = Via::Served(served(&dir.join("served.db"), &[]));
-    for via in [Via::local(&dir.join("notes.db")), served] {
+    let served = Via::Served(served(&Db::at(&dir.join("served.db")), &[]));
+    for via in [Via::local(&Db::at(&dir.join("notes.db"))), served] {
         let mut args = vec!["note", "count", "--every", "1"];
         match &via {
-            Via::Local(db) => args.extend(["--db", db]),
+            Via::Local(db, _) => args.extend(["--db", db]),
             Via::Served(served) => args.extend(["--server", &served.url]),
         }
         let mut child = Command::new(env!("CARGO_BIN_EXE_notes"))

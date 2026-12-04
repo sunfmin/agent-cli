@@ -2,84 +2,198 @@
 //! cancels, resumes and runs them in the tool's store, and [`Steps`]
 //! checkpoints a job's steps there. The `jobs` feature's; the commands and
 //! answers it runs are its parent's, which a client builds without a store.
+//! What it decides is here and in the pure crate; each store's SQL is a
+//! [`Queue`] of its own, `sqlite`'s and `postgres`'s.
 
 use std::{
     env, io,
-    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::mpsc,
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+#[cfg(any(feature = "db", feature = "postgres"))]
+use std::{ffi::OsString, path::Path};
 
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Serialize, de::DeserializeOwned};
 
 use super::{JobAnswer, JobCommand, JobList, JobState, Ran, Reply, Wait};
 use crate::{
     CANCEL_IRREVERSIBLE, Cancel, RESUME_IRREVERSIBLE, Refusal, Refused, Replay, Status, Undo,
-    beat_ms, cancel,
-    db::{Store, config, failed, set_config},
-    default_cap, env_name, lease_ms, may_start, replay, resume,
-    stream::Events,
-    waited,
+    beat_ms, cancel, default_cap, env_name, job_to_take, lease_ms, replay, resume,
+    store_failed as failed, stream::Events, waited,
 };
 
-/// The key of `runtime_config` that holds the version of [`STEPS`].
+/// The key of `runtime_config` that holds the version of the job tables'
+/// steps, each store's own.
 pub(crate) const VERSION: &str = "jobs.version";
 /// The key of `runtime_config` that holds how many jobs may run at once.
-const CAP: &str = "jobs.cap";
-/// The runtime's own migration steps, run after the tool's on every open.
-/// Only ever appended.
-pub(crate) const STEPS: &[&str] = &[
-    "CREATE TABLE job (
-        id INTEGER PRIMARY KEY,
-        command TEXT NOT NULL,
-        request TEXT NOT NULL,
-        status TEXT NOT NULL,
-        attempt INTEGER NOT NULL DEFAULT 0,
-        runner INTEGER,
-        lease_until INTEGER,
-        cancel INTEGER NOT NULL DEFAULT 0,
-        answer TEXT,
-        created INTEGER NOT NULL,
-        started INTEGER,
-        ended INTEGER
-    );
-    CREATE TABLE job_step (
-        job INTEGER NOT NULL,
-        step INTEGER NOT NULL,
-        output TEXT,
-        PRIMARY KEY (job, step)
-    );",
-    "CREATE TABLE job_event (
-        id INTEGER PRIMARY KEY,
-        job INTEGER NOT NULL,
-        line TEXT NOT NULL
-    );
-    CREATE INDEX job_event_job ON job_event (job, id);",
-];
+pub(super) const CAP: &str = "jobs.cap";
 
 /// How often a wait reads its job again.
 const POLL: Duration = Duration::from_millis(20);
+
+/// The job tables of one open store: each method one statement, or one
+/// transaction that holds the job tables while it reads and writes, so
+/// runners in many processes, on one machine or many, decide in turn. What
+/// is written is decided by its caller, the same for every store.
+pub(super) trait Queue {
+    /// Keeps `value` at `key` in the table `runtime_config`.
+    fn set_config(&mut self, key: &str, value: &str) -> Result<(), Refusal>;
+    /// Adds a queued job of `command` and `request`: its id.
+    fn queue(&mut self, command: &str, request: &str, created: i64) -> Result<i64, Refusal>;
+    /// The events of job `job` after the one whose row is `after`, each
+    /// with its row, in order.
+    fn events(&mut self, job: i64, after: i64) -> Result<Vec<(i64, String)>, Refusal>;
+    /// In one transaction: job `job`'s row, none when there is no such job,
+    /// then the write `decide` answers for it. Whether it wrote.
+    fn change(
+        &mut self,
+        job: i64,
+        decide: &mut dyn FnMut(Option<Stored>) -> Result<Change, Refusal>,
+    ) -> Result<bool, Refusal>;
+    /// In one transaction: every job not yet ended, oldest first, and the
+    /// cap the store keeps, from which `pick` picks the one to take; it is
+    /// then taken, a new attempt, run by `runner` until `lease_until`.
+    fn claim(
+        &mut self,
+        pick: &mut Pick<'_>,
+        runner: u32,
+        lease_until: i64,
+        now: i64,
+    ) -> Result<Option<Claim>, Refusal>;
+    /// Ends the job `claim` took, `status` unless it was asked to cancel,
+    /// with `answer`, unless another runner has taken it since.
+    fn finish(
+        &mut self,
+        claim: &Claim,
+        status: &str,
+        answer: &str,
+        ended: i64,
+    ) -> Result<(), Refusal>;
+    /// In one transaction, before step `step` of job `id`: `check` is
+    /// given the attempt that runs it and whether it was asked to cancel;
+    /// then what the store holds of the step, one that cannot be repeated
+    /// (`once`) recorded as begun when it holds nothing.
+    fn before_step(
+        &mut self,
+        id: i64,
+        step: u32,
+        once: bool,
+        check: &mut dyn FnMut(i64, bool) -> Result<(), Refusal>,
+    ) -> Result<Option<Option<String>>, Refusal>;
+    /// Checkpoints step `step` of job `id` with its `output`, unless
+    /// another runner has taken the job since attempt `attempt`.
+    fn checkpoint(&mut self, at: (i64, i64), step: u32, output: &str) -> Result<(), Refusal>;
+    /// Job `id`, or with none every job, oldest first.
+    fn rows(&mut self, id: Option<i64>) -> Result<Vec<Row>, Refusal>;
+    /// Keeps `line`, an event of job `id`, unless another runner has taken
+    /// it since attempt `attempt`: whether it kept it.
+    fn keep(&mut self, at: (i64, i64), line: &str) -> Result<bool, Refusal>;
+    /// Beats the lease of job `id` to `lease_until`, while attempt
+    /// `attempt` runs it: whether it still does.
+    fn beat(&mut self, at: (i64, i64), lease_until: i64) -> Result<bool, Refusal>;
+}
+
+/// Picks the job a claim takes, from every job not yet ended, oldest
+/// first, and the cap the store keeps.
+pub(super) type Pick<'a> =
+    dyn FnMut(&[(i64, Stored)], Option<String>) -> Result<Option<i64>, Refusal> + 'a;
+
+/// A job's status and lease, as its row holds them.
+pub(super) struct Stored {
+    pub(super) status: String,
+    pub(super) lease_until: Option<i64>,
+}
+
+impl Stored {
+    /// What the job is at `now`: lost when running past its lease.
+    fn at(&self, now: i64) -> Result<Status, Refusal> {
+        Ok(stored(&self.status)?.at(self.lease_until.unwrap_or(0), now))
+    }
+}
+
+/// What a [`Queue::change`] writes to a job.
+pub(super) enum Change {
+    /// It ends cancelled, answering `answer`, at `ended`.
+    Cancel { answer: String, ended: i64 },
+    /// Its runner is asked to stop.
+    AskCancel,
+    /// It is queued again, no runner's.
+    Requeue,
+    /// Nothing.
+    Nothing,
+}
+
+/// A job's row, as `job show` reads it.
+pub(super) struct Row {
+    pub(super) id: i64,
+    pub(super) command: String,
+    pub(super) status: Stored,
+    pub(super) runner: Option<u32>,
+    pub(super) created: i64,
+    pub(super) started: Option<i64>,
+    pub(super) ended: Option<i64>,
+    pub(super) answer: Option<String>,
+    /// How many of its steps are checkpointed.
+    pub(super) steps: u32,
+}
+
+/// Where a tool's jobs are: its store.
+#[derive(Clone, Debug)]
+enum Place {
+    /// The SQLite store at this path.
+    #[cfg(feature = "db")]
+    Sqlite(std::path::PathBuf),
+    /// The Postgres store at this connection string.
+    #[cfg(feature = "postgres")]
+    Postgres(String),
+}
 
 /// A tool's jobs, in its store.
 #[derive(Clone, Debug)]
 pub struct Jobs {
     name: String,
-    db: PathBuf,
+    place: Place,
     steps: &'static [&'static str],
     cap: Option<usize>,
 }
 
 impl Jobs {
-    /// The jobs of tool `name`, in the store [`Store::open`] opens from
-    /// `db` and `steps`. `cap`, the tool's flag, else `<NAME>_JOBS`, is how
-    /// many may run at once; once given it is kept in the store, and with
-    /// none ever given it is half the cores.
+    /// The jobs of tool `name`, in its SQLite store, the one
+    /// [`crate::db::Store::open`] opens from `db` and `steps`. `cap`, the
+    /// tool's flag, else `<NAME>_JOBS`, is how many may run at once; once
+    /// given it is kept in the store, and with none ever given it is half
+    /// the cores.
+    #[cfg(feature = "db")]
     pub fn new(
         name: &str,
         db: Option<&Path>,
+        steps: &'static [&'static str],
+        cap: Option<&str>,
+    ) -> Result<Jobs, Refusal> {
+        let place = Place::Sqlite(crate::db::Store::path(name, db)?);
+        Jobs::at(name, place, steps, cap)
+    }
+
+    /// The jobs of tool `name`, in its Postgres store, the one
+    /// [`crate::pg::Store::open`] opens from `db` and `steps`, run by the
+    /// runners of every server on it; `cap` as [`Jobs::new`]'s, kept in the
+    /// store, so it bounds them all.
+    #[cfg(feature = "postgres")]
+    pub fn postgres(
+        name: &str,
+        db: Option<&Path>,
+        steps: &'static [&'static str],
+        cap: Option<&str>,
+    ) -> Result<Jobs, Refusal> {
+        let place = Place::Postgres(crate::pg::Store::url(name, db)?);
+        Jobs::at(name, place, steps, cap)
+    }
+
+    fn at(
+        name: &str,
+        place: Place,
         steps: &'static [&'static str],
         cap: Option<&str>,
     ) -> Result<Jobs, Refusal> {
@@ -87,7 +201,7 @@ impl Jobs {
         let cap = cap.or(from_env.as_deref()).map(crate::cap).transpose()?;
         Ok(Jobs {
             name: name.to_owned(),
-            db: Store::path(name, db)?,
+            place,
             steps,
             cap,
         })
@@ -99,16 +213,8 @@ impl Jobs {
         answered(|| {
             let request = serde_json::to_string(request).map_err(failed)?;
             let mut store = self.store()?;
-            let connection = store.connection();
-            self.configure(connection)?;
-            connection
-                .execute(
-                    "INSERT INTO job (command, request, status, created) \
-                     VALUES (?1, ?2, 'queued', ?3)",
-                    (path, request, now()),
-                )
-                .map_err(failed)?;
-            let job = connection.last_insert_rowid().to_string();
+            self.configure(&mut *store)?;
+            let job = store.queue(path, &request, now())?.to_string();
             drop(store);
             self.started(&job, wait, false)
         })
@@ -157,7 +263,7 @@ impl Jobs {
             loop {
                 let (state, _) = self.state(job)?;
                 let status = Status::named(&state.status).unwrap_or(Status::Failed);
-                for (id, mut line) in self.events(job, after)? {
+                for (id, mut line) in self.store()?.events(id(job)?, after)? {
                     line.push('\n');
                     events.raw(line.as_bytes())?;
                     after = id;
@@ -168,21 +274,6 @@ impl Jobs {
                 thread::sleep(POLL);
             }
         })
-    }
-
-    /// The events of job `job` after the one whose row is `after`, each
-    /// with its row, in order.
-    fn events(&self, job: &str, after: i64) -> Result<Vec<(i64, String)>, Refusal> {
-        let mut store = self.store()?;
-        let mut statement = store
-            .connection()
-            .prepare("SELECT id, line FROM job_event WHERE job = ?1 AND id > ?2 ORDER BY id")
-            .map_err(failed)?;
-        statement
-            .query_map((id(job)?, after), |row| Ok((row.get(0)?, row.get(1)?)))
-            .map_err(failed)?
-            .collect::<Result<_, _>>()
-            .map_err(failed)
     }
 
     /// Resumes every lost job, as `serve` does when it starts: the ids it
@@ -239,18 +330,15 @@ impl Jobs {
             job: job.to_owned(),
         })))
         .map_err(failed)?;
-        let changed = self.write(job, |connection, id, status| {
-            match cancel(job, status)? {
-                Cancel::Now => connection.execute(
-                    "UPDATE job SET status = 'cancelled', answer = ?2, ended = ?3, \
-                     runner = NULL, lease_until = NULL WHERE id = ?1",
-                    (id, &cancelled, now()),
-                ),
-                Cancel::Ask => connection.execute("UPDATE job SET cancel = 1 WHERE id = ?1", [id]),
-                Cancel::Already => return Ok(false),
-            }
-            .map_err(failed)?;
-            Ok(true)
+        let changed = self.write(job, |status| {
+            Ok(match cancel(job, status)? {
+                Cancel::Now => Change::Cancel {
+                    answer: cancelled.clone(),
+                    ended: now(),
+                },
+                Cancel::Ask => Change::AskCancel,
+                Cancel::Already => Change::Nothing,
+            })
         })?;
         let (mut state, _) = self.state(job)?;
         state.changed = Some(changed);
@@ -262,47 +350,29 @@ impl Jobs {
 
     /// Queues lost job `job` again, its checkpoints kept.
     fn resume(&self, job: &str) -> Result<(), Refusal> {
-        self.write(job, |connection, id, status| {
+        self.write(job, |status| {
             resume(job, status)?;
-            connection
-                .execute(
-                    "UPDATE job SET status = 'queued', runner = NULL, lease_until = NULL \
-                     WHERE id = ?1",
-                    [id],
-                )
-                .map_err(failed)?;
-            Ok(())
+            Ok(Change::Requeue)
+        })
+        .map(|_| ())
+    }
+
+    /// Writes what `change` answers for job `job` at its status now, in
+    /// one transaction: whether it wrote.
+    fn write(
+        &self,
+        job: &str,
+        mut change: impl FnMut(Status) -> Result<Change, Refusal>,
+    ) -> Result<bool, Refusal> {
+        let now = now();
+        self.store()?.change(id(job)?, &mut |row| {
+            let row = row.ok_or_else(|| no_such_job(job))?;
+            change(row.at(now)?)
         })
     }
 
-    /// Runs `change` on job `job` at its status now, in one transaction.
-    fn write<T>(
-        &self,
-        job: &str,
-        change: impl FnOnce(&Connection, i64, Status) -> Result<T, Refusal>,
-    ) -> Result<T, Refusal> {
-        let id = id(job)?;
-        let mut store = self.store()?;
-        let transaction = store
-            .connection()
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(failed)?;
-        let row: Option<(String, Option<i64>)> = transaction
-            .query_row(
-                "SELECT status, lease_until FROM job WHERE id = ?1",
-                [id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .map_err(failed)?;
-        let (status, lease_until) = row.ok_or_else(|| no_such_job(job))?;
-        let status = stored(&status)?.at(lease_until.unwrap_or(0), now());
-        let changed = change(&transaction, id, status)?;
-        transaction.commit().map_err(failed)?;
-        Ok(changed)
-    }
-
-    /// Runs job `job`, then each job queued after it while the cap allows.
+    /// Runs job `job`, then each job queued after it, or lost, while the
+    /// cap allows.
     fn run<Q, A>(
         &self,
         job: &str,
@@ -327,8 +397,7 @@ impl Jobs {
             };
             let mut kept = Kept {
                 jobs: self,
-                id: claim.id,
-                attempt: claim.attempt,
+                at: (claim.id, claim.attempt),
                 line: Vec::new(),
             };
             let answer = match serde_json::from_str::<Q>(&claim.request) {
@@ -342,56 +411,29 @@ impl Jobs {
         Ok(Ran { ran })
     }
 
-    /// Takes job `wanted` if it is queued, else the oldest queued one, if
-    /// the cap allows one more to run.
+    /// Takes job `wanted`, else another, as [`job_to_take`] picks: a queued
+    /// one, or a lost one, whose runner was killed.
     fn claim(&self, wanted: Option<i64>, lease: i64) -> Result<Option<Claim>, Refusal> {
         let mut store = self.store()?;
-        let connection = store.connection();
-        self.configure(connection)?;
-        let transaction = connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(failed)?;
+        self.configure(&mut *store)?;
         let now = now();
-        let running: u32 = transaction
-            .query_row(
-                "SELECT count(*) FROM job WHERE status = 'running' AND lease_until >= ?1",
-                [now],
-                |row| row.get(0),
-            )
-            .map_err(failed)?;
-        let running = usize::try_from(running).unwrap_or(usize::MAX);
-        let cap = match config(&transaction, CAP)? {
-            Some(cap) => crate::cap(&cap)?,
-            None => default_cap(thread::available_parallelism().map_or(1, usize::from)),
+        let mut pick = |rows: &[(i64, Stored)], cap: Option<String>| {
+            let cap = match cap {
+                Some(cap) => crate::cap(&cap)?,
+                None => default_cap(thread::available_parallelism().map_or(1, usize::from)),
+            };
+            let jobs = rows
+                .iter()
+                .map(|(id, row)| Ok((*id, row.at(now)?)))
+                .collect::<Result<Vec<_>, Refusal>>()?;
+            Ok(job_to_take(wanted, &jobs, cap))
         };
-        if !may_start(running, cap) {
-            return Ok(None);
-        }
-        let claim = transaction
-            .query_row(
-                "UPDATE job SET status = 'running', attempt = attempt + 1, runner = ?2, \
-                 lease_until = ?3, started = coalesce(started, ?4) \
-                 WHERE id = (SELECT id FROM job WHERE status = 'queued' \
-                             ORDER BY id = ?1 DESC, id LIMIT 1) \
-                 RETURNING id, attempt, request",
-                (
-                    wanted.unwrap_or(0),
-                    std::process::id(),
-                    now.saturating_add(lease),
-                    now,
-                ),
-                |row| {
-                    Ok(Claim {
-                        id: row.get(0)?,
-                        attempt: row.get(1)?,
-                        request: row.get(2)?,
-                    })
-                },
-            )
-            .optional()
-            .map_err(failed)?;
-        transaction.commit().map_err(failed)?;
-        Ok(claim)
+        store.claim(
+            &mut pick,
+            std::process::id(),
+            now.saturating_add(lease),
+            now,
+        )
     }
 
     /// Ends the job `claim` took with `answer`, unless another runner has
@@ -399,16 +441,7 @@ impl Jobs {
     fn finish<A: JobAnswer>(&self, claim: &Claim, answer: &A) -> Result<(), Refusal> {
         let status = Status::of_exit(answer.exit_code()).name();
         let answer = serde_json::to_string(answer).map_err(failed)?;
-        self.store()?
-            .connection()
-            .execute(
-                "UPDATE job SET status = CASE WHEN cancel THEN 'cancelled' ELSE ?3 END, \
-                 answer = ?4, ended = ?5, runner = NULL, lease_until = NULL \
-                 WHERE id = ?1 AND attempt = ?2 AND status = 'running'",
-                (claim.id, claim.attempt, status, answer, now()),
-            )
-            .map_err(failed)?;
-        Ok(())
+        self.store()?.finish(claim, status, &answer, now())
     }
 
     /// Before step `step` of job `id`, run by attempt `attempt`: what the
@@ -416,62 +449,21 @@ impl Jobs {
     /// as begun before it runs.
     fn before_step(
         &self,
-        id: i64,
-        attempt: i64,
+        (id, attempt): (i64, i64),
         step: u32,
         once: bool,
     ) -> Result<Option<Option<String>>, Refusal> {
-        let mut store = self.store()?;
-        let transaction = store
-            .connection()
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(failed)?;
-        let (taken, cancelled): (i64, bool) = transaction
-            .query_row(
-                "SELECT attempt, cancel FROM job WHERE id = ?1",
-                [id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .map_err(failed)?;
         let job = id.to_string();
-        if taken != attempt {
-            return Err(Refusal::JobLost { job });
-        }
-        if cancelled {
-            return Err(Refusal::JobCancelled { job });
-        }
-        let recorded: Option<Option<String>> = transaction
-            .query_row(
-                "SELECT output FROM job_step WHERE job = ?1 AND step = ?2",
-                (id, step),
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(failed)?;
-        if recorded.is_none() && once {
-            transaction
-                .execute(
-                    "INSERT INTO job_step (job, step) VALUES (?1, ?2)",
-                    (id, step),
-                )
-                .map_err(failed)?;
-        }
-        transaction.commit().map_err(failed)?;
-        Ok(recorded)
-    }
-
-    /// Checkpoints step `step` of job `id` with its `output`, unless another
-    /// runner has taken the job since.
-    fn checkpoint(&self, id: i64, attempt: i64, step: u32, output: &str) -> Result<(), Refusal> {
         self.store()?
-            .connection()
-            .execute(
-                "INSERT OR REPLACE INTO job_step (job, step, output) \
-                 SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM job WHERE id = ?1 AND attempt = ?4)",
-                (id, step, output, attempt),
-            )
-            .map_err(failed)?;
-        Ok(())
+            .before_step(id, step, once, &mut |taken, cancelled| {
+                if taken != attempt {
+                    Err(Refusal::JobLost { job: job.clone() })
+                } else if cancelled {
+                    Err(Refusal::JobCancelled { job: job.clone() })
+                } else {
+                    Ok(())
+                }
+            })
     }
 
     /// Job `job` as it is now, and its answer once it has one.
@@ -483,52 +475,33 @@ impl Jobs {
     /// Job `id`, or with none every job, oldest first: each as it is now,
     /// and its answer once it has one.
     fn states(&self, id: Option<i64>) -> Result<Vec<(JobState, Option<String>)>, Refusal> {
-        let mut store = self.store()?;
-        let mut statement = store
-            .connection()
-            .prepare(
-                "SELECT id, command, status, runner, lease_until, created, started, ended, \
-                 answer, (SELECT count(*) FROM job_step WHERE job = job.id AND output IS NOT NULL) \
-                 FROM job WHERE ?1 IS NULL OR id = ?1 ORDER BY id",
-            )
-            .map_err(failed)?;
+        let rows = self.store()?.rows(id)?;
         let now = now();
-        let rows = statement
-            .query_map([id], |row| {
-                let status: String = row.get(2)?;
-                let lease_until: Option<i64> = row.get(4)?;
+        rows.into_iter()
+            .map(|row| {
                 let state = JobState {
-                    job: row.get::<_, i64>(0)?.to_string(),
-                    command: row.get(1)?,
-                    status,
-                    steps: row.get(9)?,
-                    runner: row.get(3)?,
-                    created: row.get(5)?,
-                    started: row.get(6)?,
-                    ended: row.get(7)?,
+                    job: row.id.to_string(),
+                    command: row.command,
+                    status: row.status.at(now)?.name().to_owned(),
+                    steps: row.steps,
+                    runner: row.runner,
+                    created: row.created,
+                    started: row.started,
+                    ended: row.ended,
                     changed: None,
                     undo: Undo::Unchanged,
                     irreversible: None,
                     timed_out: false,
                 };
-                Ok((state, lease_until, row.get(8)?))
-            })
-            .map_err(failed)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(failed)?;
-        rows.into_iter()
-            .map(|(mut state, lease_until, answer)| {
-                let status = stored(&state.status)?.at(lease_until.unwrap_or(0), now);
-                state.status = status.name().to_owned();
-                Ok((state, answer))
+                Ok((state, row.answer))
             })
             .collect()
     }
 
     /// Keeps the cap this process was given in the store.
-    fn configure(&self, connection: &Connection) -> Result<(), Refusal> {
+    fn configure(&self, store: &mut dyn Queue) -> Result<(), Refusal> {
         match self.cap {
-            Some(cap) => set_config(connection, CAP, &cap.to_string()),
+            Some(cap) => store.set_config(CAP, &cap.to_string()),
             None => Ok(()),
         }
     }
@@ -542,7 +515,7 @@ impl Jobs {
         let mut command = Command::new(env::current_exe().map_err(spawn_failed)?);
         command
             .args(["job", "run", job])
-            .env(env_name(&self.name, "DB"), &self.db)
+            .env(env_name(&self.name, "DB"), self.place.db())
             .env_remove(env_name(&self.name, "SERVER"))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -555,8 +528,32 @@ impl Jobs {
         Ok(())
     }
 
-    fn store(&self) -> Result<Store, Refusal> {
-        Store::open(&self.name, Some(&self.db), self.steps)
+    /// Its store, open: one connection, held for one read or write.
+    fn store(&self) -> Result<Box<dyn Queue>, Refusal> {
+        Ok(match &self.place {
+            #[cfg(feature = "db")]
+            Place::Sqlite(path) => {
+                Box::new(crate::db::Store::open(&self.name, Some(path), self.steps)?)
+            }
+            #[cfg(feature = "postgres")]
+            Place::Postgres(url) => Box::new(crate::pg::Store::open(
+                &self.name,
+                Some(Path::new(url)),
+                self.steps,
+            )?),
+        })
+    }
+}
+
+impl Place {
+    /// Its `--db`, as the runners it spawns are given it.
+    fn db(&self) -> OsString {
+        match self {
+            #[cfg(feature = "db")]
+            Place::Sqlite(path) => path.clone().into_os_string(),
+            #[cfg(feature = "postgres")]
+            Place::Postgres(url) => url.into(),
+        }
     }
 }
 
@@ -564,8 +561,8 @@ impl Jobs {
 /// runner has taken the job since, which ends the stream (`closed`).
 struct Kept<'a> {
     jobs: &'a Jobs,
-    id: i64,
-    attempt: i64,
+    /// The job and the attempt that runs it.
+    at: (i64, i64),
     /// What was written of the line not yet ended.
     line: Vec<u8>,
 }
@@ -576,17 +573,11 @@ impl io::Write for Kept<'_> {
         while let Some(end) = self.line.iter().position(|&byte| byte == b'\n') {
             let line: Vec<u8> = self.line.drain(..=end).collect();
             let line = String::from_utf8_lossy(&line[..end]);
-            let kept = self.jobs.store().and_then(|mut store| {
-                store
-                    .connection()
-                    .execute(
-                        "INSERT INTO job_event (job, line) \
-                         SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM job WHERE id = ?1 AND attempt = ?3)",
-                        (self.id, &*line, self.attempt),
-                    )
-                    .map_err(failed)
-            });
-            if kept != Ok(1) {
+            let kept = self
+                .jobs
+                .store()
+                .and_then(|mut store| store.keep(self.at, &line));
+            if kept != Ok(true) {
                 return Err(io::Error::other("the job is no longer this runner's"));
             }
         }
@@ -644,7 +635,7 @@ impl Steps<'_> {
         let Some((jobs, id, attempt)) = self.at else {
             return run();
         };
-        let recorded = jobs.before_step(id, attempt, step, once)?;
+        let recorded = jobs.before_step((id, attempt), step, once)?;
         match replay(
             &id.to_string(),
             step,
@@ -654,7 +645,7 @@ impl Steps<'_> {
             Replay::Run => {
                 let output = run()?;
                 let json = serde_json::to_string(&output).map_err(failed)?;
-                jobs.checkpoint(id, attempt, step, &json)?;
+                jobs.store()?.checkpoint((id, attempt), step, &json)?;
                 Ok(output)
             }
         }
@@ -662,10 +653,10 @@ impl Steps<'_> {
 }
 
 /// A job a runner took.
-struct Claim {
-    id: i64,
-    attempt: i64,
-    request: String,
+pub(super) struct Claim {
+    pub(super) id: i64,
+    pub(super) attempt: i64,
+    pub(super) request: String,
 }
 
 /// A thread beating a job's lease until dropped, or until another runner
@@ -679,20 +670,21 @@ impl Beat {
     fn start(jobs: Jobs, id: i64, attempt: i64, lease: i64) -> Beat {
         let (stop, stopped) = mpsc::channel();
         let every = Duration::from_millis(u64::try_from(beat_ms(lease)).unwrap_or(1));
+        // One store, opened again only after a failure: a beat is one
+        // write, never a connection and a migration's check, so it keeps to
+        // its lease while the store is busy.
         let thread = thread::spawn(move || {
+            let mut open: Option<Box<dyn Queue>> = None;
             while stopped.recv_timeout(every) == Err(mpsc::RecvTimeoutError::Timeout) {
-                let beaten = jobs.store().and_then(|mut store| {
-                    store
-                        .connection()
-                        .execute(
-                            "UPDATE job SET lease_until = ?3 \
-                             WHERE id = ?1 AND attempt = ?2 AND status = 'running'",
-                            (id, attempt, now().saturating_add(lease)),
-                        )
-                        .map_err(failed)
-                });
-                if beaten == Ok(0) {
-                    return;
+                let store = match open.take() {
+                    Some(store) => Ok(store),
+                    None => jobs.store(),
+                };
+                let Ok(mut store) = store else { continue };
+                match store.beat((id, attempt), now().saturating_add(lease)) {
+                    Ok(false) => return,
+                    Ok(true) => open = Some(store),
+                    Err(_) => {}
                 }
             }
         });

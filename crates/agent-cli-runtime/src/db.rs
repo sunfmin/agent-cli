@@ -45,7 +45,7 @@ impl Store {
         #[cfg(feature = "jobs")]
         migrate(
             &mut connection,
-            crate::jobs::STEPS,
+            crate::jobs::SQLITE_STEPS,
             Kept::Config(crate::jobs::VERSION),
         )?;
         Ok(Store { connection })

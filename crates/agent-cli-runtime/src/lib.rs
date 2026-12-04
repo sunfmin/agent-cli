@@ -14,9 +14,12 @@
 //!   one `POST` path per command of its clap tree, and [`serve::call`], the
 //!   client that carries a `Request` to it and its `Answer` back;
 //!   [`serve::Api`] lists those paths, for `<name> help api`.
-//! - `jobs` (implies `db`): [`jobs::Jobs`], a long command queued as a row
-//!   of the store and run by a process of its own, `<name> job run <id>`,
-//!   with a lease, checkpointed steps, resume and a cap on how many run;
+//! - `jobs` (beside `db` or `postgres`): [`jobs::Jobs`], a long command
+//!   queued as a row of the store and run by a process of its own,
+//!   `<name> job run <id>`, with a lease, checkpointed steps, resume and a
+//!   cap on how many run; [`jobs::Jobs::new`] runs them in the SQLite
+//!   store, [`jobs::Jobs::postgres`] in the Postgres one, where the runners
+//!   of every server share the queue;
 //!   [`jobs::JobCommand`] is the `job` command a tool mounts; a job's
 //!   events are rows of the store, which `job follow` streams.
 //! - `job-command` (in `jobs`): [`jobs::JobCommand`] and the answers of
