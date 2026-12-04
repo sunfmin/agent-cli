@@ -34,7 +34,7 @@ pub enum Rule {
     Flux,
     /// A pure crate (`[package.metadata.flux]`) refines none of the tool's own decisions: every `#[flux_rs::sig]`, `spec`, `refined_by` and `invariant` in it is the skeleton's, so Flux proves no bound, count, transition or refusal of the tool's.
     Refinement,
-    /// `gate.sh` does not run one of the fits, slimfit, truefit and docfit.
+    /// `gate.sh` does not run one of the fits, slimfit, truefit and docfit; in a subdirectory of an existing repository (`in_repo = true` in `agent-cli.toml`), truefit, since slimfit and docfit run from the repository's root.
     Fit,
     /// No manifest depends on agent-help: the help is not the manual.
     Help,
@@ -87,6 +87,11 @@ const RULES: [Rule; 17] = [
 
 /// The fits every gate runs.
 pub const FITS: [&str; 3] = ["slimfit", "truefit", "docfit"];
+
+/// The fits whose configuration and baseline live only at a repository's
+/// root: a tool in a subdirectory of an existing repository leaves them to
+/// the root's gate.
+pub const AT_ROOT: [&str; 2] = ["slimfit", "docfit"];
 
 /// One drift: the rule, what departs from it, the fix, and the files the fix
 /// changes.
@@ -167,7 +172,10 @@ pub fn doctor(tree: &impl Tree, pins: &Pins) -> Vec<Drift> {
         ));
     }
     drifts.extend(unrefined(tree, &manifests));
-    for fit in FITS {
+    for fit in FITS
+        .into_iter()
+        .filter(|fit| !(record.in_repo && AT_ROOT.contains(fit)))
+    {
         if gate.as_deref().is_some_and(|gate| !gate.contains(fit)) {
             drifts.push(Drift::new(
                 Rule::Fit,

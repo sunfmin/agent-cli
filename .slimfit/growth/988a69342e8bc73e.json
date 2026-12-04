@@ -1,0 +1,10 @@
+{
+  "tree": "c22ce7497a34d049b51168fd74297fa576c43ee3+d1fba762150c532c",
+  "lines": 144,
+  "serves": "agent-cli#62",
+  "considered": "reusing Mode::Only for the root's seeds (it is positive and executable; the seeds need the inverse), threading Record in place of Shape, and dropping the slimfit suite finding (the root cannot measure the subdirectory without it)",
+  "reviewer": "codex:01a240a9-4ae6-7c91-bb4b-6d5149ce6925:default",
+  "author": "claude-code:c19c53c7-c832-511d-a352-70036ca39c30:opus",
+  "cut": "In crates/agent-cli/src/lib.rs, pass the parsed arguments directly to `new` and delete the `New` wrapper. In crates/agent-cli-skeleton/src/align.rs and gate.sh, drop the in-repo assertions already covered by crates/agent-cli/tests/binary.rs and keep running the in-repo sample’s gate. With those shell assertions gone, combine `make_sample` and `gate_sample` into one helper shared by all samples.",
+  "answer": "Done: New is gone, new takes the arguments; align.rs's in-repo test is gone and gate.sh's doctor check too (binary.rs keeps both); make_sample and gate_sample are one helper, sample. Kept in gate.sh only the check that nothing is written at the repository's root, which the issue's acceptance names for the gate's sample."
+}

@@ -546,6 +546,132 @@ fn new_records_with_and_no_release_and_names_what_it_does_not_write() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// `--in-repo` writes the tool into a subdirectory of an existing
+/// repository: nothing at its root, no repository of its own, never
+/// released; what the root needs is answered as findings, and `doctor`
+/// finds none of the root's files missing.
+#[test]
+fn new_in_repo_writes_only_the_subdirectory_and_answers_what_the_root_needs() {
+    let repo = scratch("in-repo");
+    fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let ran = Command::new("git")
+            .args(args)
+            .current_dir(&repo)
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "git {args:?}: {ran:?}");
+        String::from_utf8(ran.stdout).unwrap()
+    };
+    git(&["init", "--quiet"]);
+    fs::write(repo.join("README.md"), "the product\n").unwrap();
+    let server = repo.join("server");
+    let (answer, code) = run_json(&[
+        "new",
+        "demo",
+        "--dir",
+        server.to_str().unwrap(),
+        "--in-repo",
+        "--with",
+        "db",
+    ]);
+    assert_eq!(code, 0, "{answer}");
+    let mut root: Vec<String> = fs::read_dir(&repo)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    root.sort();
+    assert_eq!(root, [".git", "README.md", "server"], "{answer}");
+    for file in [
+        "gate.sh",
+        "verify.sh",
+        "truefit.toml",
+        "README.md",
+        "skills/demo/SKILL.md",
+    ] {
+        assert!(server.join(file).is_file(), "{file}: {answer}");
+    }
+    for file in [
+        ".git",
+        "factorium.toml",
+        "slimfit.toml",
+        "rolesmith.toml",
+        "docfit.toml",
+        ".github",
+        "packaging",
+    ] {
+        assert!(!server.join(file).exists(), "{file}: {answer}");
+    }
+    let toml = fs::read_to_string(server.join("agent-cli.toml")).unwrap();
+    assert!(toml.contains("release = false\n"), "{toml}");
+    assert!(toml.contains("\nin_repo = true\n"), "{toml}");
+    let gate = fs::read_to_string(server.join("gate.sh")).unwrap();
+    assert!(gate.contains("\ntruefit contract\n"), "{gate}");
+    assert!(gate.contains("\ncargo nextest run --workspace\n"), "{gate}");
+    assert!(!gate.contains("\ndocfit check\n"), "{gate}");
+    assert!(!gate.contains("\nslimfit check\n"), "{gate}");
+    // Only the tool's files are staged.
+    let staged = git(&["ls-files"]);
+    assert!(
+        staged.lines().all(|line| line.starts_with("server/")),
+        "{staged}"
+    );
+    assert!(
+        staged.lines().any(|line| line == "server/gate.sh"),
+        "{staged}"
+    );
+    let fixes: Vec<&str> = answer["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| finding["fix"].as_str().unwrap())
+        .collect();
+    for fix in [
+        "add the line `server/gate.sh` to gate.sh at the repository's root",
+        "`root = \"server\"` to slimfit.toml at the repository's root",
+        "run `docfit init` at the repository's root",
+        "`.slimfit/baseline.json` and `.docfit/baseline.json` to `regenerated` under `[gate]`",
+        "`(cd server && truefit next --all) && agent-cli next --all server` to `tasks` under `[idle]`",
+        "run `rolesmith use felix/rust-cli-coder --into claude-code` at the repository's root",
+    ] {
+        assert!(
+            fixes.iter().any(|said| said.contains(fix)),
+            "{fix}: {answer}"
+        );
+    }
+    assert!(!answer.to_string().contains("TAP_REV"), "{answer}");
+    let (doctor, _) = run_json(&["doctor", server.to_str().unwrap()]);
+    let rules: Vec<&str> = doctor["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| finding["rule"].as_str().unwrap())
+        .collect();
+    assert_eq!(rules, ["refinement"], "{doctor}");
+    let (upgrade, code) = run_json(&["upgrade", "--dir", server.to_str().unwrap()]);
+    assert_eq!(code, 0, "{upgrade}");
+    assert_eq!(upgrade["written"], serde_json::json!([]), "{upgrade}");
+    fs::remove_dir_all(&repo).unwrap();
+}
+
+/// `--in-repo` outside any repository is refused, naming why, and writes
+/// nothing.
+#[test]
+fn new_in_repo_outside_a_repository_is_refused() {
+    let dir = scratch("in-no-repo").join("server");
+    let (answer, code) = run_json(&["new", "demo", "--dir", dir.to_str().unwrap(), "--in-repo"]);
+    assert_eq!(code, 1, "{answer}");
+    assert_eq!(answer["faults"][0]["code"], "not_in_repo", "{answer}");
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("is in no git repository"),
+        "{answer}"
+    );
+    assert!(!dir.exists());
+}
+
 #[test]
 fn new_into_an_empty_directory_writes_there() {
     let dir = scratch("empty");
@@ -856,6 +982,72 @@ fn upgrade_brings_a_skeleton_made_before_headers_to_this_one() {
     assert!(answer["counts"]["skeleton"].is_null(), "{answer}");
     fs::remove_dir_all(&dir).unwrap();
     fs::remove_dir_all(&current).unwrap();
+}
+
+/// A file the tool made its own, at an older skeleton, is a finding whose
+/// fix is the `agent-cli new` that writes it now: `--with` its capabilities
+/// when it has some, none for a tool with none, which `new` would refuse
+/// empty; that command, run, writes the file.
+#[test]
+fn upgrade_s_fix_for_a_tool_s_own_file_is_a_new_that_runs() {
+    for (with, named) in [
+        (&[][..], None),
+        (&["--with", "db,serve"][..], Some("db,serve")),
+    ] {
+        let dir = scratch("own-fix");
+        let at = dir.to_str().unwrap();
+        run_json(&[&["new", "demo", "--dir", at][..], with].concat());
+        let record = fs::read_to_string(dir.join("agent-cli.toml")).unwrap();
+        let older = format!("skeleton = {}", agent_cli_skeleton::VERSION - 1);
+        let current = format!("skeleton = {}", agent_cli_skeleton::VERSION);
+        fs::write(dir.join("agent-cli.toml"), record.replace(&current, &older)).unwrap();
+        let manifest = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+        fs::write(dir.join("Cargo.toml"), unheaded(&manifest)).unwrap();
+        let (answer, code) = run_json(&["upgrade", "--dir", at, "--dry-run"]);
+        assert_eq!(code, 0, "{answer}");
+        let finding = answer["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|finding| {
+                finding["finding"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("Cargo.toml ")
+            })
+            .unwrap_or_else(|| panic!("{answer}"));
+        let chosen = match named {
+            Some(_) => "with [\"db\", \"serve\"] may change it",
+            None => "with no capability may change it",
+        };
+        assert!(
+            finding["finding"].as_str().unwrap().ends_with(chosen),
+            "{finding}"
+        );
+        let fix = finding["fix"].as_str().unwrap();
+        let command = fix
+            .split('`')
+            .find(|part| part.starts_with("agent-cli new "))
+            .unwrap_or_else(|| panic!("{fix}"));
+        let expected = match named {
+            Some(names) => format!("agent-cli new demo --with {names} --dir <scratch>"),
+            None => String::from("agent-cli new demo --dir <scratch>"),
+        };
+        assert_eq!(command, expected, "{fix}");
+        let fresh = scratch("own-fix-new");
+        let args: Vec<String> = command
+            .replace("<scratch>", fresh.to_str().unwrap())
+            .split(' ')
+            .skip(1)
+            .map(String::from)
+            .collect();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let (answer, code) = run_json(&args);
+        assert_eq!(code, 0, "{answer}");
+        assert!(fresh.join("Cargo.toml").is_file(), "{answer}");
+        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(&fresh).unwrap();
+    }
 }
 
 /// Flux is pinned at the revision the installed flux-toolchain was built

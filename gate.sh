@@ -77,18 +77,21 @@ mkdir -p "$samples"
 trap 'rm -rf "$samples"' EXIT
 cargo build --quiet -p agent-cli
 pinned='^\([a-z-]*\) = { git = "https://github.com/sunfmin/agent-cli", rev = "[0-9a-f]*" }$'
-for with in "" db,serve,jobs,stream postgres,serve,jobs,stream,session; do
-    sample="$samples/demo${with:+-${with%%,*}}"
+# Writes the sample at $1, pinning the crates $2, with the rest as `new`'s
+# arguments, and runs its gate.
+sample() {
+    sample=$1
+    expected=$2
+    shift 2
     CARGO_TARGET_DIR="$PWD/target/sample" CARGO_NET_GIT_FETCH_WITH_CLI=true \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$PWD.insteadOf" \
         GIT_CONFIG_VALUE_0=https://github.com/sunfmin/agent-cli \
-        target/debug/agent-cli new demo --dir "$sample" ${with:+--with "$with"} >"$samples/new.json"
+        target/debug/agent-cli new demo --dir "$sample" "$@" >"$samples/new.json"
     # Each program it runs ran: a run that failed is a finding naming it.
     if grep -q 'failed in' "$samples/new.json"; then
         echo "gate: agent-cli new left a program's run undone: $(cat "$samples/new.json")" >&2
         exit 1
     fi
-    expected=agent-help${with:+,agent-cli-runtime}
     found=$(sed -n "s|$pinned|\1|p" "$sample/Cargo.toml" | paste -sd, -)
     if [ "$found" != "$expected" ]; then
         echo "gate: the sample's Cargo.toml pins $found, not $expected, as $pinned: say here how the sample takes this tree's crates" >&2
@@ -96,4 +99,17 @@ for with in "" db,serve,jobs,stream postgres,serve,jobs,stream,session; do
     fi
     sed -i.pinned "s|$pinned|\1 = { path = \"$PWD/crates/\1\" }|" "$sample/Cargo.toml"
     CARGO_TARGET_DIR="$PWD/target/sample" "$sample/gate.sh"
+}
+for with in "" db,serve,jobs,stream postgres,serve,jobs,stream,session; do
+    sample "$samples/demo${with:+-${with%%,*}}" agent-help${with:+,agent-cli-runtime} ${with:+--with "$with"}
 done
+
+# `new --in-repo` writes a tool into `server/` of an existing repository: its
+# gate is green alone there, and it writes nothing at the repository's root.
+repo="$samples/product"
+git init --quiet "$repo"
+sample "$repo/server" agent-help,agent-cli-runtime --in-repo --with db,serve
+if [ "$(ls -A "$repo" | paste -sd, -)" != .git,server ]; then
+    echo "gate: agent-cli new --in-repo wrote at the repository's root: $(ls -A "$repo")" >&2
+    exit 1
+fi

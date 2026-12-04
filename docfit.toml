@@ -40,5 +40,6 @@ ignore = [
 "docs/adr/0023-a-file-parameter-is-a-path-here-and-a-multipart-part-served.md" = "adr"
 "docs/adr/0024-new-writes-a-tool-on-postgres-and-the-gate-runs-its-sample.md" = "adr"
 "docs/adr/0025-a-server-behind-a-load-balancer-trusts-named-proxies-and-drains-on-sigterm.md" = "adr"
-"docs/adr/0026-a-session-is-a-signed-access-token-and-a-rotated-refresh-token-in-the-store.md" = "adr"
+"docs/adr/0026-new-in-repo-writes-a-subdirectory-and-answers-the-root-s-lines.md" = "adr"
+"docs/adr/0027-a-session-is-a-signed-access-token-and-a-rotated-refresh-token-in-the-store.md" = "adr"
 "skills/agent-cli/.skill-spec.md" = "skill"
