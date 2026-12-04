@@ -1,6 +1,10 @@
 # Every write answers its undo, or says before it runs that it has none
 
-The rules made every write idempotent, gave it `--dry-run`, and let the next run finish a killed one, but said nothing of how a write is taken back. TAOUP asks it of every install, that `uninstall` "should completely and perfectly reverse a make install" (ch. 15.4, http://www.catb.org/esr/writings/taoup/html/ch15s04.html); says "If reversion is difficult or unreliable, it's hard to risk making changes at all" (ch. 15.5, http://www.catb.org/esr/writings/taoup/html/ch15s05.html); and "Any confirmation prompts at all may be a sign that what your interface really needs is an undo command" (ch. 11.9, http://www.catb.org/esr/writings/taoup/html/ch11s09.html). An agent that may not ask (belief 5) needs the undo more than a person does: it is what lets it act instead of stopping.
+The rules made every write idempotent, gave it `--dry-run`, and let the next run finish a killed one, but said nothing of how a write is taken back. TAOUP asks it of every install, that `uninstall` "should completely and perfectly reverse a make install" (ch. 15.4, http://www.catb.org/esr/writings/taoup/html/ch15s04.html).
+
+It says "If reversion is difficult or unreliable, it's hard to risk making changes at all" (ch. 15.5, http://www.catb.org/esr/writings/taoup/html/ch15s05.html); and "Any confirmation prompts at all may be a sign that what your interface really needs is an undo command" (ch. 11.9, http://www.catb.org/esr/writings/taoup/html/ch11s09.html).
+
+An agent that may not ask (belief 5) needs the undo more than a person does: it is what lets it act instead of stopping.
 
 So a write that changed something answers `undo` beside `changed`: the command lines, in order, that put the world back as it was, built in the pure crate from what the write decided, each itself a write of the tool under the same rules. A write that changed nothing answers no `undo`. A write that cannot be undone says so in its help and answers `"undo": null` with `irreversible` saying why, and its `--dry-run` answers the same, so the caller knows before it runs. `help state` holds the rule, and `help checklist` a line for it.
 
