@@ -92,6 +92,10 @@ _Avoid_: worker, daemon
 A command whose stdout is one event per line, then its answer as the last line; its `handle` also takes a reader and an event sink.
 _Avoid_: pipe, feed
 
+**File parameter**:
+A command's parameter that takes a file: a path locally, `--photo <path>`, and served a part of a `multipart/form-data` body named as the parameter is; `handle` takes the same `File` either way, at most the tool's declared limit.
+_Avoid_: upload, attachment
+
 **Event**:
 One line of a stream before its answer, `{"event": …}`; a job's events are rows of its database.
 _Avoid_: message, progress

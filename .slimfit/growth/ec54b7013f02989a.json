@@ -1,0 +1,10 @@
+{
+  "tree": "dcc7e025d892ffef23ea00b763f1a5030cdcd1ab+2bf2e8314ea2cbe7",
+  "lines": 32,
+  "serves": "agent-cli#57",
+  "considered": "reusing stream.rs's socket reader and chunk size for the multipart body (kept apart: serve without stream must build); a trait listing a Request's files instead of file.rs's thread-scoped hand-off; a multipart crate (multer is async, multipart drags old hyper)",
+  "reviewer": "codex:01a23fc7-8bdf-7c53-b145-4b75a03039f9:default",
+  "author": "claude-code:822a9142-57cf-5c31-8f2b-13e1890e2cc4:opus",
+  "cut": "In crates/agent-cli-runtime/src/file.rs and src/multipart.rs, share the capped Read::take/read_to_end logic between local files and plain JSON, keeping the local metadata check and each caller’s refusal. In src/multipart.rs, choose the cap and refusal label by part name, then read through the delimiter once for both JSON and files. In src/serve.rs, reuse bad_request for serialization errors and put the fixed request encoding directly in the OpenAPI JSON. In crates/agent-cli-runtime/Cargo.toml, remove the redundant clap dependency from serve and files from the dev feature list, since serve already enables files and files enables clap.",
+  "answer": "Made every cut: file::capped is the one capped read (FileArg::read and a plain JSON body), a part's cap and refusal are chosen by its name then read through the delimiter once, serve reuses bad_request and inlines the encoding, Cargo.toml drops dep:clap from serve and files from the dev features. Doing so found multipart.rs used stream::CHUNK, which a serve-without-stream build lacks: it has its own read size now."
+}

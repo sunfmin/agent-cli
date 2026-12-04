@@ -3,9 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use agent_cli_runtime_pure::{
-    Cancel, Db, LEASE_MS, Places, Refusal, Replay, Status, admit, api_item, beat_ms, cancel, cap,
-    default_cap, env_name, job_to_take, lease_ms, listen, may_start, next_step, path_of, replay,
-    resume, route, status_of, store_path, store_url, waited,
+    Cancel, Db, LEASE_MS, OCTETS, Places, Refusal, Replay, Status, admit, api_item, beat_ms,
+    cancel, cap, content_type_of, default_cap, env_name, job_to_take, lease_ms, listen, may_start,
+    next_step, path_of, replay, resume, route, status_of, store_path, store_url, waited,
 };
 use agent_help::Table;
 
@@ -152,6 +152,14 @@ fn every_refusal() -> Vec<Refusal> {
             path: s(),
         },
         Refusal::BadRequest { message: s() },
+        Refusal::TooLarge {
+            what: s(),
+            limit: 9,
+        },
+        Refusal::BadFile {
+            path: s(),
+            message: s(),
+        },
         Refusal::Unreachable {
             server: s(),
             message: s(),
@@ -205,8 +213,8 @@ fn every_refusal_has_its_code_status_message_and_fix() {
     assert_eq!(
         statuses,
         [
-            409, 400, 400, 500, 400, 500, 400, 401, 401, 401, 403, 404, 400, 502, 502, 404, 409,
-            409, 409, 409, 409, 400, 400, 499, 400, 400, 400, 400
+            409, 400, 400, 500, 400, 500, 400, 401, 401, 401, 403, 404, 400, 413, 400, 502, 502,
+            404, 409, 409, 409, 409, 409, 400, 400, 499, 400, 400, 400, 400
         ]
     );
     assert_eq!(status_of("a_tool_s_own"), 500);
@@ -230,6 +238,8 @@ fn every_refusal_has_its_code_status_message_and_fix() {
             "the caller may not do this: s | call it as a caller allowed to, as the tool's help says",
             "no command answers s s | POST to one of the paths `<name> help api` lists",
             "the request is not one this tool reads: s | send the request the tool's own client sends: run the same command with --server",
+            "s is larger than the 9 bytes it may be | give one of at most 9 bytes",
+            "the file s could not be read: s | give the path of a file this user can read",
             "the server s could not be reached: s | start the server with `<name> serve`, or check --server",
             "the server answered HTTP 200 with something that is not this tool's answer: s | point --server at a server of this tool, at the same version as this binary",
             "no job s is in the store | run `<name> job list` for the jobs there are",
@@ -384,5 +394,26 @@ fn an_answer_is_admitted_only_at_its_kind_and_version() {
                 known: 2,
             })
         );
+    }
+}
+
+#[test]
+fn a_file_s_content_type_is_what_its_extension_says_else_octets() {
+    for (name, expected) in [
+        ("meal.jpg", "image/jpeg"),
+        ("MEAL.JPEG", "image/jpeg"),
+        ("a.b.png", "image/png"),
+        ("anim.gif", "image/gif"),
+        ("still.webp", "image/webp"),
+        ("scan.heic", "image/heic"),
+        ("form.pdf", "application/pdf"),
+        ("data.json", "application/json"),
+        ("notes.txt", "text/plain"),
+        ("rows.csv", "text/csv"),
+        ("archive.tar", OCTETS),
+        ("README", OCTETS),
+        ("", OCTETS),
+    ] {
+        assert_eq!(content_type_of(name), expected, "{name}");
     }
 }

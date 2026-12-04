@@ -1,0 +1,29 @@
+{
+  "tip": "8d310f4f20d2c7faa9b891b130ff8463cf589c6a",
+  "from": "041d8439096d49b4cdd80bf928e10310a54ef2f8",
+  "pool": 12,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:503:5: replace job_to_take -> Option<i64> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:503:5: replace job_to_take -> Option<i64> with Some(-1)",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-help/src/shared.rs:115:9: replace Places::read -> Places with Default::default()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:503:5: replace job_to_take -> Option<i64> with Some(1)",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:299:9: delete field env_db from struct Places expression in store_url",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

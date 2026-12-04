@@ -32,6 +32,9 @@
 //!   and stdout, and with `serve` [`stream::call`] carries it to a server,
 //!   which [`serve::Server::run_streams`] answers chunked, byte for byte
 //!   what a local run prints. `jobs` brings it, for `job follow`.
+//! - `files`: [`file::FileArg`], a command's file parameter, `--photo
+//!   <path>`, read as the [`File`] its `handle` takes; `serve` brings it,
+//!   and carries the file as a part of a `multipart/form-data` body.
 //! - `input`: [`input::read`], the one reader of another command's answer,
 //!   given as a file or on stdin: its type the producing command's answer,
 //!   its kind and version admitted and every field known, or refused;
@@ -55,10 +58,14 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "db")]
 pub mod db;
+pub mod file;
+pub use file::File;
 #[cfg(feature = "input")]
 pub mod input;
 #[cfg(feature = "job-command")]
 pub mod jobs;
+#[cfg(feature = "serve")]
+mod multipart;
 #[cfg(feature = "postgres")]
 pub mod pg;
 #[cfg(feature = "serve")]

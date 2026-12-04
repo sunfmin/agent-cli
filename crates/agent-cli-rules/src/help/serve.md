@@ -14,6 +14,13 @@ A tool with `serve` builds as one, two or three binaries of one name: local, ser
 - `tiny_http` serves and `ureq` calls: no async runtime, no `tokio`. A request is served by `std::thread`.
 - `<name> help api`, made from the same help, lists every path with its command's line. `<name> help openapi` answers the same paths as an OpenAPI 3.1 document, for a client generator: its schemas are derived by `schemars` from the `Request` and `Answer` types of the tool's pure crate, each operation takes the `Request` and answers the `Answer`, and a status from 400 up answers the refused shape, its fault codes the runtime's and the tool's. Both are derived, from the clap tree and the types, each time they are asked for: the OpenAPI document is not a second home of the API, and nothing keeps it by hand.
 
+## Files
+
+- A command that takes a file, such as a photo, has a file parameter: a field of type `agent_cli_runtime::file::FileArg` in its clap command (`#[arg(long)] photo: FileArg`, the runtime's feature `files`, which `serve` brings). Its `Request` holds the `agent_cli_runtime::File` the binary reads from it, `photo.read(LIMIT)`: the bytes, the file's name and its content type, which `handle` takes the same however the command came.
+- Locally it is a path, `--photo <path>`. Over HTTP the body is `multipart/form-data`: the part `request` is the `Request` as JSON, in which the file is the name of its part, and the part `photo`, named as the parameter is, holds the file, its `filename` and `Content-Type` the file's. `serve::call` sends it so; `help openapi` describes the command so.
+- The tool declares how large a file may be once, a constant of its core: the binary reads with it, and its `Api` takes it, `files_up_to(LIMIT)`, 1 MiB unless it says. A larger file is refused `too_large` (413): locally before it is read, served as soon as the server has read past the limit, or before a byte when the body's length says so. The `Request`'s JSON is at most 1 MiB.
+- A stream or a job takes no file: a stream's input is its upload, and a job's request is kept in its store.
+
 ## Listening
 
 - `serve` listens on `127.0.0.1` by default, without auth: `Server::bind` refuses any other address (`not_loopback`).

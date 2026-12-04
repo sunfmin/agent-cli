@@ -309,6 +309,7 @@ fn help_api_lists_a_path_per_command_from_clap_s_tree() {
         "- `POST /note/add`: Adds a note.\n\
          - `POST /note/list`: Lists every note.\n\
          - `POST /note/import`: Imports notes, one step each: a job.\n\
+         - `POST /note/attach`: Answers the file it is given, its bytes in hex.\n\
          - `POST /note/count`, a stream: Counts the lines and bytes of stdin: a stream.\n\
          - `POST /db/export`: Answers the whole store as JSON.\n\
          - `POST /job/list`: Lists every job, oldest first, each as `job show` answers it.\n\
@@ -936,4 +937,185 @@ fn a_reader_closing_early_ends_quietly() {
         // A server whose client left goes on answering.
         assert_eq!(via.run(&["note", "list"]), (json!({"notes": []}), 0));
     }
+}
+
+/// `notes`'s limit of a file, `PHOTO_MAX`.
+const PHOTO_MAX: usize = 1024 * 1024;
+
+/// A file of every byte value, and the multipart boundary the client sends
+/// first, so a part that holds it must not end there.
+fn photo_bytes(len: usize) -> Vec<u8> {
+    let mut bytes: Vec<u8> = (0..=255).cycle().take(len).collect();
+    bytes.extend_from_slice(b"\r\n--agent-cli-file-boundary--\r\n");
+    bytes
+}
+
+/// What `note attach` answers for the file `name` of `bytes`.
+fn attached(name: &str, bytes: &[u8]) -> Value {
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    json!({"part": "photo", "name": name, "content_type": "image/jpeg", "bytes": hex})
+}
+
+#[test]
+fn a_file_reaches_handle_the_same_here_through_the_client_and_through_curl() {
+    let dir = scratch("file");
+    std::fs::create_dir_all(&dir).unwrap();
+    let photo = dir.join("meal.jpg");
+    let bytes = photo_bytes(200 * 1024);
+    std::fs::write(&photo, &bytes).unwrap();
+    let photo = photo.to_str().unwrap();
+    let expected = (attached("meal.jpg", &bytes), 0);
+    let here = Via::local(&Db::at(&dir.join("notes.db")));
+    assert_eq!(here.run(&["note", "attach", "--photo", photo]), expected);
+    let server = served(&Db::at(&dir.join("served.db")), &[]);
+    let url = server.url.clone();
+    let client = Via::Served(server);
+    assert_eq!(client.run(&["note", "attach", "--photo", photo]), expected);
+    let curl = Command::new("curl")
+        .args(["-sS", "-w", "\n%{http_code}"])
+        .args([
+            "-F",
+            r#"request={"command":"note_attach","photo":"photo"};type=application/json"#,
+        ])
+        .args(["-F", &format!("photo=@{photo};type=image/jpeg")])
+        .arg(format!("{url}/note/attach"))
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(curl.stdout).unwrap();
+    let (body, status) = stdout.rsplit_once('\n').unwrap();
+    assert_eq!(status, "200");
+    assert_eq!(serde_json::from_str::<Value>(body).unwrap(), expected.0);
+}
+
+#[test]
+fn a_file_over_the_limit_is_refused_here_and_through_the_client() {
+    let dir = scratch("over");
+    std::fs::create_dir_all(&dir).unwrap();
+    let photo = dir.join("big.jpg");
+    std::fs::write(&photo, vec![0; PHOTO_MAX + 1]).unwrap();
+    let photo = photo.to_str().unwrap();
+    let here = Via::local(&Db::at(&dir.join("notes.db")));
+    let (answer, code) = here.run(&["note", "attach", "--photo", photo]);
+    assert_eq!(code, REFUSED);
+    assert_eq!(answer["faults"][0]["code"], "too_large", "{answer}");
+    let client = Via::Served(served(&Db::at(&dir.join("served.db")), &[]));
+    assert_eq!(
+        client.run(&["note", "attach", "--photo", photo]),
+        (answer, code)
+    );
+    // One at the limit is taken.
+    std::fs::write(dir.join("big.jpg"), vec![7; PHOTO_MAX]).unwrap();
+    let (answer, code) = client.run(&["note", "attach", "--photo", photo]);
+    assert_eq!((answer["name"].as_str(), code), (Some("big.jpg"), 0));
+}
+
+/// Posts to `path` of the server at `url` the headers `head` and then the
+/// body `send` writes, from a thread of its own, until a write fails: the
+/// response's status and JSON body, and how many bytes of the body went
+/// out.
+fn post_raw(
+    url: &str,
+    path: &str,
+    head: &str,
+    send: impl FnOnce(&mut dyn Write) -> u64 + Send + 'static,
+) -> (u16, Value, u64) {
+    let authority = url.strip_prefix("http://").unwrap();
+    let socket = std::net::TcpStream::connect(authority).unwrap();
+    let mut sending = socket.try_clone().unwrap();
+    let head = format!("POST {path} HTTP/1.1\r\nHost: {authority}\r\n{head}\r\n");
+    let sender = thread::spawn(move || {
+        sending.write_all(head.as_bytes()).unwrap();
+        send(&mut sending)
+    });
+    let mut reader = BufReader::new(&socket);
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    let status = line.split(' ').nth(1).unwrap().parse().unwrap();
+    let mut length = 0;
+    loop {
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        if line == "\r\n" {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':')
+            && name.eq_ignore_ascii_case("Content-Length")
+        {
+            length = value.trim().parse().unwrap();
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).unwrap();
+    socket.shutdown(std::net::Shutdown::Both).unwrap();
+    let sent = sender.join().unwrap();
+    (status, serde_json::from_slice(&body).unwrap(), sent)
+}
+
+/// The start of a multipart body to `note attach`: its request, then the
+/// head of the part `photo`.
+fn multipart_head() -> Vec<u8> {
+    let json = r#"{"command":"note_attach","photo":"photo"}"#;
+    format!(
+        "--b\r\nContent-Disposition: form-data; name=\"request\"\r\n\r\n{json}\r\n\
+         --b\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"big.jpg\"\r\n\r\n"
+    )
+    .into_bytes()
+}
+
+#[test]
+fn an_upload_far_over_the_limit_is_refused_413_in_bounded_memory() {
+    let server = served(&Db::at(&scratch("upload").join("served.db")), &[]);
+    let pid = server.child.id();
+    let multipart = "Content-Type: multipart/form-data; boundary=b\r\n";
+
+    // A length past the limit is refused before a byte of the body is read.
+    let head = format!("{multipart}Content-Length: {}\r\n", 4u64 << 30);
+    let (status, answer, _) = post_raw(&server.url, "/note/attach", &head, |_| 0);
+    assert_eq!(status, 413, "{answer}");
+    assert_eq!(answer["faults"][0]["code"], "too_large");
+
+    // A chunked body, which says no length, is refused once the file is
+    // past the limit, [`stream_mib`] MiB of it sent at most.
+    let mib = stream_mib();
+    let head = format!("{multipart}Transfer-Encoding: chunked\r\n");
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let watched = std::sync::Arc::clone(&done);
+    let watching = thread::spawn(move || {
+        let mut peak = 0;
+        while !watched.load(std::sync::atomic::Ordering::Relaxed) {
+            peak = rss_kib(pid).max(peak);
+            thread::sleep(Duration::from_millis(20));
+        }
+        peak
+    });
+    let (status, answer, sent) = post_raw(&server.url, "/note/attach", &head, move |out| {
+        let chunk =
+            |bytes: &[u8]| [format!("{:x}\r\n", bytes.len()).as_bytes(), bytes, b"\r\n"].concat();
+        let mut sent = 0;
+        if out.write_all(&chunk(&multipart_head())).is_err() {
+            return sent;
+        }
+        let block = chunk(&vec![0; 64 * 1024]);
+        for _ in 0..mib * 16 {
+            if out.write_all(&block).is_err() {
+                return sent;
+            }
+            sent += 64 * 1024;
+        }
+        sent
+    });
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    let peak = watching.join().unwrap().max(rss_kib(pid));
+    assert_eq!(status, 413, "{answer}");
+    assert_eq!(answer["faults"][0]["code"], "too_large");
+    assert_eq!(
+        answer["faults"][0]["message"],
+        format!("the file photo is larger than the {PHOTO_MAX} bytes it may be")
+    );
+    println!("{sent} of {mib} MiB sent, {peak} KiB held at most");
+    assert!(sent < mib << 20, "the whole body went out: {sent}");
+    assert!(peak < STREAM_RSS_KIB, "{peak} KiB held");
+    // The server goes on answering.
+    let client = Via::Served(server);
+    assert_eq!(client.run(&["note", "list"]), (json!({"notes": []}), 0));
 }

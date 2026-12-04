@@ -36,6 +36,21 @@ pub const JSON: &str = "application/json";
 /// The content type of a stream command's bodies: one JSON value per line.
 pub const NDJSON: &str = "application/x-ndjson";
 
+/// The content type of the body of a command with a file parameter: the
+/// `Request` as the part `request`, each file as the part its parameter
+/// names.
+pub const MULTIPART: &str = "multipart/form-data";
+
+/// The name of the part that holds the `Request` in a [`MULTIPART`] body.
+pub const REQUEST_PART: &str = "request";
+
+/// The content type of a file whose name says nothing of what it holds.
+pub const OCTETS: &str = "application/octet-stream";
+
+/// The most bytes a request's JSON may be, the body of a command or the
+/// part [`REQUEST_PART`]: a server reads no more of it before it refuses.
+pub const REQUEST_MAX: u64 = 1024 * 1024;
+
 /// Why agent-cli-runtime refused: the codes a tool with `db` or `serve` may
 /// answer besides its own, each with its fix.
 #[derive(Clone, Debug, PartialEq, Eq, Help)]
@@ -66,6 +81,10 @@ pub enum Refusal {
     UnknownPath { method: String, path: String },
     /// The request's body is not a request of this tool, as JSON.
     BadRequest { message: String },
+    /// The request's JSON, or a file a command takes, is larger than it may be: a file's limit is the tool's own, the same for a file read here and one served, and a server refuses as soon as it has read past it.
+    TooLarge { what: String, limit: u64 },
+    /// The file a command's file parameter names could not be read, such as one that does not exist; the message is the system's.
+    BadFile { path: String, message: String },
     /// The server named by `--server` or `<NAME>_SERVER` could not be reached.
     Unreachable { server: String, message: String },
     /// The server answered with something that is not this tool's answer, as JSON: it is not this tool's server, or not the same version.
@@ -173,6 +192,14 @@ impl Refusal {
                 format!("the request is not one this tool reads: {message}"),
                 "send the request the tool's own client sends: run the same command with --server".to_owned(),
             ),
+            Refusal::TooLarge { what, limit } => (
+                format!("{what} is larger than the {limit} bytes it may be"),
+                format!("give one of at most {limit} bytes"),
+            ),
+            Refusal::BadFile { path, message } => (
+                format!("the file {path} could not be read: {message}"),
+                "give the path of a file this user can read".to_owned(),
+            ),
             Refusal::Unreachable { server, message } => (
                 format!("the server {server} could not be reached: {message}"),
                 "start the server with `<name> serve`, or check --server".to_owned(),
@@ -258,10 +285,11 @@ impl Refusal {
 pub fn status_of(code: &str) -> u16 {
     match code {
         "no_store_path" | "no_store_url" | "bad_listen" | "not_loopback" | "bad_request"
-        | "bad_cap" | "bad_lease" | "bad_input" | "unknown_kind" | "unknown_version"
-        | "unknown_field" => 400,
+        | "bad_file" | "bad_cap" | "bad_lease" | "bad_input" | "unknown_kind"
+        | "unknown_version" | "unknown_field" => 400,
         "no_credential" | "bad_credential" | "credential_expired" => 401,
         "forbidden" => 403,
+        "too_large" => 413,
         "unknown_path" | "no_such_job" => 404,
         "store_newer" | "not_lost" | "job_ended" | "job_lost" | "lost_unrepeatable"
         | "job_cancelled" => 409,
@@ -375,6 +403,27 @@ pub fn route(method: &str, path: &str, paths: &[String]) -> Result<(), Refusal> 
 pub fn api_item(path: &str, line: &str, stream: bool) -> String {
     let kind = if stream { ", a stream" } else { "" };
     format!("- `{METHOD} {path}`{kind}: {line}\n")
+}
+
+/// The content type of a file named `name`, as its extension says: the
+/// kinds a command is sent most, else [`OCTETS`]. A file read here and the
+/// same file sent by the tool's client are given the same.
+pub fn content_type_of(name: &str) -> &'static str {
+    let Some((_, extension)) = name.rsplit_once('.') else {
+        return OCTETS;
+    };
+    match extension.to_ascii_lowercase().as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "heic" => "image/heic",
+        "pdf" => "application/pdf",
+        "json" => "application/json",
+        "txt" => "text/plain",
+        "csv" => "text/csv",
+        _ => OCTETS,
+    }
 }
 
 /// A job's status. A job's row holds every one but `Lost`, which is a
