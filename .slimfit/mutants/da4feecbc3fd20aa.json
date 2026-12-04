@@ -1,0 +1,36 @@
+{
+  "tree": "8d310f4f20d2c7faa9b891b130ff8463cf589c6a+d1fba762150c532c",
+  "picker": "codex:01a23fad-e374-7691-bb74-6a32c2012406:default",
+  "author": "claude-code:9aca6c59-5195-5bac-acb7-7b7d40184d8f:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:418:13: delete match arm \"lost\" in Status::named",
+        "why": "Job show derives lost from an expired running row, so the takeover tests may pass even if consumers can no longer parse the reported status.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:435:51: replace < with <= in Status::at",
+        "why": "The timed recovery tests poll for expiry and may miss the exact millisecond when the lease still counts toward the shared cap.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/agent-cli-runtime/tests/tool.rs:318: a_job_waited_answers_what_its_command_answers_quick",
+      "crates/agent-cli-runtime/tests/tool.rs:325: a_served_job_waited_answers_what_its_command_answers_quick",
+      "crates/agent-cli-runtime/tests/tool.rs:391: a_killed_runner_s_job_is_lost_and_resumed",
+      "crates/agent-cli-runtime/tests/tool.rs:398: a_killed_served_runner_s_job_is_lost_and_resumed",
+      "crates/agent-cli-runtime/tests/tool.rs:405: a_job_lost_in_a_step_that_cannot_be_repeated_fails_there",
+      "crates/agent-cli-runtime/tests/tool.rs:423: serve_resumes_its_lost_jobs_when_it_starts",
+      "crates/agent-cli-runtime/tests/tool.rs:469: with_the_cap_at_one_a_second_job_waits_for_the_first",
+      "crates/agent-cli-runtime/tests/tool.rs:475: with_a_served_cap_at_one_a_second_job_waits_for_the_first",
+      "crates/agent-cli-runtime/tests/tool.rs:484: a_cap_that_is_not_a_number_above_0_is_refused",
+      "crates/agent-cli-runtime/tests/tool.rs:496: a_job_cancelled_answers_job_cancelled"
+    ]
+  },
+  "added_lines": 69
+}
