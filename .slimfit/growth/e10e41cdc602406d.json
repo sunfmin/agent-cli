@@ -1,0 +1,10 @@
+{
+  "tree": "8c6065a40d7562ea665acf08373ecad9d3d607eb+d1fba762150c532c",
+  "lines": 145,
+  "serves": "agent-cli#46",
+  "considered": "agent-cli-runtime-pure's env_name (moved to agent-help, re-exported, not copied); agent-cli's Rewrite and the skeleton's Global (they now flatten the shared types instead of declaring the flags); manual.rs's every() walk (its titles lack the inherited globals the option count needs, so shared.rs walks with them)",
+  "reviewer": "codex:01a23f2e-f2c2-79a1-8f44-8efe3f19b7e2:default",
+  "author": "claude-code:1524ff36-9de9-5db8-aa16-315cb5c9d7f9:opus",
+  "cut": "In crates/agent-help/src/shared.rs, derive clap::Args with explicit argument IDs and help on DryRun, Db, and All, and use their generated augment_args to build the validation table, removing the Shared trait and manual parsing macro. In crates/agent-help/tests/shared.rs, use the existing clap::Command builder pattern for the hand-written flag case and delete the HandWritten and HandWrittenCommand fixtures.",
+  "answer": "Both made: the three types derive Args with explicit ids and doc-comment help, the table is built from their augment_args, the Shared trait and the parsing macro are gone; the hand-written case is a clap::Command built in the test, its derive fixtures deleted."
+}
