@@ -13,6 +13,7 @@ use std::{
     net::TcpListener,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
+    sync::atomic::{AtomicUsize, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -22,7 +23,14 @@ use cluster::Cluster;
 use serde_json::{Value, json};
 
 /// A runner's lease in these tests: a killed runner's job is lost this soon.
-const LEASE_MS: &str = "500";
+/// A live runner beats every third of it, so a beat may come 4 s late before
+/// a job no test killed is read as lost; at 500 ms, a host at load 33–45
+/// lost such jobs.
+const LEASE_MS: &str = "6000";
+
+/// How long [`Via::until`] waits for a state before it fails: past a lease,
+/// with room for a loaded host. A test decides on states, never on this.
+const UNTIL: Duration = Duration::from_secs(60);
 
 /// A store `notes` runs on: a SQLite file, or a Postgres cluster.
 enum Db {
@@ -172,7 +180,7 @@ impl Via {
         state
     }
 
-    /// Waits until job `job`'s state passes `test`, at most ten seconds.
+    /// Waits until job `job`'s state passes `test`, at most [`UNTIL`].
     fn until(&self, job: &str, test: impl Fn(&Value) -> bool) -> Value {
         let start = Instant::now();
         loop {
@@ -180,9 +188,55 @@ impl Via {
             if test(&state) {
                 return state;
             }
-            assert!(start.elapsed() < Duration::from_secs(10), "{state}");
+            assert!(start.elapsed() < UNTIL, "{state}");
             thread::sleep(Duration::from_millis(20));
         }
+    }
+}
+
+/// The directory a job is given as `note import --hold`: its step `n`
+/// holds, once begun, while the file `n` is in it, and writes `n.held` as
+/// it holds, so a test sets the state it asserts on (a runner in its second
+/// step, a first job still running) instead of betting on time. Dropped,
+/// it holds no step.
+struct Hold(PathBuf);
+
+impl Hold {
+    /// Holds `steps` of the job given it.
+    fn steps(steps: &[u32]) -> Hold {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = scratch(&format!("hold-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
+        std::fs::create_dir_all(&dir).unwrap();
+        for step in steps {
+            std::fs::write(dir.join(step.to_string()), "").unwrap();
+        }
+        Hold(dir)
+    }
+
+    /// Its `--hold`.
+    fn arg(&self) -> &str {
+        self.0.to_str().unwrap()
+    }
+
+    /// Waits, at most [`UNTIL`], until a runner holds in step `step`: begun,
+    /// every step before it checkpointed.
+    fn reached(&self, step: u32) {
+        let start = Instant::now();
+        while !self.0.join(format!("{step}.held")).exists() {
+            assert!(start.elapsed() < UNTIL, "step {step} never held");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Lets step `step` go on.
+    fn release(&self, step: u32) {
+        std::fs::remove_file(self.0.join(step.to_string())).unwrap();
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -364,12 +418,13 @@ fn a_job_answers_what_its_command_answers_quick(via: &Via, quick: &Via) {
     assert_eq!(via.run(&["job", "wait", "1"]), ran_quick);
     assert_eq!(via.run(&["note", "import", "3", "--wait"]), ran_quick);
 
+    let hold = Hold::steps(&[0]);
     let (state, code) = via.run(&[
         "note",
         "import",
         "2",
-        "--step-ms",
-        "400",
+        "--hold",
+        hold.arg(),
         "--wait",
         "--timeout",
         "0",
@@ -379,6 +434,7 @@ fn a_job_answers_what_its_command_answers_quick(via: &Via, quick: &Via) {
         (&state["job"], &state["timed_out"]),
         (&json!("3"), &json!(true))
     );
+    hold.release(0);
     assert_eq!(
         via.run(&["job", "wait", "3"]),
         (json!({"imported": [1, 2]}), 0)
@@ -404,11 +460,25 @@ fn a_served_job_waited_answers_what_its_command_answers_quick(db: &Db) {
     a_job_answers_what_its_command_answers_quick(&served, &Via::local(db));
 }
 
-/// Kills the runner of job `job` once its first step is checkpointed: the
-/// runner it killed.
+/// Submits `args`, a job of `note import` whose step 1 holds, there: the
+/// job, and its hold.
 #[cfg(unix)]
-fn kill_in_its_second_step(via: &Via, job: &str) -> Value {
-    let state = via.until(job, |state| state["steps"] == 1);
+fn held_in_its_second_step(via: &Via, args: &[&str]) -> (String, Hold) {
+    let hold = Hold::steps(&[1]);
+    let args = [&["note", "import"], args, &["--hold", hold.arg()]].concat();
+    let (queued, _) = via.run(&args);
+    (queued["job"].as_str().unwrap().to_owned(), hold)
+}
+
+/// Kills the runner of job `job` held by `hold` in its second step, its
+/// first checkpointed, then waits for the job to be found lost: the runner
+/// it killed, and the job lost. The step is let go once its runner is gone,
+/// for the runner that resumes it.
+#[cfg(unix)]
+fn lose_in_its_second_step(via: &Via, job: &str, hold: &Hold) -> (Value, Value) {
+    hold.reached(1);
+    let state = via.show(job);
+    assert_eq!(state["steps"], 1, "{state}");
     let runner = state["runner"].clone();
     assert!(
         Command::new("kill")
@@ -417,7 +487,9 @@ fn kill_in_its_second_step(via: &Via, job: &str) -> Value {
             .unwrap()
             .success()
     );
-    runner
+    let lost = via.until(job, |state| state["status"] == "lost");
+    hold.release(1);
+    (runner, lost)
 }
 
 /// The steps `notes` ran, in order, from its store's export.
@@ -436,10 +508,9 @@ fn ran(via: &Via) -> Vec<Value> {
 /// again.
 #[cfg(unix)]
 fn a_killed_runner_s_job_resumes_from_its_last_checkpoint(via: &Via) {
-    let (queued, _) = via.run(&["note", "import", "3", "--step-ms", "300"]);
-    let job = queued["job"].as_str().unwrap();
-    kill_in_its_second_step(via, job);
-    let lost = via.until(job, |state| state["status"] == "lost");
+    let (job, hold) = held_in_its_second_step(via, &["3"]);
+    let job = job.as_str();
+    let (_, lost) = lose_in_its_second_step(via, job, &hold);
     assert_eq!(lost["steps"], 1);
 
     let (refused, code) = via.run(&["job", "wait", job]);
@@ -476,12 +547,11 @@ fn a_killed_served_runner_s_job_is_lost_and_resumed(db: &Db) {
 #[cfg(unix)]
 fn a_job_lost_in_a_step_that_cannot_be_repeated_fails_there(db: &Db) {
     let via = Via::local(db);
-    let (queued, _) = via.run(&["note", "import", "3", "--step-ms", "300", "--once"]);
-    let job = queued["job"].as_str().unwrap();
-    kill_in_its_second_step(&via, job);
-    via.until(job, |state| state["status"] == "lost");
+    let (job, hold) = held_in_its_second_step(&via, &["3", "--once"]);
+    let job = job.as_str();
+    lose_in_its_second_step(&via, job, &hold);
     let (refused, code) = via.run(&["job", "resume", job, "--wait"]);
-    assert_eq!(code, REFUSED);
+    assert_eq!(code, REFUSED, "{refused}");
     assert_eq!(refused["faults"][0]["code"], "lost_unrepeatable");
     assert_eq!(
         refused["faults"][0]["fix"],
@@ -493,10 +563,9 @@ fn a_job_lost_in_a_step_that_cannot_be_repeated_fails_there(db: &Db) {
 #[cfg(unix)]
 fn serve_resumes_its_lost_jobs_when_it_starts(db: &Db) {
     let local = Via::local(db);
-    let (queued, _) = local.run(&["note", "import", "2", "--step-ms", "300"]);
-    let job = queued["job"].as_str().unwrap();
-    kill_in_its_second_step(&local, job);
-    local.until(job, |state| state["status"] == "lost");
+    let (job, hold) = held_in_its_second_step(&local, &["2"]);
+    let job = job.as_str();
+    lose_in_its_second_step(&local, job, &hold);
 
     let server = served(db, &[]);
     assert_eq!(server.resumed, json!([job]));
@@ -515,14 +584,23 @@ fn a_second_job_waits_for_the_first(via: &Via, cap: &[&str]) {
         args.extend_from_slice(cap);
         via.run(&args).0["job"].as_str().unwrap().to_owned()
     };
-    let first = submit(&["note", "import", "2", "--step-ms", "300"]);
-    let runner = via.until(&first, |state| state["status"] == "running")["runner"].clone();
-    let second = submit(&["note", "import", "1", "--step-ms", "300"]);
+    // The first holds in its second step until the second is seen queued,
+    // the second in its first until its runner is seen.
+    let (hold_first, hold_second) = (Hold::steps(&[1]), Hold::steps(&[0]));
+    let first = submit(&["note", "import", "2", "--hold", hold_first.arg()]);
+    hold_first.reached(1);
+    let runner = via.show(&first)["runner"].clone();
+    let second = submit(&["note", "import", "1", "--hold", hold_second.arg()]);
+    // Time for a runner that broke the cap to take it.
     thread::sleep(Duration::from_millis(100));
     assert_eq!(via.show(&second)["status"], "queued");
+    assert_eq!(via.show(&first)["status"], "running");
+    hold_first.release(1);
 
-    let running = via.until(&second, |state| state["status"] != "queued");
+    hold_second.reached(0);
+    let running = via.show(&second);
     assert_eq!(running["runner"], runner, "{running}");
+    hold_second.release(0);
     assert_eq!(
         via.run(&["job", "wait", &second]),
         (json!({"imported": [1]}), 0)
@@ -556,11 +634,14 @@ fn a_cap_that_is_not_a_number_above_0_is_refused(db: &Db) {
 
 fn a_job_cancelled_answers_job_cancelled(db: &Db) {
     let via = Via::local(db);
-    let (queued, _) = via.run(&["note", "import", "3", "--step-ms", "300"]);
+    // It holds in its first step until it is cancelled.
+    let hold = Hold::steps(&[0]);
+    let (queued, _) = via.run(&["note", "import", "3", "--hold", hold.arg()]);
     let job = queued["job"].as_str().unwrap();
-    via.until(job, |state| state["status"] == "running");
+    hold.reached(0);
     let (asked, code) = via.run(&["job", "cancel", job]);
     assert_eq!((&asked["changed"], code), (&json!(true), 0));
+    hold.release(0);
     // A cancel cannot be undone: it says so, and why.
     assert_eq!(asked["undo"], Value::Null, "{asked}");
     assert_eq!(asked["irreversible"], CANCEL_IRREVERSIBLE, "{asked}");
@@ -618,10 +699,9 @@ fn two_servers_run_each_job_once(db: &Db) {
 #[cfg(unix)]
 fn another_server_s_runner_takes_a_killed_runner_s_job(db: &Db) {
     let (a, b) = (Via::Served(served(db, &[])), Via::Served(served(db, &[])));
-    let (queued, _) = a.run(&["note", "import", "3", "--step-ms", "300"]);
-    let job = queued["job"].as_str().unwrap();
-    let killed = kill_in_its_second_step(&a, job);
-    a.until(job, |state| state["status"] == "lost");
+    let (job, hold) = held_in_its_second_step(&a, &["3"]);
+    let job = job.as_str();
+    let (killed, _) = lose_in_its_second_step(&a, job, &hold);
 
     // The other server's runner takes the job it was started for, then the
     // lost one.
@@ -633,7 +713,7 @@ fn another_server_s_runner_takes_a_killed_runner_s_job(db: &Db) {
         b.run(&["job", "wait", job]),
         (json!({"imported": [1, 2, 3]}), 0)
     );
-    // Its step 0, and 1 when the kill came after it began; then the other
+    // Its step 0, and 1 it was killed in; then the other
     // job's 0, and its own 1 and 2: its step 0 not run again.
     let ran = ran(&a);
     let count = |step: i64| ran.iter().filter(|ran| **ran == json!(step)).count();
