@@ -70,6 +70,15 @@ mod tests {
     }
 
     #[test]
+    fn numbers_are_code_not_literals() {
+        let source = "let n = 1 + 0x2f + 2.5e3 + 7u8; let s = \"9\";\n";
+        assert_eq!(
+            blanked(source, Piece::Literal),
+            "let n = 1 + 0x2f + 2.5e3 + 7u8; let s =    ;\n"
+        );
+    }
+
+    #[test]
     fn a_literal_or_comment_left_open_runs_to_the_end() {
         assert_eq!(blanked("x \"open", Piece::Literal), "x      ");
         assert_eq!(blanked("x /* open\ny", Piece::Comment), "x        \n ");

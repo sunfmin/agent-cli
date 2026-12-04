@@ -1,0 +1,33 @@
+{
+  "tip": "4019eca4762ba973504c1f78b0e0c829b47f270f",
+  "from": "a377f8c3ae272e53ec7b30c716a04498e2c956c6",
+  "pool": 53,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-help/src/manual.rs:572:57: replace == with != in Help::expand",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lexed.rs:21:5: replace blanked -> String with \"xyzzy\".into()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:451:51: replace == with != in runs",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lexed.rs:40:5: replace piece_of -> Option<Piece> with Some(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-help/src/manual.rs:524:9: replace Help::own_constant -> Option<String> with Some(\"xyzzy\".into())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lexed.rs:30:35: replace && with || in blanked",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

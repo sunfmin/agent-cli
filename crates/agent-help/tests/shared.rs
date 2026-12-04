@@ -98,6 +98,32 @@ fn a_hand_written_dry_run_is_refused() {
 }
 
 #[test]
+fn a_hand_written_flag_under_the_shared_id_but_its_own_help_is_refused() {
+    let tool = clap::Command::new("plans")
+        .about("Keeps plans.")
+        .subcommand(
+            clap::Command::new("add")
+                .about("Adds a plan.")
+                .next_help_heading("Run by the agent")
+                .arg(
+                    Arg::new("agent_help::dry_run")
+                        .long("dry-run")
+                        .action(ArgAction::SetTrue)
+                        .help("Answers what it would add."),
+                ),
+        );
+    let error = check(&Help::new(tool)).unwrap_err();
+    assert_eq!(
+        error.faults(),
+        [Fault::HandWrittenFlag {
+            command: "plans add".into(),
+            flag: "--dry-run".into(),
+            shared: "DryRun",
+        }]
+    );
+}
+
+#[test]
 fn a_command_over_the_bound_is_refused_naming_it_and_its_count() {
     let options = |n: usize| {
         (0..n).map(|i| {
