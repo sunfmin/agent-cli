@@ -242,6 +242,7 @@ No exemptions. Never add `#[flux::trusted]`, `#[flux::ignore]` or their equivale
 - Check with Homebrew's `sunfmin/tap/flux-toolchain`, the newest the tap has: it brings its own `fixpoint` and `z3`, so pin and build none of them. Depend on the Flux crates at the revision `brew info sunfmin/tap/flux-toolchain` names.
 - `verify.sh` reads the tap fresh and refuses a missing or older toolchain, naming the `brew` command that fixes it. A missing toolchain is never a reason to skip Flux.
 - Flux's flags live in `verify.sh`, the same for a run by hand as for the gate ([gate](help:gate)).
+- A run of `verify.sh` ends, green or red, with each Flux crate's own verdict, one line each: `verify: crates/<name>-core: <n> checked; <n> trusted; <n> ignored`, or why it has none. Read those lines: Flux's summaries of the dependencies are not the crate's, and `verify.sh` keeps them back.
 - Flux attributes expand to nothing in a plain build: the gate runs nightly, the release builds on stable.
 
 ### `agent-cli help output`
