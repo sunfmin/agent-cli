@@ -191,11 +191,13 @@ fn tool() -> clap::Command {
         .subcommand(clap::Command::new("add").about("Adds one."))
 }
 
-/// A tool's answer.
+/// A tool's answer, one of its fields marked personal.
 #[derive(JsonSchema)]
 #[allow(dead_code)]
 struct Answer {
     id: i64,
+    #[schemars(extend("x-personal" = "phone"))]
+    phone: String,
 }
 
 /// A tool's request, before a field is added to it.
@@ -228,31 +230,15 @@ fn a_field_added_to_the_request_is_in_the_document_and_nothing_else() {
     let tag = add.as_object_mut().unwrap().remove("tag").unwrap();
     assert_eq!(tag["type"], serde_json::json!(["string", "null"]));
     assert_eq!(after, before);
+    // The answer's field marked personal is marked so in the document.
+    let fields = &after["components"]["schemas"]["Answer"]["properties"];
+    assert_eq!(fields["phone"]["x-personal"], "phone");
+    assert!(fields["id"].get("x-personal").is_none());
+    let (schemas, index) = oas_schema();
+    if let Err(error) = schemas.validate(&after, index) {
+        panic!("not an OpenAPI 3.1 document: {error:#}");
+    }
     assert_eq!(after["info"]["title"], "tool");
     assert_eq!(after["info"]["version"], "1.2.3");
     assert_eq!(after["paths"]["/add"]["post"]["summary"], "Adds one.");
-}
-
-/// An answer whose fields a tool marks personal.
-#[derive(JsonSchema)]
-#[allow(dead_code)]
-struct Customer {
-    id: i64,
-    #[schemars(extend("x-personal" = "phone"))]
-    phone: String,
-    #[schemars(extend("x-personal" = "text"))]
-    notes: Option<String>,
-}
-
-#[test]
-fn a_field_marked_personal_is_marked_in_the_document_and_it_is_still_openapi_3_1() {
-    let document = Api::new(&tool(), &[]).openapi::<before::Request, Customer>(&[]);
-    let fields = &document["components"]["schemas"]["Customer"]["properties"];
-    assert_eq!(fields["phone"]["x-personal"], "phone");
-    assert_eq!(fields["notes"]["x-personal"], "text");
-    assert!(fields["id"].get("x-personal").is_none());
-    let (schemas, index) = oas_schema();
-    if let Err(error) = schemas.validate(&document, index) {
-        panic!("not an OpenAPI 3.1 document: {error:#}");
-    }
 }

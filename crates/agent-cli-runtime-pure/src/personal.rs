@@ -33,23 +33,27 @@ pub fn mask(kind: &str, value: &str) -> String {
 /// A phone number with each digit but its last 4 a `*`, its other
 /// characters kept; all of them a `*` when it has no more than 4 places.
 fn phone(value: &str) -> String {
+    let digits = value.chars().filter(char::is_ascii_digit).count();
     let places = value
         .chars()
         .filter(|c| c.is_ascii_digit() || *c == '*')
         .count();
-    let mut kept: usize = 0;
-    let mut masked: Vec<char> = Vec::new();
-    for c in value.chars().rev() {
-        if c.is_ascii_digit() && places > PHONE_KEPT && kept < PHONE_KEPT {
-            kept = kept.saturating_add(1);
-            masked.push(c);
-        } else if c.is_ascii_digit() {
-            masked.push('*');
+    let hidden = if places > PHONE_KEPT {
+        digits.saturating_sub(PHONE_KEPT)
+    } else {
+        digits
+    };
+    let mut seen: usize = 0;
+    let mut masked = String::new();
+    for c in value.chars() {
+        if c.is_ascii_digit() {
+            seen = seen.saturating_add(1);
+            masked.push(if seen > hidden { c } else { '*' });
         } else {
             masked.push(c);
         }
     }
-    masked.iter().rev().collect()
+    masked
 }
 
 /// An email address as the first character of its local part, `***`, and
@@ -66,11 +70,11 @@ fn email(value: &str) -> String {
 
 /// A name as its first character, each other one a `*`.
 fn name(value: &str) -> String {
-    let mut chars = value.chars();
-    let Some(first) = chars.next() else {
-        return String::new();
-    };
-    std::iter::once(first).chain(chars.map(|_| '*')).collect()
+    let first = value.chars().next();
+    first
+        .into_iter()
+        .chain(value.chars().skip(1).map(|_| '*'))
+        .collect()
 }
 
 /// Whether an operator of role `has` may reveal personal fields, which the

@@ -366,10 +366,7 @@ impl Outcome for Reply {
 /// checks. Each is left out when nothing gives it.
 pub fn headers(name: &str) -> Vec<(&'static str, String)> {
     let var = env_name(name, "OPERATOR_TOKEN");
-    let token = std::env::var(&var)
-        .ok()
-        .filter(|token| !token.is_empty())
-        .or_else(|| optokens(name, &var));
+    let token = given(name, "OPERATOR_TOKEN").or_else(|| optokens(name, &var));
     let session = ai_session(name);
     let model = ai_model(name);
     let mut headers = Vec::new();
@@ -388,17 +385,21 @@ pub fn headers(name: &str) -> Vec<(&'static str, String)> {
 /// The id of the AI session that runs tool `name`'s command, as
 /// `<NAME>_AI_SESSION` says; none when it is unset or empty.
 fn ai_session(name: &str) -> Option<String> {
-    std::env::var(env_name(name, "AI_SESSION"))
-        .ok()
-        .filter(|session| !session.is_empty())
+    given(name, "AI_SESSION")
 }
 
 /// The AI model that drives tool `name`'s client, as `<NAME>_AI_MODEL`
 /// says; none when it is unset or empty.
 fn ai_model(name: &str) -> Option<String> {
-    std::env::var(env_name(name, "AI_MODEL"))
+    given(name, "AI_MODEL")
+}
+
+/// What tool `name`'s variable of `what` says; none when it is unset or
+/// empty.
+fn given(name: &str, what: &str) -> Option<String> {
+    std::env::var(env_name(name, what))
         .ok()
-        .filter(|model| !model.is_empty())
+        .filter(|value| !value.is_empty())
 }
 
 /// The field `field` of the optokens profile `profile`, if optokens is
