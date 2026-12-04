@@ -28,6 +28,9 @@ const DB: &str = "{{env}}DB";
 
 /// The kind of `add`'s answer, which `get` reads.
 const ADDED: &str = "{{name}}.added";
+
+/// The tool's name, the first word of each line of an `undo`.
+const NAME: &str = "{{name}}";
 // {{/db}}
 // {{#db}}
 
@@ -176,6 +179,75 @@ fn add_with_dry_run_answers_the_write_and_writes_nothing() {
     assert_eq!(add(&["--dry-run"]), (there.clone(), 0));
     assert_eq!(add(&[]), (there, 0));
     assert_eq!(entries(&export(), &text), [written["id"].clone()]);
+}
+
+/// The rows of `export`'s answer with `text`, whole.
+fn rows(export: &serde_json::Value, text: &str) -> Vec<serde_json::Value> {
+    let rows = export["tables"]["entry"].as_array().expect("the entries");
+    let rows = rows.iter().filter(|row| row["text"] == text);
+    rows.cloned().collect()
+}
+
+/// Runs each command line of `answer`'s `undo` with a shell, this binary
+/// for the tool's name: each line's answer and exit code.
+fn undo(store: &Store, answer: &serde_json::Value) -> Vec<(serde_json::Value, i32)> {
+    let lines = answer["undo"].as_array().expect("its undo");
+    let line = |line: &serde_json::Value| {
+        let line = line.as_str().expect("a command line");
+        let args = line.strip_prefix(NAME).expect("a line of this tool");
+        let mut command = Command::new("sh");
+        command.args(["-c", &format!("\"$0\"{args}"), BINARY]);
+        command.env(DB, store.0.join("store.db"));
+        run(command)
+    };
+    lines.iter().map(line).collect()
+}
+
+#[test]
+fn a_write_s_undo_puts_the_store_back_as_it_was() {
+    let store = Store::new("undo");
+    // Its own text, with a quote its undo must keep, and an id no other
+    // test's entry takes: a server's store is shared by every test.
+    let nanos = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+    let text = format!("it's -undo-{}-{nanos}", std::process::id());
+    let id = ((1i64 << 40) + i64::from(std::process::id())).to_string();
+    let export = || rows(&run(binary(&store, &["db", "export"])).0, &text);
+    // A write and its dry run, which answers the same, `undo` and all.
+    let write = |command: &str, args: &[&str]| {
+        let dry = [&[command, "--dry-run"][..], args].concat();
+        let dry = run(binary(&store, &dry));
+        let written = run(binary(&store, &[&[command][..], args].concat()));
+        assert_eq!(dry, written, "a dry run answers what its write does");
+        assert_eq!(written.1, 0, "{}", written.0);
+        written.0
+    };
+    let undone = |answer: &serde_json::Value| {
+        for (answer, code) in undo(&store, answer) {
+            assert_eq!(
+                (answer["changed"].as_bool(), code),
+                (Some(true), 0),
+                "{answer}"
+            );
+        }
+    };
+    let before = export();
+    let added = write("add", &["--id", &id, "--", &text]);
+    let remove = format!("{NAME} remove {id}");
+    assert_eq!(added["undo"], serde_json::json!([remove]));
+    let after_add = export();
+    let removed = write("remove", &[&id]);
+    assert_eq!(removed["changed"], true, "{removed}");
+    assert_eq!(export(), before);
+    undone(&removed);
+    assert_eq!(export(), after_add, "remove's undo puts the entry back");
+    undone(&added);
+    assert_eq!(export(), before, "add's undo removes the entry");
+    // A write that changed nothing answers no undo.
+    let again = write("remove", &[&id]);
+    assert_eq!(
+        (again["changed"].as_bool(), again.get("undo")),
+        (Some(false), None)
+    );
 }
 
 #[test]

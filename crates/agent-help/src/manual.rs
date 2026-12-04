@@ -519,9 +519,15 @@ impl Help {
     }
 
     /// The value of constant `name` that agent-help's own text names, the
-    /// shared flags' help: `DB_ENV`, this tool's `<NAME>_DB`.
+    /// shared flags' help: `DB_ENV`, this tool's `<NAME>_DB`, and `DB_FILE`,
+    /// its store's `<name>/<name>.db`.
     fn own_constant(&self, name: &str) -> Option<String> {
-        (name == "DB_ENV").then(|| crate::env_name(self.command.get_name(), "DB"))
+        let tool = self.command.get_name();
+        match name {
+            "DB_ENV" => Some(crate::env_name(tool, "DB")),
+            "DB_FILE" => Some(crate::shared::db_file(tool)),
+            _ => None,
+        }
     }
 
     /// `text` with each `{table:<name>}` and `{const:<NAME>}` replaced; `at`

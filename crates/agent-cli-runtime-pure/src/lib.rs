@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use agent_help::{Help, Table};
+use agent_help::{Db, Help, Table};
 
 /// The exit code of every refusal: a refusal exits non-zero, and the runtime
 /// has no command whose job is to fail a hook.
@@ -243,56 +243,34 @@ pub fn status_of(code: &str) -> u16 {
 /// whose `--db` help names it.
 pub use agent_help::env_name;
 
-/// What may say where a tool's store is, first one given first; an empty
-/// path counts as not given.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Places<'a> {
-    /// `--db <path>`.
-    pub db: Option<&'a Path>,
-    /// The environment variable `<NAME>_DB`.
-    pub env_db: Option<&'a Path>,
-    /// `$XDG_DATA_HOME`.
-    pub xdg_data_home: Option<&'a Path>,
-    /// The user's home directory.
-    pub home: Option<&'a Path>,
-}
+/// What may say where a tool's store is besides `--db`, agent-help's.
+pub use agent_help::Places;
 
-/// The path of tool `name`'s store: `--db`, else `<NAME>_DB`, else
-/// `$XDG_DATA_HOME/<name>/<name>.db`, `~/.local/share` standing for an unset
-/// `XDG_DATA_HOME`.
-pub fn store_path(name: &str, places: Places<'_>) -> Result<PathBuf, Refusal> {
-    if let Some(db) = given(places.db).or(given(places.env_db)) {
-        return Ok(db.to_path_buf());
-    }
-    let data = if let Some(data) = given(places.xdg_data_home) {
-        data.to_path_buf()
-    } else if let Some(home) = given(places.home) {
-        home.join(".local").join("share")
-    } else {
-        return Err(Refusal::NoStorePath {
-            env: env_name(name, "DB"),
-        });
+/// The path of tool `name`'s store, `db` its `--db`, as agent-help's
+/// [`Db::path`] says: `no_store_path` when nothing says where it is.
+pub fn store_path(name: &str, db: Option<&Path>, places: Places<'_>) -> Result<PathBuf, Refusal> {
+    let db = Db {
+        db: db.map(Path::to_path_buf),
     };
-    Ok(data.join(name).join(format!("{name}.db")))
+    db.path(name, places).ok_or_else(|| Refusal::NoStorePath {
+        env: env_name(name, "DB"),
+    })
 }
 
 /// The connection string of a tool's Postgres store: `--db`, else
-/// `<NAME>_DB`; it has no default, a server being no place a tool can guess.
+/// `<NAME>_DB`, as [`Db::path`] reads them; it has no default, a server
+/// being no place a tool can guess: `no_store_url`.
 pub fn store_url(name: &str, db: Option<&Path>, env_db: Option<&Path>) -> Result<PathBuf, Refusal> {
-    match given(db).or(given(env_db)) {
-        Some(url) => Ok(url.to_path_buf()),
-        None => Err(Refusal::NoStoreUrl {
-            env: env_name(name, "DB"),
-        }),
-    }
-}
-
-/// `path`, unless it is missing or empty.
-fn given(path: Option<&Path>) -> Option<&Path> {
-    match path {
-        Some(path) if !path.as_os_str().is_empty() => Some(path),
-        _ => None,
-    }
+    let db = Db {
+        db: db.map(Path::to_path_buf),
+    };
+    let places = Places {
+        env_db,
+        ..Places::default()
+    };
+    db.path(name, places).ok_or_else(|| Refusal::NoStoreUrl {
+        env: env_name(name, "DB"),
+    })
 }
 
 /// The index, in a tool's list of `steps` migration steps, of the step a
@@ -506,6 +484,14 @@ pub fn cancel(job: &str, status: Status) -> Result<Cancel, Refusal> {
         }),
     }
 }
+
+/// Why a cancel that changed a job cannot be undone, as its answer's
+/// `irreversible` says (`agent-cli help state`).
+pub const CANCEL_IRREVERSIBLE: &str =
+    "a cancelled job never runs again: run its command again, as a new job";
+
+/// Why a resume cannot be undone, as its answer's `irreversible` says.
+pub const RESUME_IRREVERSIBLE: &str = "a resumed job runs on from its checkpoint: `job cancel` stops it, but does not make it lost again";
 
 /// Whether job `job`, at `status`, may be resumed: only a lost one.
 pub fn resume(job: &str, status: Status) -> Result<(), Refusal> {

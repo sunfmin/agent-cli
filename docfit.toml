@@ -34,5 +34,6 @@ ignore = [
 "docs/adr/0017-a-command-reads-another-s-answer-as-its-own-type-stamped-and-strict.md" = "adr"
 "docs/adr/0018-a-tool-reaches-no-other-machine-itself-its-caller-does.md" = "adr"
 "docs/adr/0019-shared-flags-are-agent-help-s-types-and-a-command-takes-at-most-nine-options.md" = "adr"
-"docs/adr/0020-the-runtime-has-a-postgres-store-beside-sqlite-a-tool-chooses-one.md" = "adr"
+"docs/adr/0020-every-write-answers-its-undo-or-says-it-is-irreversible.md" = "adr"
+"docs/adr/0021-the-runtime-has-a-postgres-store-beside-sqlite-a-tool-chooses-one.md" = "adr"
 "skills/agent-cli/.skill-spec.md" = "skill"
