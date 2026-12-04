@@ -17,7 +17,8 @@ use serde::{Serialize, de::DeserializeOwned};
 
 use super::{JobAnswer, JobCommand, JobList, JobState, Ran, Reply, Wait};
 use crate::{
-    Cancel, Refusal, Refused, Replay, Status, beat_ms, cancel,
+    CANCEL_IRREVERSIBLE, Cancel, RESUME_IRREVERSIBLE, Refusal, Refused, Replay, Status, Undo,
+    beat_ms, cancel,
     db::{Store, config, failed, set_config},
     default_cap, env_name, lease_ms, may_start, replay, resume,
     stream::Events,
@@ -109,7 +110,7 @@ impl Jobs {
                 .map_err(failed)?;
             let job = connection.last_insert_rowid().to_string();
             drop(store);
-            self.started(&job, wait)
+            self.started(&job, wait, false)
         })
     }
 
@@ -140,7 +141,7 @@ impl Jobs {
                 .map(|state| A::from(Reply::Job(state))),
             JobCommand::Resume { job, wait } => {
                 self.resume(&job)?;
-                self.started(&job, wait)
+                self.started(&job, wait, true)
             }
             JobCommand::Run { job } => self.run(&job, work).map(|ran| A::from(Reply::Ran(ran))),
         })
@@ -198,9 +199,14 @@ impl Jobs {
     }
 
     /// Answers job `job` as it is now, its runner spawned, or with `--wait`
-    /// what it answers.
-    fn started<A: JobAnswer>(&self, job: &str, wait: Wait) -> Result<A, Refusal> {
-        let (state, _) = self.state(job)?;
+    /// what it answers. A resume (`resumed`) answers it changed, and why it
+    /// cannot be undone.
+    fn started<A: JobAnswer>(&self, job: &str, wait: Wait, resumed: bool) -> Result<A, Refusal> {
+        let (mut state, _) = self.state(job)?;
+        if resumed {
+            state.changed = Some(true);
+            irreversible(&mut state, RESUME_IRREVERSIBLE);
+        }
         self.spawn(job)?;
         if wait.wait {
             self.wait(job, wait.timeout)
@@ -248,6 +254,9 @@ impl Jobs {
         })?;
         let (mut state, _) = self.state(job)?;
         state.changed = Some(changed);
+        if changed {
+            irreversible(&mut state, CANCEL_IRREVERSIBLE);
+        }
         Ok(state)
     }
 
@@ -498,6 +507,8 @@ impl Jobs {
                     started: row.get(6)?,
                     ended: row.get(7)?,
                     changed: None,
+                    undo: Undo::Unchanged,
+                    irreversible: None,
                     timed_out: false,
                 };
                 Ok((state, lease_until, row.get(8)?))
@@ -731,4 +742,11 @@ fn now() -> i64 {
         .map_or(0, |since| {
             i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
         })
+}
+
+/// Marks `state`, changed by a write that cannot be undone, as its answer
+/// says so: `"undo": null`, and `why`.
+fn irreversible(state: &mut JobState, why: &str) {
+    state.undo = Undo::Irreversible;
+    state.irreversible = Some(why.to_owned());
 }

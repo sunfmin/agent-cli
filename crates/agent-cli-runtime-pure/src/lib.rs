@@ -489,6 +489,14 @@ pub fn cancel(job: &str, status: Status) -> Result<Cancel, Refusal> {
     }
 }
 
+/// Why a cancel that changed a job cannot be undone, as its answer's
+/// `irreversible` says (`agent-cli help state`).
+pub const CANCEL_IRREVERSIBLE: &str =
+    "a cancelled job never runs again: run its command again, as a new job";
+
+/// Why a resume cannot be undone, as its answer's `irreversible` says.
+pub const RESUME_IRREVERSIBLE: &str = "a resumed job runs on from its checkpoint: `job cancel` stops it, but does not make it lost again";
+
 /// Whether job `job`, at `status`, may be resumed: only a lost one.
 pub fn resume(job: &str, status: Status) -> Result<(), Refusal> {
     if status == Status::Lost {

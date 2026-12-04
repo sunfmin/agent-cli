@@ -123,12 +123,26 @@ enum Command {
     Db(DbCommand),
     /// Adds an entry with `text` to the store, unless one has it: a write.
     ///
-    /// It answers `{"id": <n>, "changed": true}`, or `"changed": false` when the entry was there. With `--dry-run` it reads the store, writes nothing, and answers what the write would.
+    /// It answers `{"id": <n>, "changed": true, "undo": ["{{name}} remove <n>"]}`, or `"changed": false` and no `undo` when the entry was there: running the `undo` puts the store back as it was. With `--dry-run` it reads the store, writes nothing, and answers what the write would, its `undo` too.
     #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
     Add {
         /// The entry's text.
         #[arg(verbatim_doc_comment)]
         text: String,
+        /// The id the entry takes, as `remove`'s undo gives it; else the next free one.
+        #[arg(long, verbatim_doc_comment)]
+        id: Option<i64>,
+        #[command(flatten)]
+        dry_run: agent_help::DryRun,
+    },
+    /// Removes the entry `id` from the store, if it is there: a write, `add`'s undo.
+    ///
+    /// It answers `{"id": <n>, "changed": true, "undo": ["{{name}} add --id <n> -- '<text>'"]}`, or `"changed": false` and no `undo` when no entry has the id: running the `undo` puts the entry back, its id and text as they were. With `--dry-run` it reads the store, writes nothing, and answers what the write would, its `undo` too.
+    #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
+    Remove {
+        /// The entry's id, as `add` answered it.
+        #[arg(verbatim_doc_comment)]
+        id: i64,
         #[command(flatten)]
         dry_run: agent_help::DryRun,
     },
@@ -414,8 +428,13 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         Command::Db(DbCommand::Export) => Request::DbExport,
         Command::Add {
             text,
+            id,
             dry_run: agent_help::DryRun { dry_run },
-        } => Request::Add { text, dry_run },
+        } => Request::Add { text, id, dry_run },
+        Command::Remove {
+            id,
+            dry_run: agent_help::DryRun { dry_run },
+        } => Request::Remove { id, dry_run },
         Command::Get { answer } => match agent_cli_runtime::input::read::<Added>(&answer) {
             Ok(added) => Request::Get { id: added.id },
             Err(refusal) => return Printed::Answer(refusal.into()),

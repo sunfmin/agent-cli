@@ -14,7 +14,12 @@ use agent_cli_runtime::input::{Format, Stamped};
 use agent_cli_runtime::jobs::{JobCommand, Reply, Wait};
 // {{/jobs}}
 // {{#db|serve|stream}}
+// {{^db}}
 use agent_cli_runtime::{Outcome, Refused};
+// {{/db}}
+// {{#db}}
+use agent_cli_runtime::{Outcome, Refused, Undo};
+// {{/db}}
 // {{/db|serve|stream}}
 use serde::{Deserialize, Serialize};
 
@@ -45,8 +50,15 @@ pub enum Request {
     // {{#db}}
     /// `{{name}} db export`.
     DbExport,
-    /// `{{name}} add <text>`: a write, only decided with `--dry-run`.
-    Add { text: String, dry_run: bool },
+    /// `{{name}} add <text>`: a write, only decided with `--dry-run`; `id`,
+    /// the id it takes, given by `remove`'s undo.
+    Add {
+        text: String,
+        id: Option<i64>,
+        dry_run: bool,
+    },
+    /// `{{name}} remove <id>`: `add`'s undo, a write.
+    Remove { id: i64, dry_run: bool },
     /// `{{name}} get <answer>`: the entry `add` answered.
     Get { id: i64 },
     // {{/db}}
@@ -76,6 +88,9 @@ pub enum Answer {
     },
     /// `add`'s answer, with its kind and version: another command reads it.
     Added(Stamped<Added>),
+    /// `remove`'s answer: the entry's id, whether the store changed, and
+    /// its undo.
+    Removed(Removed),
     /// `get`'s answer: the entry, its text none when it is not there.
     Entry { id: i64, text: Option<String> },
     // {{/db}}
@@ -114,18 +129,32 @@ pub enum Answer {
 }
 
 // {{#db}}
-/// `add`'s answer: the entry's id, and whether the store changed (or, with
-/// `--dry-run`, would). `get` reads it (`agent-cli help compose`).
+/// `add`'s answer: the entry's id, whether the store changed (or, with
+/// `--dry-run`, would), and, when it did, its undo (`agent-cli help
+/// state`). `get` reads it (`agent-cli help compose`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Added {
     pub id: i64,
     pub changed: bool,
+    #[serde(default, skip_serializing_if = "Undo::is_unchanged")]
+    pub undo: Undo,
 }
 
 impl Format for Added {
     const KIND: &'static str = "{{name}}.added";
     const VERSION: u32 = 1;
+}
+
+/// `remove`'s answer: the entry's id, whether the store changed (or, with
+/// `--dry-run`, would), and, when it did, its undo.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Removed {
+    pub id: i64,
+    pub changed: bool,
+    #[serde(default, skip_serializing_if = "Undo::is_unchanged")]
+    pub undo: Undo,
 }
 
 // {{/db}}
@@ -154,6 +183,10 @@ pub enum Refusal {
     /// The client build has no `handle` of its own, and no server was named: give `--server <url>` or set `{{env}}SERVER`.
     NoServer,
     // {{/serve}}
+    // {{#db}}
+    /// Another entry has the id `add --id` asked for: the entry was added again under another id since it was removed, or another took its place. `{{name}} db export` shows which; remove that one first, or add without `--id`.
+    IdTaken,
+    // {{/db}}
 }
 
 impl Refusal {
@@ -164,6 +197,9 @@ impl Refusal {
             // {{#serve}}
             Refusal::NoServer => ExitCode::new(2),
             // {{/serve}}
+            // {{#db}}
+            Refusal::IdTaken => ExitCode::new(1),
+            // {{/db}}
         }
     }
     // {{#db|serve|stream}}
@@ -250,18 +286,60 @@ impl Answer {
     // {{#db}}
 
     /// What `add` answers, decided from what the store holds: the id of the
-    /// entry with its text, `existing`, else the id it would get, `next`,
-    /// and whether the store changes. A write and its dry run answer it
-    /// alike.
-    pub fn added(existing: Option<i64>, next: i64) -> Answer {
-        let added = match existing {
-            Some(id) => Added { id, changed: false },
-            None => Added {
-                id: next,
-                changed: true,
+    /// entry with its text, `existing`; else the id it takes, `wanted`
+    /// (`--id`) or the store's `next`, refused when another entry has it,
+    /// `taken`. Its undo removes the entry it adds. A write and its dry run
+    /// answer it alike.
+    pub fn added(existing: Option<i64>, next: i64, wanted: Option<i64>, taken: bool) -> Answer {
+        let added = match (existing, wanted) {
+            (Some(id), _) => Added {
+                id,
+                changed: false,
+                undo: Undo::Unchanged,
             },
+            (None, Some(id)) if taken => return Answer::id_taken(id),
+            (None, wanted) => {
+                let id = wanted.unwrap_or(next);
+                Added {
+                    id,
+                    changed: true,
+                    undo: Undo::Lines(vec![format!("{BINARY} remove {id}")]),
+                }
+            }
         };
         Answer::Added(Stamped(added))
+    }
+
+    /// What `remove` answers, decided from what the store holds of entry
+    /// `id`: its `text`, none when it is not there. Its undo adds the entry
+    /// back, its id and text as they were. A write and its dry run answer it
+    /// alike.
+    pub fn removed(id: i64, text: Option<&str>) -> Answer {
+        let removed = match text {
+            Some(text) => Removed {
+                id,
+                changed: true,
+                undo: Undo::Lines(vec![format!("{BINARY} add --id {id} -- {}", quoted(text))]),
+            },
+            None => Removed {
+                id,
+                changed: false,
+                undo: Undo::Unchanged,
+            },
+        };
+        Answer::Removed(removed)
+    }
+
+    /// The answer when `add --id` asks for `id`, which another entry has.
+    fn id_taken(id: i64) -> Answer {
+        let fault = Fault {
+            code: Refusal::IdTaken,
+            message: format!("entry {id} is another entry's"),
+            fix: format!(
+                "run `{BINARY} db export` to see it; remove it first, or add without --id"
+            ),
+        };
+        Answer::refused(vec![fault])
     }
     // {{/db}}
 
@@ -327,3 +405,11 @@ impl From<Reply> for Answer {
     }
 }
 // {{/jobs}}
+// {{#db}}
+
+/// `text` as one word of a POSIX shell's command line: in single quotes,
+/// each quote of its own written `'\''`.
+pub fn quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+// {{/db}}

@@ -57,6 +57,32 @@ pub trait Outcome {
     fn http_status(&self) -> u16;
 }
 
+/// How a write is undone, which it answers beside `changed` (`agent-cli
+/// help state`): a write's answer holds it as
+/// `#[serde(default, skip_serializing_if = "Undo::is_unchanged")] undo: Undo`,
+/// and, when it is [`Undo::Irreversible`], an `irreversible` beside it that
+/// says why.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Undo {
+    /// The write changed nothing: it answers no `undo`.
+    #[default]
+    #[serde(skip)]
+    Unchanged,
+    /// The command lines, in order, that put the world back as it was:
+    /// each a write of the tool, idempotent, with `--dry-run`.
+    Lines(Vec<String>),
+    /// The write cannot be undone: `"undo": null`.
+    Irreversible,
+}
+
+impl Undo {
+    /// Whether the write changed nothing, so its answer leaves `undo` out.
+    pub fn is_unchanged(&self) -> bool {
+        *self == Undo::Unchanged
+    }
+}
+
 /// One fault of a refusal, as the output contract prints it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fault {

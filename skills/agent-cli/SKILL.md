@@ -349,6 +349,8 @@ The process holds nothing: the truth lives in the world (files, other CLIs, the 
 - Writes that may run at once take an exclusive lock on a file of its own (the rename replaces the target's inode); a read needs none. Without a lock, the help says to run one at a time.
 - Writing what is already there changes nothing, version included, and answers `"changed": false`.
 - A write answers `changed` and takes `--dry-run`, which answers what the write would and writes nothing. It decides from its arguments alone, reading no credential or environment, so it runs and is tested without them; a write to the tool's own database decides from the store too ([database](help:database)). A tool that only reads needs no dry run.
+- A write that changed something answers `undo` beside `changed`: the command lines, in order, that put the world back as it was, built in the pure crate from what the write decided. A write that changed nothing answers no `undo`, and `--dry-run` answers the `undo` the write would. Each line is itself a write of the tool, under these same rules: idempotent, with `--dry-run`, answering its own `undo`. An agent that may not ask acts on a write it can take back ([beliefs](help:beliefs)); to make a delete undoable, keep what it deletes.
+- A write that cannot be undone (it sent something out, it deleted what it holds no copy of) says so in its help, and answers `"undo": null` with `irreversible` saying why; its `--dry-run` answers the same, so the caller knows before it runs. With agent-cli-runtime the field is its `Undo`, which its `job cancel` and `job resume` answer.
 
 ### `agent-cli help handle`
 
@@ -572,6 +574,7 @@ Check each of these before a tool ships.
 - [ ] `agent_help::check` passes in a test, and help names nothing the reader cannot open
 - [ ] Every error carries the line that fixes it
 - [ ] Killing it mid-run and running it again loses nothing
+- [ ] Running a write's `undo` restores the world as it was before the write
 - [ ] Every command is a `Request` answered by `handle`; run locally and through `serve`, it answers the same JSON and exit code
 - [ ] Each command's help says which machine it reads, and, with `jobs` or `stream`, whether it is a job or a stream
 - [ ] `agent-cli doctor` finds no drift, or each departure is declared in `agent-cli.toml`
