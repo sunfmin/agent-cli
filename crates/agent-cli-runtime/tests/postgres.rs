@@ -39,7 +39,7 @@ fn the_first_open_makes_and_migrates_the_store_and_the_next_writes_nothing() {
             "runtime_config": [
                 {"key": "jobs.version", "value": "1"},
                 {"key": "session.version", "value": "1"},
-                {"key": "operators.version", "value": "1"},
+                {"key": "operators.version", "value": "2"},
             ],
             "session_refresh": [],
             "session_revoked": [],

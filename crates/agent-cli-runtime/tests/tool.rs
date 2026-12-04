@@ -299,7 +299,7 @@ fn in_process_and_served_answer_the_same() {
             "runtime_config": [
                 {"key": "jobs.version", "value": "2"},
                 {"key": "session.version", "value": "1"},
-                {"key": "operators.version", "value": "1"},
+                {"key": "operators.version", "value": "2"},
             ],
             "session_refresh": [],
             "session_revoked": [],

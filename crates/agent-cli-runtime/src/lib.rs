@@ -54,12 +54,15 @@
 //!   person's credential of a role, which [`operator::Guard`] verifies on
 //!   every server; [`operator::Operators::dispatch`] checks each command
 //!   against the role it declares ([`operator::Operated`]), answers an
-//!   irreversible one's plan until its id is confirmed, and appends every
-//!   write to an audit that refuses updates and deletes;
+//!   irreversible one's plan until its id is confirmed, masks the personal
+//!   fields its `Answer` marks ([`operator::redact`]) unless an allowed role
+//!   reveals them, refuses a client driven by a model not admitted, and
+//!   appends every write and every reveal to an audit that refuses updates
+//!   and deletes;
 //!   [`operator::OperatorCommand`] is the `operator` command a tool mounts.
 //! - `operator-command` (in `operators`): the command, its answers,
-//!   [`operator::Operated`] and [`operator::headers`], the client's
-//!   credential, alone, with no store, for a client build.
+//!   [`operator::Operated`], [`operator::Reveal`] and [`operator::headers`],
+//!   the client's credential and model, alone, with no store, for a client build.
 //! - `input`: [`input::read`], the one reader of another command's answer,
 //!   given as a file or on stdin: its type the producing command's answer,
 //!   its kind and version admitted and every field known, or refused;

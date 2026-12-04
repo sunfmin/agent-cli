@@ -17,12 +17,13 @@ use std::{
 use agent_cli_runtime::{
     Outcome, Refused,
     operator::{
-        AI_SESSION_HEADER, Confirm, Mode, Needs, Operated, Operator, OperatorCommand, Operators,
-        Reply, TOKEN_HEADER, headers,
+        AI_MODEL_HEADER, AI_SESSION_HEADER, Confirm, Mode, Needs, Operated, Operator,
+        OperatorCommand, Operators, REVEAL_HEADER, Reply, TOKEN_HEADER, headers,
     },
     serve::{Api, Call, Server, call_with},
 };
 use clap::{Command, Subcommand};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -32,6 +33,7 @@ use serde_json::Value;
 #[serde(tag = "command", rename_all = "snake_case")]
 enum Request {
     Show,
+    Customer,
     Note {
         text: String,
     },
@@ -47,6 +49,7 @@ impl Operated for Request {
     fn needs(&self) -> Needs {
         match self {
             Request::Show => Needs::read("reader"),
+            Request::Customer => Needs::read("reader"),
             Request::Note { .. } => Needs::write("support"),
             Request::Refund { .. } => Needs::irreversible("support"),
             Request::Operator(command) => command.needs(),
@@ -62,13 +65,29 @@ impl Operated for Request {
     }
 }
 
+/// A customer, each of whose fields but its id is personal.
+#[derive(Serialize, Deserialize, Debug, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Customer {
+    id: u32,
+    #[schemars(extend("x-personal" = "name"))]
+    name: String,
+    #[schemars(extend("x-personal" = "phone"))]
+    phone: String,
+    #[schemars(extend("x-personal" = "email"))]
+    email: Option<String>,
+    #[schemars(extend("x-personal" = "text"))]
+    notes: Vec<String>,
+}
+
 /// The tool's `Answer`.
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, JsonSchema)]
 #[serde(untagged)]
 enum Answer {
     Operator(Reply),
     Refused(Refused),
     Done { done: String, changed: bool },
+    Customer(Customer),
 }
 
 impl From<Reply> for Answer {
@@ -117,6 +136,7 @@ impl Tool {
                 done: "shown".to_owned(),
                 changed: false,
             },
+            Request::Customer => Answer::Customer(customer()),
             Request::Note { text } => Answer::Done {
                 done: text,
                 changed: true,
@@ -145,6 +165,7 @@ impl Tool {
 fn api() -> Api {
     let command = Command::new("shop")
         .subcommand(Command::new("show"))
+        .subcommand(Command::new("customer"))
         .subcommand(Command::new("note"))
         .subcommand(Command::new("refund"))
         .subcommand(OperatorCommand::augment_subcommands(Command::new(
@@ -173,7 +194,19 @@ fn serve(tool: Tool) -> String {
 /// Sends `request` to `path` with the credential `token`, as the AI
 /// session `session`.
 fn post(url: &str, path: &str, request: &Request, token: Option<&str>, session: &str) -> Answer {
-    let mut headers = vec![(AI_SESSION_HEADER, session)];
+    post_with(url, path, request, token, &[(AI_SESSION_HEADER, session)])
+}
+
+/// Sends `request` to `path` with the credential `token` and the headers
+/// `given`.
+fn post_with(
+    url: &str,
+    path: &str,
+    request: &Request,
+    token: Option<&str>,
+    given: &[(&str, &str)],
+) -> Answer {
+    let mut headers = given.to_vec();
     if let Some(token) = token {
         headers.push((TOKEN_HEADER, token));
     }
@@ -543,12 +576,117 @@ fn a_client_with_no_credential_anywhere_sends_none() {
     assert!(headers("operators-test-no-such-tool").is_empty());
 }
 
+#[test]
+fn personal_fields_are_masked_unless_a_role_that_may_reveals_them_and_each_reveal_is_audited() {
+    let dir = tempdir("reveal");
+    let operators = sqlite(&dir).revealing_to("support");
+    let url = serve(Tool::new(operators.clone()));
+    let reader = token(&operators, "rui", "reader");
+    let support = token(&operators, "sam", "support");
+    let reveal = [(AI_SESSION_HEADER, "ai"), (REVEAL_HEADER, "true")];
+    // Masked by default, for any role, and a read unrevealed is no row.
+    let masked = Customer {
+        id: 7,
+        name: "张**".to_owned(),
+        phone: "*******5678".to_owned(),
+        email: Some("z***@example.com".to_owned()),
+        notes: vec!["[redacted]".to_owned(), "[redacted]".to_owned()],
+    };
+    for who in [&reader, &support] {
+        let answer = post(&url, "/customer", &Request::Customer, Some(who), "ai");
+        assert!(
+            matches!(&answer, Answer::Customer(c) if *c == masked),
+            "{answer:?}"
+        );
+    }
+    assert!(operators.audit(None, 10).unwrap().rows.is_empty());
+    // A role that may reveal is answered whole; one that may not is refused.
+    let whole = post_with(
+        &url,
+        "/customer",
+        &Request::Customer,
+        Some(&support),
+        &reveal,
+    );
+    assert!(
+        matches!(&whole, Answer::Customer(c) if *c == customer()),
+        "{whole:?}"
+    );
+    let denied = post_with(
+        &url,
+        "/customer",
+        &Request::Customer,
+        Some(&reader),
+        &reveal,
+    );
+    let (code, message) = refused(&denied);
+    assert_eq!(code, "reveal_forbidden");
+    assert!(message.contains("needs support"), "{message}");
+    assert_eq!(denied.http_status(), 403);
+    // Both are rows, the revealed one marked, and neither keeps a personal
+    // value: the audit's answer is masked.
+    let rows = operators.audit(None, 10).unwrap().rows;
+    let seen: Vec<_> = rows
+        .iter()
+        .map(|row| (row.who.as_str(), row.command.as_str(), row.revealed))
+        .collect();
+    assert_eq!(
+        seen,
+        [("rui", "/customer", false), ("sam", "/customer", true)]
+    );
+    assert!(rows[1].answer.contains("*******5678"), "{}", rows[1].answer);
+    assert!(!rows[1].answer.contains("13812345678"));
+    assert!(rows[0].answer.contains("reveal_forbidden"));
+}
+
+#[test]
+fn a_client_driven_by_a_model_the_server_does_not_list_is_refused() {
+    let dir = tempdir("models");
+    let operators = sqlite(&dir).admitting_models(&["deepseek-v3", "qwen-max"]);
+    let tool = Tool::new(operators.clone());
+    let url = serve(tool.clone());
+    let sam = token(&operators, "sam", "support");
+    let driven = |model: &str| {
+        let headers = [(AI_SESSION_HEADER, "ai"), (AI_MODEL_HEADER, model)];
+        post_with(&url, "/show", &Request::Show, Some(&sam), &headers)
+    };
+    assert!(matches!(driven("qwen-max"), Answer::Done { .. }));
+    let answer = driven("claude-opus-5-5");
+    let (code, message) = refused(&answer);
+    assert_eq!(code, "model_not_allowed");
+    assert!(message.contains("claude-opus-5-5"), "{message}");
+    assert_eq!(answer.http_status(), 403);
+    // A client that declares no model is refused as one not listed, and so
+    // is a local run's, before its command runs.
+    assert_eq!(
+        refused(&post(&url, "/show", &Request::Show, Some(&sam), "ai")).0,
+        "model_not_allowed"
+    );
+    let refund = tool.run(&by("sam", "support"), "/refund", refund("A1", None));
+    assert_eq!(refused(&refund).0, "model_not_allowed");
+}
+
+/// The customer `customer` answers, whole.
+fn customer() -> Customer {
+    Customer {
+        id: 7,
+        name: "张三丰".to_owned(),
+        phone: "13812345678".to_owned(),
+        email: Some("zhang.san@example.com".to_owned()),
+        notes: vec![
+            "called about A1".to_owned(),
+            "lives at 1 Main St".to_owned(),
+        ],
+    }
+}
 /// An operator of `role` called `name`, as a guard answers one.
 fn by(name: &str, role: &str) -> Operator {
     Operator {
         name: name.to_owned(),
         role: role.to_owned(),
         ai_session: None,
+        ai_model: None,
+        reveal: false,
     }
 }
 
