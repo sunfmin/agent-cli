@@ -4,8 +4,6 @@
 //! so its lines need no matching: each is kept by both choices, by one or by
 //! neither.
 
-use std::collections::VecDeque;
-
 /// Lines of context around each change, as `diff -u` writes them.
 const CONTEXT: usize = 3;
 
@@ -17,123 +15,59 @@ pub(crate) fn unified(
     before: &[(&str, bool)],
     after: &[(&str, bool)],
 ) -> Option<String> {
-    let mut hunks = String::new();
-    let mut hunk: Option<Hunk> = None;
-    // The last lines both keep before a change, and those since the last one.
-    let mut leading: VecDeque<&str> = VecDeque::new();
-    let mut trailing: Vec<&str> = Vec::new();
-    // The number of the next line on each side.
-    let (mut old, mut new) = (1usize, 1usize);
+    // Each line either keeps: context (` `), removed (`-`) or added (`+`).
+    let mut lines: Vec<(char, &str)> = Vec::new();
     for (&(line, was), &(_, is)) in before.iter().zip(after) {
-        match (was, is, hunk.as_mut()) {
-            (false, false, _) => {}
-            (true, true, None) => {
-                old = old.saturating_add(1);
-                new = new.saturating_add(1);
-                leading.push_back(line);
-                if leading.len() > CONTEXT {
-                    leading.pop_front();
-                }
-            }
-            (true, true, Some(open)) => {
-                old = old.saturating_add(1);
-                new = new.saturating_add(1);
-                trailing.push(line);
-                // Past twice the context, the next change is a hunk of its own.
-                if trailing.len() > CONTEXT.saturating_mul(2) {
-                    for kept in trailing.iter().take(CONTEXT) {
-                        open.line(' ', kept);
-                    }
-                    hunks.push_str(&open.render());
-                    hunk = None;
-                    leading = trailing.iter().rev().take(CONTEXT).rev().copied().collect();
-                    trailing.clear();
-                }
-            }
-            (was, _, open) => {
-                let open = match open {
-                    Some(open) => open,
-                    None => {
-                        let mut opened = Hunk::at(
-                            old.saturating_sub(leading.len()),
-                            new.saturating_sub(leading.len()),
-                        );
-                        for kept in leading.drain(..) {
-                            opened.line(' ', kept);
-                        }
-                        hunk.insert(opened)
-                    }
-                };
-                for kept in trailing.drain(..) {
-                    open.line(' ', kept);
-                }
-                if was {
-                    open.line('-', line);
-                    old = old.saturating_add(1);
-                } else {
-                    open.line('+', line);
-                    new = new.saturating_add(1);
-                }
-            }
+        match (was, is) {
+            (true, true) => lines.push((' ', line)),
+            (true, false) => lines.push(('-', line)),
+            (false, true) => lines.push(('+', line)),
+            (false, false) => {}
         }
     }
-    if let Some(mut open) = hunk {
-        for kept in trailing.iter().take(CONTEXT) {
-            open.line(' ', kept);
+    // The lines each hunk spans, from its first to past its last: each
+    // change with its context, merged where their context meets.
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    for (at, (sign, _)) in lines.iter().enumerate() {
+        if *sign == ' ' {
+            continue;
         }
-        hunks.push_str(&open.render());
+        let start = at.saturating_sub(CONTEXT);
+        let end = at.saturating_add(CONTEXT + 1).min(lines.len());
+        match spans.last_mut() {
+            Some(last) if start <= last.1 => last.1 = end,
+            _ => spans.push((start, end)),
+        }
     }
-    (!hunks.is_empty()).then(|| format!("--- a/{path}\n+++ b/{path}\n{hunks}"))
+    if spans.is_empty() {
+        return None;
+    }
+    let mut diff = format!("--- a/{path}\n+++ b/{path}\n");
+    for (start, end) in spans {
+        let earlier = lines.get(..start).unwrap_or_default();
+        let hunk = lines.get(start..end).unwrap_or_default();
+        diff.push_str(&format!(
+            "@@ -{} +{} @@\n",
+            range(earlier, hunk, '+'),
+            range(earlier, hunk, '-')
+        ));
+        for (sign, line) in hunk {
+            diff.push(*sign);
+            diff.push_str(line);
+        }
+    }
+    Some(diff)
 }
 
-/// A hunk being written: where it starts on each side, how many lines it
-/// spans there, and its lines.
-struct Hunk {
-    old: usize,
-    new: usize,
-    old_len: usize,
-    new_len: usize,
-    body: String,
-}
-
-impl Hunk {
-    /// A hunk starting at line `old` before and `new` after.
-    fn at(old: usize, new: usize) -> Hunk {
-        Hunk {
-            old,
-            new,
-            old_len: 0,
-            new_len: 0,
-            body: String::new(),
-        }
-    }
-
-    /// Adds `line`, ending in its newline: context (` `), removed (`-`) or
-    /// added (`+`).
-    fn line(&mut self, sign: char, line: &str) {
-        if sign != '+' {
-            self.old_len = self.old_len.saturating_add(1);
-        }
-        if sign != '-' {
-            self.new_len = self.new_len.saturating_add(1);
-        }
-        self.body.push(sign);
-        self.body.push_str(line);
-    }
-
-    /// The hunk, under its header. A side it spans no line of starts, as
-    /// `diff -u` writes it, at the line before.
-    fn render(&self) -> String {
-        let start = |at: usize, len: usize| if len == 0 { at.saturating_sub(1) } else { at };
-        format!(
-            "@@ -{},{} +{},{} @@\n{}",
-            start(self.old, self.old_len),
-            self.old_len,
-            start(self.new, self.new_len),
-            self.new_len,
-            self.body
-        )
-    }
+/// Where `hunk` starts on one side and how many lines it spans there, as
+/// its header writes it, `earlier` the lines before it: the side's lines
+/// are those not signed `other`. A side it spans no line of starts, as
+/// `diff -u` writes it, at the line before.
+fn range(earlier: &[(char, &str)], hunk: &[(char, &str)], other: char) -> String {
+    let side = |lines: &[(char, &str)]| lines.iter().filter(|(sign, _)| *sign != other).count();
+    let len = side(hunk);
+    let start = side(earlier).saturating_add(if len == 0 { 0 } else { 1 });
+    format!("{start},{len}")
 }
 
 #[cfg(test)]
