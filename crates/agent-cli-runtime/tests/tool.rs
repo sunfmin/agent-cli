@@ -68,7 +68,7 @@ macro_rules! on_each_store {
 
             #[test]
             fn postgres() {
-                super::$name(&super::Db::Postgres(super::Cluster::start($short)));
+                super::$name(&super::Db::Postgres(super::cluster::start($short)));
             }
         }
     )*};
