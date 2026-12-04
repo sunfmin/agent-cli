@@ -1,0 +1,10 @@
+{
+  "tree": "b88e709109c4d6b72dbd77426e1066a67b7197a8+d1fba762150c532c",
+  "lines": 97,
+  "serves": "agent-cli#31",
+  "considered": "reusing drift::package for the crate name and Drift::new; deleting the files fallback; the binary test's exact text, already held in drift.rs",
+  "reviewer": "codex:01a23edb-e8fb-7c81-bc48-9ca6d90a3c6b:default",
+  "author": "claude-code:9d116091-b493-54af-8047-bb01c5012f71:opus",
+  "cut": "In crates/agent-cli-skeleton/src/drift.rs, yield refinements and public names directly from line iterators, stop at the first unmatched refinement while consuming skeleton matches one at a time, and collect public names only for crates that produce a finding. Factor out the shared finding text. In crates/agent-cli/tests/binary.rs, drop the exact finding and fix checks already covered in drift.rs and keep the CLI checks for counts, next task files, and departures. In crates/agent-cli-rules/src/help/flux.md, fold the broken-body examples into the existing verification bullet. In crates/agent-cli-rules/src/help/checklist.md, link to the Flux text for the string-bound and loop-counter guidance, then regenerate skills/agent-cli/SKILL.md.",
+  "answer": "made every cut but returning iterators: Flux ICEs on an impl Iterator return (projections.rs:401), so both helpers still collect a Vec; the drift's files are now the crate's src dir"
+}
