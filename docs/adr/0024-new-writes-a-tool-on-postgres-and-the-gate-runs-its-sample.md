@@ -16,4 +16,4 @@ A tool's `--db` on Postgres is a connection string, so its help is agent-help's 
 
 ## Consequences
 
-The skeleton's version is 9. A tool's CI installs Postgres with pixi, by the line `tests/postgres.sh` names; it runs only on GitHub, so this repo's gate does not run it.
+The skeleton's version is 10. A tool's CI installs Postgres with pixi, by the line `tests/postgres.sh` names; it runs only on GitHub, so this repo's gate does not run it.
