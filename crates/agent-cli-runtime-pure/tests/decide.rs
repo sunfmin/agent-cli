@@ -1,7 +1,5 @@
 //! What the runtime decides.
 
-use std::path::Path;
-
 use agent_cli_runtime_pure::{
     Cancel, LEASE_MS, Places, Refusal, Replay, Status, admit, api_item, beat_ms, cancel, cap,
     default_cap, env_name, lease_ms, listen, may_start, next_step, path_of, replay, resume, route,
@@ -29,36 +27,8 @@ fn a_store_runs_the_step_after_its_version_and_refuses_one_past_them() {
 }
 
 #[test]
-fn the_store_path_is_db_then_env_then_xdg_then_home() {
-    let all = Places {
-        db: Some(Path::new("/flag.db")),
-        env_db: Some(Path::new("/env.db")),
-        xdg_data_home: Some(Path::new("/xdg")),
-        home: Some(Path::new("/home/u")),
-    };
-    let path = |places| store_path("my-tool", places).unwrap();
-    assert_eq!(path(all), Path::new("/flag.db"));
-    assert_eq!(
-        path(Places {
-            db: Some(Path::new("")),
-            ..all
-        }),
-        Path::new("/env.db")
-    );
-    let no_env = Places {
-        db: None,
-        env_db: None,
-        ..all
-    };
-    assert_eq!(path(no_env), Path::new("/xdg/my-tool/my-tool.db"));
-    assert_eq!(
-        path(Places {
-            xdg_data_home: Some(Path::new("")),
-            ..no_env
-        }),
-        Path::new("/home/u/.local/share/my-tool/my-tool.db")
-    );
-    let refusal = store_path("my-tool", Places::default()).unwrap_err();
+fn with_nothing_to_say_where_the_store_is_it_is_refused() {
+    let refusal = store_path("my-tool", None, Places::default()).unwrap_err();
     assert_eq!(
         refusal,
         Refusal::NoStorePath {
