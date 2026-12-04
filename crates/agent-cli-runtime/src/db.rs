@@ -50,17 +50,17 @@ impl Store {
         Ok(Store { connection })
     }
 
-    /// Where tool `name`'s store is: `db` (its `--db`), else the environment
-    /// variable `<NAME>_DB`, else `$XDG_DATA_HOME/<name>/<name>.db`, with
-    /// `~/.local/share` for an unset `XDG_DATA_HOME`.
+    /// Where tool `name`'s store is, `db` its `--db`, as `agent_help::Db`'s
+    /// help says: read from this process's environment and decided by
+    /// [`store_path`].
     pub fn path(name: &str, db: Option<&Path>) -> Result<PathBuf, Refusal> {
         let env_db = env::var_os(env_name(name, "DB")).map(PathBuf::from);
         let xdg_data_home = env::var_os("XDG_DATA_HOME").map(PathBuf::from);
         let home = env::home_dir();
         store_path(
             name,
+            db,
             Places {
-                db,
                 env_db: env_db.as_deref(),
                 xdg_data_home: xdg_data_home.as_deref(),
                 home: home.as_deref(),

@@ -2,7 +2,9 @@
 //! `agent_help::check` holds of a command's options: a shared flag declared
 //! only through its type, and at most `MAX_OPTIONS` options of its own.
 
-use agent_help::{All, Db, DryRun, FIELDS, Fault, Help, MAX_OPTIONS, check};
+use std::path::{Path, PathBuf};
+
+use agent_help::{All, Db, DryRun, FIELDS, Fault, Help, MAX_OPTIONS, Places, check};
 use clap::{Arg, ArgAction, CommandFactory, Parser, Subcommand};
 
 /// Keeps plans.
@@ -59,11 +61,46 @@ fn a_shared_flag_s_help_is_written_once_and_names_the_tool_s_environment_variabl
     let add = help.command_help(&["add"]).unwrap();
     assert!(
         add.contains(
-            "- `--db <PATH>`: The store, a SQLite file; else the environment variable `PLANS_DB`"
+            "- `--db <PATH>`: The store, a SQLite file; else the environment variable `PLANS_DB`, \
+             else `plans/plans.db` in the XDG data directory"
         ),
         "{add}"
     );
     assert!(add.contains("- `--dry-run`: "), "{add}");
+}
+
+#[test]
+fn the_store_is_db_then_env_then_xdg_then_home() {
+    let places = Places {
+        env_db: Some(Path::new("/env.db")),
+        xdg_data_home: Some(Path::new("/xdg")),
+        home: Some(Path::new("/home/u")),
+    };
+    let db = |db: &str| Db {
+        db: Some(PathBuf::from(db)),
+    };
+    let path = |db: Db, places| db.path("my-tool", places);
+    assert_eq!(path(db("/flag.db"), places), Some("/flag.db".into()));
+    assert_eq!(path(db(""), places), Some("/env.db".into()));
+    let no_env = Places {
+        env_db: Some(Path::new("")),
+        ..places
+    };
+    assert_eq!(
+        path(Db::default(), no_env),
+        Some("/xdg/my-tool/my-tool.db".into())
+    );
+    assert_eq!(
+        path(
+            Db::default(),
+            Places {
+                xdg_data_home: None,
+                ..no_env
+            }
+        ),
+        Some("/home/u/.local/share/my-tool/my-tool.db".into())
+    );
+    assert_eq!(path(Db::default(), Places::default()), None);
 }
 
 #[test]

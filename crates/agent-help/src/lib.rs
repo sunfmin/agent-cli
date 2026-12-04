@@ -121,7 +121,7 @@ mod topic;
 pub use agent_help_derive::Help;
 pub use fault::{Error, Fault};
 pub use manual::{CodeBlock, Help, check, code_blocks};
-pub use shared::{All, Db, DryRun, FIELDS, MAX_OPTIONS, env_name};
+pub use shared::{All, Db, DryRun, FIELDS, MAX_OPTIONS, Places, env_name};
 pub use topic::{Topic, TopicRef};
 
 /// One variant of a [`Table`]: its name and its help.
