@@ -75,9 +75,9 @@ pub fn here<A: Serialize + Outcome>(
 }
 
 #[cfg(feature = "serve")]
-pub use http::{call, call_with};
-#[cfg(feature = "serve")]
 pub(crate) use http::serve;
+#[cfg(feature = "serve")]
+pub use http::{call, call_with};
 
 /// A stream over HTTP/1.1: both bodies chunked, read and written at once,
 /// which `ureq` cannot do, so the client is the socket's own.

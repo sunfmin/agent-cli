@@ -26,12 +26,10 @@ fn an_access_token_admits_until_it_expires_or_its_user_is_revoked_after_it() {
 
 #[test]
 fn a_refresh_rotates_a_fresh_token_and_ends_the_chain_of_a_used_one() {
-    let held = |used, revoked| {
-        Held {
-            expires: 200,
-            used,
-            revoked,
-        }
+    let held = |used, revoked| Held {
+        expires: 200,
+        used,
+        revoked,
     };
     assert_eq!(refresh(held(false, false), 100), Ok(Refresh::Rotate));
     // A replay ends the chain even after the token expired.
