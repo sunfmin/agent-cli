@@ -146,6 +146,25 @@ pub enum Fault {
     /// A topic named `all`, which `<binary> help all` answers with the whole
     /// manual instead.
     TopicNamedAll { reference: TopicRef },
+    /// A command declares a flag of the shared table by hand, not through
+    /// its type.
+    HandWrittenFlag {
+        /// As it is run, such as `plans add`.
+        command: String,
+        /// The flag, such as `--dry-run`.
+        flag: String,
+        /// Its type in agent-help, such as `DryRun`.
+        shared: &'static str,
+    },
+    /// A command takes more options of its own than `MAX_OPTIONS`.
+    TooManyOptions {
+        /// As it is run, such as `plans add`.
+        command: String,
+        /// How many it takes.
+        options: usize,
+        /// `MAX_OPTIONS`.
+        most: usize,
+    },
     /// A topic asked for that does not exist.
     UnknownTopic {
         topic: String,
@@ -230,6 +249,24 @@ impl fmt::Display for Fault {
                 "topic `{}` is named as `{reference}` is, which answers the whole manual: \
                  give it another name",
                 reference.topic()
+            ),
+            Fault::HandWrittenFlag {
+                command,
+                flag,
+                shared,
+            } => write!(
+                f,
+                "`{command}` declares `{flag}` by hand: flatten `agent_help::{shared}` in, \
+                 `#[command(flatten)]`, so it means in this tool what it means in every other"
+            ),
+            Fault::TooManyOptions {
+                command,
+                options,
+                most,
+            } => write!(
+                f,
+                "`{command}` takes {options} options of its own, past {most}: \
+                 a new job is a new command, not a flag, and what can be detected is no flag"
             ),
             Fault::UnknownTopic { topic, topics } => {
                 write!(f, "no topic `{topic}`; the topics are: {}", joined(topics))

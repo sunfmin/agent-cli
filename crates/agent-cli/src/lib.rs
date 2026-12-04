@@ -25,7 +25,7 @@ mod tap;
 mod truefit;
 
 use agent_cli_skeleton::{Fault, File, Finding, Pins, Plan, Target, Tree};
-use agent_help::Help;
+use agent_help::{All, DryRun, Help};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, error::ErrorKind};
 use serde_json::{Value, json};
 
@@ -79,9 +79,8 @@ enum Command {
             verbatim_doc_comment
         )]
         with: Vec<String>,
-        /// Writes nothing: answers what it would write.
-        #[arg(long, verbatim_doc_comment)]
-        dry_run: bool,
+        #[command(flatten)]
+        dry_run: DryRun,
         /// The tool is not released: `agent-cli.toml` says `release = false`, and it writes neither `packaging/release.sh` nor `factorium.toml`'s `[cut]`.
         #[arg(long, verbatim_doc_comment)]
         no_release: bool,
@@ -127,9 +126,8 @@ enum Command {
     /// It reads what `doctor` reads and writes nothing; agent-cli never files an issue itself. A task is one change that lands alone: one per finding, but the skeleton's, which one `agent-cli upgrade` clears, so they are one task. It answers `{"by": "agent-cli <version>", "task": {…} or null, "counts": {"<kind>": n}, "next": "…"}`, with `--all` `"tasks": […]` in place of `task`. A task has `kind`, `drift-<rule>`, `summary`, `files`, `evidence` (its findings), `steps` and `accept`.
     #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
     Next {
-        /// Every task, not only the first.
-        #[arg(long, verbatim_doc_comment)]
-        all: bool,
+        #[command(flatten)]
+        all: All,
         /// The tool's repository; `.` when not given.
         #[arg(verbatim_doc_comment)]
         dir: Option<PathBuf>,
@@ -151,9 +149,8 @@ struct Rewrite {
     /// The tool's repository; `.` when not given.
     #[arg(long, value_name = "PATH", verbatim_doc_comment)]
     dir: Option<PathBuf>,
-    /// Writes nothing: answers what it would write.
-    #[arg(long, verbatim_doc_comment)]
-    dry_run: bool,
+    #[command(flatten)]
+    dry_run: DryRun,
 }
 
 /// The manual: this tool's commands and every rule.
@@ -212,7 +209,7 @@ fn answer(help: &Help, args: impl IntoIterator<Item = OsString>) -> Result<Answe
             name,
             dir,
             with,
-            dry_run,
+            dry_run: DryRun { dry_run },
             no_release,
         }) => {
             let dir = dir.unwrap_or_else(|| PathBuf::from(&name));
@@ -223,7 +220,10 @@ fn answer(help: &Help, args: impl IntoIterator<Item = OsString>) -> Result<Answe
         }
         Some(Command::Upgrade { at }) => return align(at, None).map(Answer::Json),
         Some(Command::Doctor { dir }) => return doctor(&here(dir)).map(Answer::Json),
-        Some(Command::Next { all, dir }) => return next(&here(dir), all).map(Answer::Json),
+        Some(Command::Next {
+            all: All { all },
+            dir,
+        }) => return next(&here(dir), all).map(Answer::Json),
     };
     markdown
         .map(Answer::Markdown)
@@ -316,7 +316,13 @@ fn repository(dir: &Path) -> Result<Disk<'_>, Value> {
 
 /// `agent-cli add` and `upgrade`: plans the tool at `dir` at this skeleton,
 /// with `add` too, then writes it unless `dry_run`.
-fn align(Rewrite { dir, dry_run }: Rewrite, add: Option<&str>) -> Result<Value, Value> {
+fn align(
+    Rewrite {
+        dir,
+        dry_run: DryRun { dry_run },
+    }: Rewrite,
+    add: Option<&str>,
+) -> Result<Value, Value> {
     let dir = &here(dir);
     let tree = repository(dir)?;
     let (pins, unpinned) = flux::pins();

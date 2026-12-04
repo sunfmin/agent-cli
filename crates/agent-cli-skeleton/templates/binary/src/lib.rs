@@ -83,10 +83,9 @@ struct Cli {
 #[derive(clap::Args)]
 struct Global {
     // {{#db}}
-    /// The store, a SQLite file; else `{{env}}DB`, else `{{name}}/{{name}}.db` in the XDG data directory.
     #[cfg(feature = "local")]
-    #[arg(long, global = true, value_name = "PATH", verbatim_doc_comment)]
-    db: Option<std::path::PathBuf>,
+    #[command(flatten)]
+    db: agent_help::Db,
     // {{/db}}
     // {{#jobs}}
     /// How many jobs may run at once, kept in the store; else `{{env}}JOBS`, else half the cores.
@@ -130,9 +129,8 @@ enum Command {
         /// The entry's text.
         #[arg(verbatim_doc_comment)]
         text: String,
-        /// Decides from the store and writes nothing: the answer is the write's.
-        #[arg(long, verbatim_doc_comment)]
-        dry_run: bool,
+        #[command(flatten)]
+        dry_run: agent_help::DryRun,
     },
     /// Answers the entry an `add` answered: it reads `add`'s answer, as `{{name}} add <text> | {{name}} get -`.
     ///
@@ -305,7 +303,7 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
     // {{#db}}
     #[cfg(feature = "local")]
     let process = service::Process {
-        db: cli.global.db.clone(),
+        db: cli.global.db.db.clone(),
         // {{#jobs}}
         jobs: cli.global.jobs.clone(),
         // {{/jobs}}
@@ -414,7 +412,10 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         Command::Doctor => Request::Doctor,
         // {{#db}}
         Command::Db(DbCommand::Export) => Request::DbExport,
-        Command::Add { text, dry_run } => Request::Add { text, dry_run },
+        Command::Add {
+            text,
+            dry_run: agent_help::DryRun { dry_run },
+        } => Request::Add { text, dry_run },
         Command::Get { answer } => match agent_cli_runtime::input::read::<Added>(&answer) {
             Ok(added) => Request::Get { id: added.id },
             Err(refusal) => return Printed::Answer(refusal.into()),

@@ -232,11 +232,9 @@ pub fn status_of(code: &str) -> u16 {
     }
 }
 
-/// The environment variable of tool `name` that holds `what`: `my-tool` and
-/// `DB` make `MY_TOOL_DB`.
-pub fn env_name(name: &str, what: &str) -> String {
-    format!("{}_{what}", name.replace('-', "_").to_ascii_uppercase())
-}
+/// The environment variable of tool `name` that holds `what`, agent-help's,
+/// whose `--db` help names it.
+pub use agent_help::env_name;
 
 /// What may say where a tool's store is, first one given first; an empty
 /// path counts as not given.

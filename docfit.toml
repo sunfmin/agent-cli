@@ -33,4 +33,5 @@ ignore = [
 "docs/adr/0016-the-gate-runs-on-the-nightly-the-flux-toolchain-names.md" = "adr"
 "docs/adr/0017-a-command-reads-another-s-answer-as-its-own-type-stamped-and-strict.md" = "adr"
 "docs/adr/0018-a-tool-reaches-no-other-machine-itself-its-caller-does.md" = "adr"
+"docs/adr/0019-shared-flags-are-agent-help-s-types-and-a-command-takes-at-most-nine-options.md" = "adr"
 "skills/agent-cli/.skill-spec.md" = "skill"
