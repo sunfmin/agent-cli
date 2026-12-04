@@ -14,4 +14,4 @@ Every tool has the core; a database, a server, jobs and streams are capabilities
 
 ## Not built yet
 
-`agent-cli new` writes the core skeleton and each capability `--with` names, wired to the runtime around a pattern to replace, but not the fits, the README, the skill or the release: each is a finding of its answer, the drift `agent-cli doctor` finds in it.
+`agent-cli new` writes each capability `--with` names wired to the runtime around a pattern, not the tool's own code: each is a finding of its answer, naming the topic to follow as it replaces the pattern. Its README and its skill are seeds, written for the tool to fill in.

@@ -1,4 +1,5 @@
 # ignore: test fixtures, and the data of the contract's cases (truefit.toml);
+# the templates of the skeleton, a new tool's documents before it fills them;
 # the rules, agent-cli's help, which are code (its topics' Markdown); and
 # skills/agent-cli/SKILL.md, generated from that help and held to the binary
 # by crates/agent-cli/tests/binary.rs.
@@ -7,6 +8,7 @@ ignore = [
     "crates/agent-cli-rules/src/help/**",
     "skills/agent-cli/SKILL.md",
     "crates/agent-cli/tests/**",
+    "crates/agent-cli-skeleton/templates/**",
 ]
 
 # This repo's documents, each under its kind (`docfit check --help`).
