@@ -219,14 +219,7 @@ fn answer(help: &Help, args: impl IntoIterator<Item = OsString>) -> Result<Answe
             in_repo,
         }) => {
             let dir = dir.unwrap_or_else(|| PathBuf::from(&name));
-            let to = New {
-                name: &name,
-                dir: &dir,
-                with: &with,
-                release: !no_release,
-                in_repo,
-            };
-            return new(&to, dry_run).map(Answer::Json);
+            return new(&name, &dir, &with, !no_release, in_repo, dry_run).map(Answer::Json);
         }
         Some(Command::Add { capability, at }) => {
             return align(at, Some(&capability)).map(Answer::Json);
@@ -243,22 +236,19 @@ fn answer(help: &Help, args: impl IntoIterator<Item = OsString>) -> Result<Answe
         .map_err(|e| error(e.to_string()))
 }
 
-/// What `agent-cli new` was asked for.
-struct New<'a> {
-    name: &'a str,
-    dir: &'a Path,
-    with: &'a [String],
+/// `agent-cli new`: plans the skeleton for what is at `dir`, in an existing
+/// repository with `in_repo`, then writes it unless `dry_run`.
+fn new(
+    name: &str,
+    dir: &Path,
+    with: &[String],
     release: bool,
     in_repo: bool,
-}
-
-/// `agent-cli new`: plans the skeleton for what is at `to.dir`, then writes
-/// it unless `dry_run`.
-fn new(to: &New, dry_run: bool) -> Result<Value, Value> {
-    let dir = to.dir;
+    dry_run: bool,
+) -> Result<Value, Value> {
     let failed = |e: io::Error| json!({ "error": format!("{}: {e}", dir.display()) });
     let target = target(dir).map_err(failed)?;
-    let home = match to.in_repo {
+    let home = match in_repo {
         true => git::home(dir).map_err(failed)?,
         false => Home::Own,
     };
@@ -268,9 +258,8 @@ fn new(to: &New, dry_run: bool) -> Result<Value, Value> {
         tap: tap::rev(),
         ..pins
     };
-    let mut plan =
-        agent_cli_skeleton::plan(to.name, to.with, to.release, &shown, target, &home, &pins)
-            .map_err(refused)?;
+    let mut plan = agent_cli_skeleton::plan(name, with, release, &shown, target, &home, &pins)
+        .map_err(refused)?;
     plan.findings.extend(unpinned);
     plan.findings.extend(needs::missing(dir, &plan.files));
     if !dry_run {

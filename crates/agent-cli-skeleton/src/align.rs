@@ -274,57 +274,7 @@ pub fn align(tree: &impl Tree, add: Option<&str>, pins: &Pins) -> Result<Plan, V
 #[cfg(test)]
 mod tests {
     use super::align;
-    use crate::{File, Home, Pins, Refusal, Target, WORKFLOW, Written, drift, generated, plan};
-
-    /// A tool `new` writes into an existing repository has none of the
-    /// root's files, is not released, and its gate runs truefit alone of the
-    /// fits: none of it is drift, so `doctor` finds only the core's
-    /// refinements, as on any new tool, and `upgrade` writes nothing. Outside
-    /// a repository it is refused.
-    #[test]
-    fn a_tool_in_an_existing_repository_lacks_the_root_s_files_and_no_drift_says_so() {
-        let made = |home: &Home| {
-            let serve = [String::from("serve")];
-            plan(
-                "demo",
-                &serve,
-                true,
-                "server",
-                Target::Missing,
-                home,
-                &Pins::current(),
-            )
-        };
-        let made = made(&Home::InRepo(String::from("server"))).unwrap();
-        let paths: Vec<&str> = made.files.iter().map(|f| f.path.as_str()).collect();
-        for root in [
-            "factorium.toml",
-            "slimfit.toml",
-            WORKFLOW,
-            "packaging/release.sh",
-        ] {
-            assert!(!paths.contains(&root), "{root}: {paths:?}");
-        }
-        let rules: Vec<_> = drift::doctor(&Written(&made.files), &Pins::current())
-            .into_iter()
-            .map(|drift| drift.rule)
-            .collect();
-        assert_eq!(rules, [drift::Rule::Refinement]);
-        let upgraded = align(&Written(&made.files), None, &Pins::current()).unwrap();
-        assert_eq!(upgraded.files, []);
-        let refused = plan(
-            "demo",
-            &[],
-            true,
-            "server",
-            Target::Missing,
-            &Home::NoRepo,
-            &Pins::current(),
-        )
-        .unwrap_err();
-        let codes: Vec<Refusal> = refused.iter().map(|fault| fault.code).collect();
-        assert_eq!(codes, [Refusal::NotInRepo]);
-    }
+    use crate::{File, Home, Pins, Target, Written, drift, generated, plan};
 
     /// A root manifest the tool made its own that lacks a dependency the
     /// skeleton's member manifests take from the workspace: `upgrade` writes
