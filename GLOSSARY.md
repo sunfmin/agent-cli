@@ -116,6 +116,10 @@ _Avoid_: banner, marker
 Every command prints exactly one JSON object on stdout; a failure is `{"error": "…"}` and a non-zero exit.
 _Avoid_: output format, protocol
 
+**Format**:
+What an answer another program reads says it is: its kind, `<tool>.<answer>`, and its version, printed beside its fields; the reader refuses any other.
+_Avoid_: schema, envelope
+
 **Skeleton**:
 The files `agent-cli new` writes for a new tool: its workspace, gate and agent-cli.toml, each from an embedded template, versioned as a whole.
 _Avoid_: scaffold, boilerplate, template (a template is one file of it)

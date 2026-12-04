@@ -386,13 +386,16 @@ fn raw_stdin(tree: &impl Tree) -> Vec<Drift> {
         let parsed = code.split([';', '{', '}']).any(|statement| {
             let reads = statement.contains("stdin");
             if reads && let Some((bound, _)) = statement.trim_start().split_once('=') {
-                let bound = bound.strip_prefix("let").unwrap_or_default();
-                from_stdin.extend(identifiers(bound).filter(|name| *name != "mut"));
+                from_stdin.extend(identifiers(bound));
             }
             let parses = ["serde_json::from_", "from_reader(", "from_slice("]
                 .iter()
                 .any(|call| statement.contains(call));
-            parses && (reads || identifiers(statement).any(|name| from_stdin.contains(&name)))
+            parses
+                && (reads
+                    || identifiers(statement)
+                        .iter()
+                        .any(|name| from_stdin.contains(name)))
         });
         if parsed {
             drifts.push(Drift::new(
@@ -408,10 +411,26 @@ fn raw_stdin(tree: &impl Tree) -> Vec<Drift> {
     drifts
 }
 
-/// The identifiers of `code`, keywords among them.
-fn identifiers(code: &str) -> impl Iterator<Item = &str> {
-    code.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .filter(|word| word.starts_with(|c: char| c.is_alphabetic() || c == '_'))
+/// The identifiers of `code` but `let` and `mut`, the words of a binding.
+fn identifiers(code: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let mut start = None;
+    for (at, c) in code.char_indices().chain([(code.len(), ' ')]) {
+        let word = c.is_alphanumeric() || c == '_';
+        match start {
+            None if word => start = Some(at),
+            Some(from) if !word => {
+                start = None;
+                let found = code.get(from..at).unwrap_or_default();
+                let ident = !found.starts_with(|c: char| c.is_ascii_digit());
+                if ident && !matches!(found, "let" | "mut") {
+                    words.push(found);
+                }
+            }
+            _ => {}
+        }
+    }
+    words
 }
 
 /// The rules `record` departs from validly; a drift for each departure that
