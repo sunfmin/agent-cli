@@ -3,9 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use agent_cli_runtime_pure::{
-    Cancel, Db, LEASE_MS, OCTETS, Places, Refusal, Replay, Status, admit, api_item, beat_ms,
-    cancel, cap, content_type_of, default_cap, env_name, job_to_take, lease_ms, listen, may_start,
-    next_step, path_of, replay, resume, route, status_of, store_path, store_url, waited,
+    Cancel, Db, LEASE_MS, Network, OCTETS, Places, Refusal, Replay, Status, admit, api_item,
+    beat_ms, cancel, cap, client_ip, content_type_of, default_cap, env_name, job_to_take, lease_ms,
+    listen, may_start, next_step, path_of, replay, resume, route, status_of, store_path, store_url,
+    waited,
 };
 use agent_help::Table;
 
@@ -149,6 +150,12 @@ fn every_refusal() -> Vec<Refusal> {
         Refusal::BadCredential { message: s() },
         Refusal::CredentialExpired { message: s() },
         Refusal::Forbidden { message: s() },
+        Refusal::RefreshReused,
+        Refusal::NoSessionKeys { env: s() },
+        Refusal::BadSessionKeys {
+            env: s(),
+            message: s(),
+        },
         Refusal::UnknownPath {
             method: s(),
             path: s(),
@@ -215,8 +222,9 @@ fn every_refusal_has_its_code_status_message_and_fix() {
     assert_eq!(
         statuses,
         [
-            409, 400, 400, 500, 400, 500, 400, 400, 503, 401, 401, 401, 403, 404, 400, 413, 400,
-            502, 502, 404, 409, 409, 409, 409, 409, 400, 400, 499, 400, 400, 400, 400
+            409, 400, 400, 500, 400, 500, 400, 400, 503, 401, 401, 401, 403, 401, 500, 500, 404,
+            400, 413, 400, 502, 502, 404, 409, 409, 409, 409, 409, 400, 400, 499, 400, 400, 400,
+            400
         ]
     );
     assert_eq!(status_of("a_tool_s_own"), 500);
@@ -240,6 +248,9 @@ fn every_refusal_has_its_code_status_message_and_fix() {
             "the request's credential is not one the server knows: s | log in again for a credential the server knows",
             "the request's credential expired: s | log in again, or renew the credential as the tool's help says",
             "the caller may not do this: s | call it as a caller allowed to, as the tool's help says",
+            "the refresh token was used before, so someone else holds a copy: its session was ended | log in again; if no one else should hold the token, find where it leaked",
+            "no s gives the session signing keys | set s to `<id>=<key>`, the key 32 random bytes in base64 (`openssl rand -base64 32`), from the tool's secrets",
+            "s is not a list of session signing keys: s | set s to `<id>=<key>`, comma-separated, the signing key first, each key at least 32 bytes in base64",
             "no command answers s s | POST to one of the paths `<name> help api` lists",
             "the request is not one this tool reads: s | send the request the tool's own client sends: run the same command with --server",
             "s is larger than the 9 bytes it may be | give one of at most 9 bytes",
@@ -420,4 +431,34 @@ fn a_file_s_content_type_is_what_its_extension_says_else_octets() {
     ] {
         assert_eq!(content_type_of(name), expected, "{name}");
     }
+}
+
+#[test]
+fn a_network_s_prefix_is_at_most_its_address_s_bits() {
+    for given in ["10.0.0.0/32", "10.0.0.0/0", "fd00::/128", "fd00::/0", "::1"] {
+        assert!(Network::parse(given).is_ok(), "{given}");
+    }
+    for given in ["10.0.0.0/33", "fd00::/129", "10.0.0.0/x", "the balancer"] {
+        assert_eq!(
+            Network::parse(given),
+            Err(Refusal::BadProxy {
+                given: given.to_owned()
+            }),
+            "{given}"
+        );
+    }
+}
+
+#[test]
+fn a_v6_network_holds_the_v6_addresses_under_its_prefix() {
+    let network = Network::parse("fd00::/16").unwrap();
+    assert!(network.contains("fd00::7".parse().unwrap()));
+    assert!(!network.contains("fe00::7".parse().unwrap()));
+    assert!(!network.contains("10.0.0.1".parse().unwrap()));
+    // A trusted v6 proxy's forwarded address is the client.
+    let peer = "fd00::1".parse().unwrap();
+    assert_eq!(
+        client_ip(peer, Some("203.0.113.9"), &[network]),
+        "203.0.113.9".parse::<std::net::IpAddr>().unwrap()
+    );
 }

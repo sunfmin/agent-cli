@@ -1,7 +1,7 @@
 [package]
 name = "agent-cli-runtime"
 version = "0.1.0"
-description = "What every agent-cli tool would otherwise write again: its SQLite store (db) or its Postgres one (postgres), its HTTP server and client (serve), its jobs (jobs), its NDJSON streams (stream) and its reader of another command's answer (input)"
+description = "What every agent-cli tool would otherwise write again: its SQLite store (db) or its Postgres one (postgres), its HTTP server and client (serve), its jobs (jobs), its NDJSON streams (stream), its users' sessions (session) and its reader of another command's answer (input)"
 publish = false
 edition.workspace = true
 license.workspace = true
@@ -24,6 +24,13 @@ jobs = ["job-command", "stream"]
 # (a build without `db`) sends a server whose tool has `jobs`.
 job-command = ["dep:clap", "clap/derive"]
 stream = ["dep:serde_json"]
+# Sessions: short access tokens, rotated refresh tokens, revokes, in the
+# tool's store, `db`'s or `postgres`'s, which it takes beside it, and the
+# authenticator of a server that issues them.
+session = ["session-command", "serve", "dep:base64", "dep:getrandom", "dep:hmac", "dep:sha2"]
+# The `session` command and its answers alone, without a store: what a
+# client sends a server whose tool has `session`.
+session-command = ["dep:clap", "clap/derive"]
 # The one reader of another command's answer, and the stamp its producer
 # prints it with.
 input = ["dep:serde_json"]
@@ -47,6 +54,12 @@ signal-hook = { version = "0.3", default-features = false, optional = true }
 # The chunked bodies of a stream's client: tiny_http's own decoder.
 chunked_transfer = { version = "1.5", optional = true }
 ureq = { version = "3.5", default-features = false, optional = true }
+# A session's tokens: an access token is signed with HMAC-SHA256 and
+# written in base64url, a refresh token is random bytes kept as their hash.
+base64 = { version = "0.22", optional = true }
+getrandom = { version = "0.4", optional = true }
+hmac = { version = "0.13", optional = true }
+sha2 = { version = "0.11", optional = true }
 
 # `notes`, the tool its tests run: a tool wired to the runtime as one with
 # every feature is.
@@ -63,7 +76,7 @@ bench = false
 # tests/openapi, not the network.
 boon = "0.6"
 # Its own tests run with every feature, the test tool's included.
-agent-cli-runtime = { path = ".", features = ["db", "postgres", "cluster", "serve", "jobs", "stream", "input"] }
+agent-cli-runtime = { path = ".", features = ["db", "postgres", "cluster", "serve", "jobs", "stream", "input", "session"] }
 clap = { version = "4.5", features = ["derive"] }
 rusqlite = "=0.42.0"
 serde_json = "1"

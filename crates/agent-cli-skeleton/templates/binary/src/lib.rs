@@ -19,6 +19,9 @@ use std::{
 // {{#jobs}}
 use agent_cli_runtime::jobs::{JobCommand, Wait};
 // {{/jobs}}
+// {{#session}}
+use agent_cli_runtime::session::SessionCommand;
+// {{/session}}
 // {{#stream|jobs}}
 use agent_cli_runtime::stream;
 // {{/stream|jobs}}
@@ -29,10 +32,18 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, error::ErrorKind}
 // {{#db|postgres}}
 use {{crate}}_core::Added;
 // {{/db|postgres}}
+// {{#session}}
+#[cfg(feature = "local")]
+use {{crate}}_core::Caller;
+// {{/session}}
 // {{#serve}}
 #[cfg(feature = "remote")]
 use {{crate}}_core::SERVER;
 // {{/serve}}
+// {{#session}}
+#[cfg(feature = "remote")]
+use {{crate}}_core::TOKEN;
+// {{/session}}
 use {{crate}}_core::{Answer, Refusal, Request};
 #[cfg(feature = "local")]
 use {{crate}}_service as service;
@@ -104,6 +115,12 @@ struct Global {
     #[arg(long, global = true, env = SERVER, value_name = "URL", verbatim_doc_comment)]
     server: Option<String>,
     // {{/serve}}
+    // {{#session}}
+    /// The access token `login` or `session refresh` answered, sent to the server as `Authorization: Bearer <token>`; else the environment variable the manual names here.
+    #[cfg(feature = "remote")]
+    #[arg(long, global = true, env = TOKEN, hide_env_values = true, verbatim_doc_comment)]
+    token: Option<String>,
+    // {{/session}}
 }
 // {{/db|postgres|serve}}
 
@@ -189,14 +206,48 @@ enum Command {
         every: u64,
     },
     // {{/stream}}
+    // {{#session}}
+    /// Issues a user a session: a write, irreversible.
+    ///
+    /// It answers `{"user", "access", "access_expires", "refresh", "refresh_expires", "changed": true, "undo": null, "irreversible"}`: send the access token as `--token`, and trade the refresh token for the next pair with `{{name}} session refresh`. This login verifies no one, so only the operator runs it, in this process; served, it is refused `forbidden`.
+    #[command(next_help_heading = "Run by the operator", verbatim_doc_comment)]
+    Login {
+        /// The user's id.
+        #[arg(long, verbatim_doc_comment)]
+        user: String,
+    },
+    /// Refreshes, ends and revokes sessions.
+    #[command(
+        subcommand,
+        next_help_heading = "Run by the agent",
+        verbatim_doc_comment
+    )]
+    Session(SessionCommand),
+    /// Answers who calls: the operator in this process, served the user whose access token it sent.
+    ///
+    /// It answers `{"whoami": "operator"}`, or `{"whoami": {"user": "<id>"}}`.
+    #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
+    Whoami,
+    // {{/session}}
     // {{#serve}}
     /// Serves every command over HTTP until it is killed.
     ///
-    /// It prints `{"serving": "http://<address>"}` once it listens, then answers each `POST` of a command's `Request` to its path with its `Answer`: `{{name}} help api` lists the paths. It listens only on loopback.
+    /// It prints `{"serving": "http://<address>"}` once it listens, then answers each `POST` of a command's `Request` to its path with its `Answer`: `{{name}} help api` lists the paths.
+    // {{^session}}
+    /// It listens only on loopback.
+    // {{/session}}
+    // {{#session}}
+    /// Every command but `session refresh` and `session logout` needs a caller's access token, `Authorization: Bearer <token>`; the signing keys are `{{env}}SESSION_KEYS`'s (`agent-cli help sessions`).
+    // {{/session}}
     #[cfg(feature = "serve")]
     #[command(next_help_heading = "Run by the operator", verbatim_doc_comment)]
     Serve {
+        // {{^session}}
         /// The loopback address and port to listen on; port 0 takes a free one.
+        // {{/session}}
+        // {{#session}}
+        /// The address and port to listen on; port 0 takes a free one.
+        // {{/session}}
         #[arg(long, default_value = "127.0.0.1:7878", verbatim_doc_comment)]
         listen: String,
     },
@@ -320,6 +371,11 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         Ok(cli) => cli,
         Err(error) => return usage(error),
     };
+    // {{#session}}
+    // A command run in this process is its operator's.
+    #[cfg(feature = "local")]
+    let operator = Caller::Operator;
+    // {{/session}}
     // {{#db|postgres}}
     #[cfg(feature = "local")]
     let process = service::Process {
@@ -345,14 +401,26 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
     // {{/db|postgres}}
     // {{#db|postgres}}
     // {{^stream|jobs}}
+    // {{^session}}
     #[cfg(feature = "local")]
     let local = |request| service::handle(&process, request);
+    // {{/session}}
+    // {{#session}}
+    #[cfg(feature = "local")]
+    let local = |request| service::handle(&process, &operator, request);
+    // {{/session}}
     // {{/stream|jobs}}
     // {{#stream|jobs}}
     #[cfg(feature = "local")]
     let local = |request| {
         let (input, output) = (&mut io::empty(), &mut io::sink());
+        // {{^session}}
         service::handle(&process, request, input, &mut stream::Events::to(output))
+        // {{/session}}
+        // {{#session}}
+        let events = &mut stream::Events::to(output);
+        service::handle(&process, &operator, request, input, events)
+        // {{/session}}
     };
     // {{/stream|jobs}}
     // {{/db|postgres}}
@@ -364,8 +432,17 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         #[cfg(feature = "remote")]
         if let Some(server) = &cli.global.server {
             let path = agent_cli_runtime::serve::Api::path(&matches);
+            // {{^session}}
             return agent_cli_runtime::serve::call(server, &path, &request)
                 .unwrap_or_else(Answer::from);
+            // {{/session}}
+            // {{#session}}
+            let token = cli.global.token.as_deref();
+            return authorized(token, |headers| {
+                agent_cli_runtime::serve::call_with(server, &path, &request, headers)
+            })
+            .unwrap_or_else(Answer::from);
+            // {{/session}}
         }
         local(request)
     };
@@ -389,7 +466,12 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
     let here = |request| {
         let (input, output) = (&mut io::stdin().lock(), &mut io::stdout());
         Printed::Done(stream::here(input, output, |input, events| {
+            // {{^session}}
             service::handle(&process, request, input, events)
+            // {{/session}}
+            // {{#session}}
+            service::handle(&process, &operator, request, input, events)
+            // {{/session}}
         }))
     };
     // {{/db|postgres}}
@@ -402,7 +484,16 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         if let Some(server) = &cli.global.server {
             let path = agent_cli_runtime::serve::Api::path(&matches);
             let output = &mut io::stdout();
+            // {{^session}}
             let code = stream::call::<_, Answer>(server, &path, &request, io::stdin(), output);
+            // {{/session}}
+            // {{#session}}
+            let token = cli.global.token.as_deref();
+            let code = authorized(token, |headers| {
+                let input = io::stdin();
+                stream::call_with::<_, Answer>(server, &path, &request, headers, input, output)
+            });
+            // {{/session}}
             return Printed::Done(code);
         }
         here(request)
@@ -466,6 +557,11 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         // {{#stream}}
         Command::Count { every } => return streamed(Request::Count { every }),
         // {{/stream}}
+        // {{#session}}
+        Command::Login { user } => Request::Login { user },
+        Command::Session(command) => Request::Session(command),
+        Command::Whoami => Request::Whoami,
+        // {{/session}}
         // {{#serve}}
         #[cfg(feature = "serve")]
         // {{^db|postgres}}
@@ -489,10 +585,19 @@ fn serve(listen: &str) -> Printed {
 // {{#db|postgres}}
 fn serve(process: service::Process, listen: &str) -> Printed {
 // {{/db|postgres}}
+    // {{^session}}
     let server = match agent_cli_runtime::serve::Server::bind(listen) {
         Ok(server) => server,
         Err(refusal) => return Printed::Answer(refusal.into()),
     };
+    // {{/session}}
+    // {{#session}}
+    let guarded = |bearer| agent_cli_runtime::serve::Server::guarded(listen, bearer);
+    let server = match service::bearer(&process).and_then(guarded) {
+        Ok(server) => server,
+        Err(refusal) => return Printed::Answer(refusal.into()),
+    };
+    // {{/session}}
     let serving = format!("http://{}", server.address());
     // {{^jobs}}
     let first = Answer::Serving { serving };
@@ -514,6 +619,7 @@ fn serve(process: service::Process, listen: &str) -> Printed {
     // {{/stream}}
     // {{/db|postgres}}
     // {{#db|postgres}}
+    // {{^session}}
     // {{^stream|jobs}}
     server.run(&api(), move |request| service::handle(&process, request));
     // {{/stream|jobs}}
@@ -522,10 +628,45 @@ fn serve(process: service::Process, listen: &str) -> Printed {
         service::handle(&process, request, input, events)
     });
     // {{/stream|jobs}}
+    // {{/session}}
+    // {{#session}}
+    // {{^stream|jobs}}
+    server.run_as(&api(), move |call, request| {
+        service::handle(&process, &caller(call), request)
+    });
+    // {{/stream|jobs}}
+    // {{#stream|jobs}}
+    server.run_streams_as(&api(), move |call, request, input, events| {
+        service::handle(&process, &caller(call), request, input, events)
+    });
+    // {{/stream|jobs}}
+    // {{/session}}
     // {{/db|postgres}}
     Printed::Done(0)
 }
 // {{/serve}}
+// {{#session}}
+
+/// Who calls a served command: the user its access token names, or anyone,
+/// for an open one.
+#[cfg(feature = "serve")]
+fn caller(call: &agent_cli_runtime::serve::Call<Option<String>>) -> Caller {
+    match &call.identity {
+        Some(user) => Caller::User(user.clone()),
+        None => Caller::Anyone,
+    }
+}
+
+/// What `send` answers, given the header that carries `token`, the
+/// client's access token, if it has one.
+#[cfg(feature = "remote")]
+fn authorized<T>(token: Option<&str>, send: impl FnOnce(&[(&str, &str)]) -> T) -> T {
+    match token {
+        Some(token) => send(&[("Authorization", &format!("Bearer {token}"))]),
+        None => send(&[]),
+    }
+}
+// {{/session}}
 
 /// The answer to arguments clap refused.
 fn usage(error: clap::Error) -> Printed {

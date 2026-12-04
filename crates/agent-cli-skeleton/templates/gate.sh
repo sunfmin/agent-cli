@@ -32,19 +32,30 @@ sh tests/postgres.sh >/dev/null
 
 cargo clippy --workspace --all-targets --quiet -- -D warnings
 
+# {{^in_repo}}
 # The documents: each registered under its kind, within its budget, and what
 # it points at there (`docfit check --help`).
 docfit check
+# {{/in_repo}}
 
 # Each stand-in truefit.toml declares answers its cases (`truefit --help`,
 # "truefit contract"); with none declared yet, the first one declared is
 # held here.
 truefit contract
 
+# {{^in_repo}}
 # The tests, the real binary's among them, run by slimfit in place of
 # `cargo nextest run`: it holds the change to its baseline (`slimfit help
 # factorium`).
 slimfit check
+# {{/in_repo}}
+# {{#in_repo}}
+# The tests, the real binary's among them. slimfit and docfit keep their
+# configuration and baselines at the repository's root, whose gate runs this
+# one, then `docfit check` and `slimfit check` once for the whole repository:
+# slimfit runs these tests again there, measured against its baseline.
+cargo nextest run --workspace
+# {{/in_repo}}
 # {{#serve}}
 
 # The three builds of the one binary: all-in-one and the client, which links
@@ -79,12 +90,24 @@ trap 'test -z "$server" || { kill "$server" && wait "$server"; } 2>/dev/null || 
 cargo build --quiet -p {{name}} --no-default-features --features serve
 cp "${CARGO_TARGET_DIR:-target}/debug/{{name}}" "$served/{{name}}"
 # {{^postgres}}
-"$served/{{name}}" serve --listen 127.0.0.1:0 --db "$served/store.db" >"$served/serving" &
+store="$served/store.db"
 # {{/postgres}}
 # {{#postgres}}
 store=$(sh tests/postgres.sh start "$served/pg")
-"$served/{{name}}" serve --listen 127.0.0.1:0 --db "$store" >"$served/serving" &
 # {{/postgres}}
+# {{#session}}
+# The server's own signing key, made for this run; the tests are sent with
+# a session the operator issues in this process, on the server's store.
+{{env}}SESSION_KEYS="gate=$(openssl rand -base64 32)"
+export {{env}}SESSION_KEYS
+{{env}}TOKEN=$("$served/{{name}}" login --user gate --db "$store" | sed -n 's/.*"access":"\([^"]*\)".*/\1/p')
+if [ -z "${{env}}TOKEN" ]; then
+    echo "gate: {{name}} login issued no session" >&2
+    exit 1
+fi
+export {{env}}TOKEN
+# {{/session}}
+"$served/{{name}}" serve --listen 127.0.0.1:0 --db "$store" >"$served/serving" &
 server=$!
 for _ in $(seq 100); do
     grep -q serving "$served/serving" && break

@@ -75,9 +75,9 @@ pub fn here<A: Serialize + Outcome>(
 }
 
 #[cfg(feature = "serve")]
-pub use http::call;
-#[cfg(feature = "serve")]
 pub(crate) use http::serve;
+#[cfg(feature = "serve")]
+pub use http::{call, call_with};
 
 /// A stream over HTTP/1.1: both bodies chunked, read and written at once,
 /// which `ureq` cannot do, so the client is the socket's own.
@@ -113,6 +113,25 @@ mod http {
         Q: Serialize,
         A: Serialize + DeserializeOwned + Outcome + From<Refused>,
     {
+        call_with::<Q, A>(server, path, request, &[], input, output)
+    }
+
+    /// Carries a stream command as [`call`] does, with `headers` besides,
+    /// such as `("Authorization", "Bearer <token>")` to a guarded server:
+    /// each name and value one line of the request's head, but one holding
+    /// a line break, which is not sent.
+    pub fn call_with<Q, A>(
+        server: &str,
+        path: &str,
+        request: &Q,
+        headers: &[(&str, &str)],
+        input: impl Read + Send + 'static,
+        output: &mut dyn Write,
+    ) -> u8
+    where
+        Q: Serialize,
+        A: Serialize + DeserializeOwned + Outcome + From<Refused>,
+    {
         let unreachable = |message: String| Refusal::Unreachable {
             server: server.to_owned(),
             message,
@@ -125,9 +144,16 @@ mod http {
                 let sending = socket
                     .try_clone()
                     .map_err(|error| unreachable(error.to_string()))?;
+                let extra: String = headers
+                    .iter()
+                    .filter(|(name, value)| {
+                        !(name.contains(['\r', '\n']) || value.contains(['\r', '\n']))
+                    })
+                    .map(|(name, value)| format!("{name}: {value}\r\n"))
+                    .collect();
                 let head = format!(
                     "POST {path} HTTP/1.1\r\nHost: {authority}\r\nContent-Type: {NDJSON}\r\n\
-                     Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+                     Transfer-Encoding: chunked\r\nConnection: close\r\n{extra}\r\n"
                 );
                 let mut line = serde_json::to_vec(request).unwrap_or_default();
                 line.push(b'\n');

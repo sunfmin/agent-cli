@@ -38,6 +38,15 @@ const ADDED: &str = "{{name}}.added";
 /// The tool's name, the first word of each line of an `undo`.
 const NAME: &str = "{{name}}";
 // {{/db|postgres}}
+// {{#session}}
+
+/// The environment variable that holds the session signing keys, and a
+/// test's: one key, 32 bytes in base64. A server has its own.
+const KEYS: (&str, &str) = (
+    "{{env}}SESSION_KEYS",
+    "test=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+);
+// {{/session}}
 // {{#db}}
 
 /// A store of one test's own, in a directory removed when it ends; the
@@ -96,6 +105,9 @@ fn binary(args: &[&str]) -> Command {
 fn binary(store: &Store, args: &[&str]) -> Command {
     let mut command = Command::new(BINARY);
     command.args(args).env(DB, store.db());
+    // {{#session}}
+    command.env(KEYS.0, KEYS.1);
+    // {{/session}}
     command
 }
 // {{/db|postgres}}
@@ -359,6 +371,45 @@ fn count_prints_an_event_each_line_then_its_answer() {
     );
 }
 // {{/stream}}
+// {{#session}}
+
+#[test]
+fn a_refresh_token_used_twice_ends_its_session() {
+    let store = Store::new("session");
+    if std::env::var_os("{{env}}SERVER").is_some() {
+        // Served, the pattern's login is the operator's alone, and the
+        // caller is the user of the token `gate.sh` issued.
+        let (refused, code) = run(binary(&store, &["login", "--user", "ada"]));
+        let refusal = (refused["faults"][0]["code"].clone(), code);
+        assert_eq!(refusal, (serde_json::json!("forbidden"), 1), "{refused}");
+        let (whoami, code) = run(binary(&store, &["whoami"]));
+        assert!(whoami["whoami"]["user"].is_string(), "{whoami}");
+        assert_eq!(code, 0);
+        return;
+    }
+    let (issued, code) = run(binary(&store, &["login", "--user", "ada"]));
+    assert_eq!(
+        (issued["user"].as_str(), code),
+        (Some("ada"), 0),
+        "{issued}"
+    );
+    let refresh = issued["refresh"].as_str().expect("its refresh token");
+    let args = ["session", "refresh", "--refresh", refresh];
+    let refreshed = || run(binary(&store, &args));
+    let (next, code) = refreshed();
+    assert_eq!((next["user"].as_str(), code), (Some("ada"), 0), "{next}");
+    assert_ne!(next["refresh"], issued["refresh"]);
+    let (reused, code) = refreshed();
+    let refusal = (reused["faults"][0]["code"].clone(), code);
+    assert_eq!(
+        refusal,
+        (serde_json::json!("refresh_reused"), 1),
+        "{reused}"
+    );
+    let whoami = run(binary(&store, &["whoami"]));
+    assert_eq!(whoami, (serde_json::json!({ "whoami": "operator" }), 0));
+}
+// {{/session}}
 // {{#serve}}
 
 /// Only a build with `serve` or `remote` has the HTTP API: `gate.sh` runs it

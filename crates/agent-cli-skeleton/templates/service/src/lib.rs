@@ -22,6 +22,13 @@
 //! `count` is a stream: it reads its input a chunk at a time and emits an
 //! event as it goes.
 // {{/stream}}
+// {{#session}}
+//!
+//! `login` issues a user a session, kept in the store with
+//! `agent_cli_runtime::session::Sessions`, and `session` refreshes, ends and
+//! revokes them; a server verifies a caller's access token with
+//! [`bearer`].
+// {{/session}}
 
 // {{#stream|jobs}}
 use std::io::BufRead;
@@ -44,6 +51,9 @@ use agent_cli_runtime::jobs::{JobCommand, Jobs, Steps};
 // {{#postgres}}
 use agent_cli_runtime::pg::Store;
 // {{/postgres}}
+// {{#session}}
+use agent_cli_runtime::session::{Bearer, Reply, SessionCommand, Sessions};
+// {{/session}}
 // {{#stream|jobs}}
 use agent_cli_runtime::stream::Events;
 // {{/stream|jobs}}
@@ -57,6 +67,9 @@ use postgres::{GenericClient, Transaction};
 
 // Apart from the imports above, so its place does not hang on the name.
 // {{/db|postgres|stream}}
+// {{#session}}
+use {{crate}}_core::Caller;
+// {{/session}}
 // {{#db|postgres}}
 use {{crate}}_core::{Added, BINARY, Finding, STEPS};
 // {{/db|postgres}}
@@ -92,11 +105,19 @@ pub fn handle(request: Request, input: &mut dyn BufRead, events: &mut Events<'_>
 // {{/db|postgres}}
 // {{#db|postgres}}
 // {{^stream|jobs}}
+// {{^session}}
 pub fn handle(process: &Process, request: Request) -> Answer {
+// {{/session}}
+// {{#session}}
+pub fn handle(process: &Process, caller: &Caller, request: Request) -> Answer {
+// {{/session}}
 // {{/stream|jobs}}
 // {{#stream|jobs}}
 pub fn handle(
     process: &Process,
+    // {{#session}}
+    caller: &Caller,
+    // {{/session}}
     request: Request,
     input: &mut dyn BufRead,
     events: &mut Events<'_>,
@@ -148,6 +169,13 @@ pub fn handle(
         // {{#stream}}
         Request::Count { every } => count(input, events, every).unwrap_or_else(Answer::from),
         // {{/stream}}
+        // {{#session}}
+        Request::Login { user } => login(process, caller, &user).unwrap_or_else(Answer::from),
+        Request::Session(command) => session(process, caller, command),
+        Request::Whoami => Answer::Whoami {
+            whoami: caller.clone(),
+        },
+        // {{/session}}
     }
 }
 // {{#db|postgres}}
@@ -410,6 +438,56 @@ fn fill(process: &Process, steps: &mut Steps, events: &mut Events<'_>) -> Result
     Ok(Answer::Filled { filled })
 }
 // {{/jobs}}
+// {{#session}}
+
+/// The tool's sessions, in its store, signed with the keys of
+/// `{{env}}SESSION_KEYS`.
+fn sessions(process: &Process) -> Result<Sessions, Refusal> {
+    // {{#db}}
+    Sessions::new(BINARY, process.db.as_deref(), STEPS, None)
+    // {{/db}}
+    // {{#postgres}}
+    Sessions::postgres(BINARY, process.db.as_deref(), STEPS, None)
+    // {{/postgres}}
+}
+
+/// The authenticator of `serve`: a caller is the user its access token
+/// names; `session refresh` and `session logout` are open to anyone.
+pub fn bearer(process: &Process) -> Result<Bearer, Refusal> {
+    Ok(sessions(process)?.bearer(&[]))
+}
+
+/// `login`: issues `user` a session. The pattern verifies no one, so only
+/// the operator, in this process, may: the tool's own login verifies its
+/// user (a password, a code sent to them) before it issues, and lists its
+/// path as open to `bearer` (`agent-cli help sessions`).
+fn login(process: &Process, caller: &Caller, user: &str) -> Result<Answer, Refusal> {
+    if *caller != Caller::Operator {
+        return Err(Refusal::Forbidden {
+            message: String::from("only the operator issues sessions with this login"),
+        });
+    }
+    let issued = sessions(process)?.issue(user)?;
+    Ok(Answer::from(Reply::Issued(issued)))
+}
+
+/// A `session` command: a user may revoke only their own sessions, and
+/// the operator anyone's; a refresh and a logout carry their proof.
+fn session(process: &Process, caller: &Caller, command: SessionCommand) -> Answer {
+    if let SessionCommand::Revoke { user, .. } = &command {
+        let own = matches!(caller, Caller::User(id) if id == user);
+        if !own && *caller != Caller::Operator {
+            return Answer::from(Refusal::Forbidden {
+                message: format!("only {user} or the operator may revoke {user}'s sessions"),
+            });
+        }
+    }
+    match sessions(process) {
+        Ok(sessions) => sessions.answer(command),
+        Err(refusal) => refusal.into(),
+    }
+}
+// {{/session}}
 // {{#stream}}
 
 /// `count`: the lines and bytes of `input`, read a chunk at a time, an

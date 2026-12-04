@@ -6,7 +6,7 @@
 //! change as a diff. Run again, it writes nothing more.
 
 use crate::{
-    Capability, Fault, File, Finding, History, Name, Pins, Plan, Refusal, Tree, VERSION,
+    Capability, Fault, File, Finding, History, Name, Pins, Plan, Refusal, Shape, Tree, VERSION,
     capabilities, diff, drift, files, generated,
     generated::State,
     headed,
@@ -52,6 +52,14 @@ impl Tool {
     /// Its name, as the templates fill it.
     pub(crate) fn name(&self) -> Name<'_> {
         Name(&self.name)
+    }
+
+    /// What it chose beyond its capabilities, as its record says.
+    fn shape(&self) -> Shape {
+        Shape {
+            release: self.record.release,
+            in_repo: self.record.in_repo,
+        }
     }
 }
 
@@ -121,10 +129,9 @@ pub(crate) fn survey(
     now: &[Capability],
     pins: &Pins,
 ) -> Vec<Surveyed> {
-    let release = tool.record.release;
-    let current = headed(files(&tool.name(), now, release, pins));
+    let current = headed(files(&tool.name(), now, tool.shape(), pins));
     let manifest = tree.read("Cargo.toml").unwrap_or_default();
-    let then = files(&tool.name(), &tool.chosen, release, &pinned(&manifest));
+    let then = files(&tool.name(), &tool.chosen, tool.shape(), &pinned(&manifest));
     let unheaded = tool.record.skeleton.unwrap_or(VERSION) < HEADED_SINCE;
     let mut surveyed = Vec::new();
     for file in current {
@@ -214,11 +221,10 @@ pub fn align(
         files: Vec::new(),
         findings: Vec::new(),
     };
-    let release = tool.record.release;
     let then_pins = pinned(&manifest);
     // What this skeleton writes, at the pins the tool holds: a pin that moved
     // is a finding of its own (`drift::pins`).
-    let at_then_pins = files(&tool.name(), &now, release, &then_pins);
+    let at_then_pins = files(&tool.name(), &now, tool.shape(), &then_pins);
     let mut generated = Vec::new();
     let surveyed = survey(tree, &tool, &now, pins);
     let workspace = drift::workspace(tree, &surveyed);
@@ -236,7 +242,7 @@ pub fn align(
                     (true, Some(_)) => written_at(
                         &tool.name(),
                         &tool.chosen,
-                        release,
+                        tool.shape(),
                         &then_pins,
                         skeleton,
                         history,
@@ -253,7 +259,7 @@ pub fn align(
                         &tool.name(),
                         &tool.chosen,
                         &now,
-                        release,
+                        tool.shape(),
                         &then_pins,
                         &file.path,
                     ),
@@ -284,11 +290,16 @@ pub fn align(
                         "apply `diff`, what `--with {capability}` changes there in what `agent-cli new` writes, {apply}"
                     ),
                     _ => format!(
-                        "bring in by hand what `agent-cli new {}{} --dir <scratch>` writes there",
+                        "bring in by hand what `agent-cli new {}{} --dir <scratch>{}` writes there",
                         tool.name,
                         match new_names.as_slice() {
                             [] => String::new(),
                             names => format!(" --with {}", names.join(",")),
+                        },
+                        if tool.record.in_repo {
+                            " --in-repo"
+                        } else {
+                            ""
                         }
                     ),
                 };
@@ -326,7 +337,7 @@ pub fn align(
 #[cfg(test)]
 mod tests {
     use super::align;
-    use crate::{File, History, Pins, Target, Written, drift, generated, plan};
+    use crate::{File, History, Home, Pins, Target, Written, drift, generated, plan};
 
     /// A machine that holds none of agent-cli's history.
     struct Lacking;
@@ -351,6 +362,7 @@ mod tests {
             true,
             "demo",
             Target::Missing,
+            &Home::Own,
             &Pins::current(),
         )
         .unwrap();
@@ -432,7 +444,16 @@ mod tests {
     #[test]
     fn an_own_file_of_an_older_skeleton_is_a_finding_only_where_this_one_changes_it() {
         let pins = Pins::current();
-        let made = plan("demo", &[], true, "demo", Target::Missing, &pins).unwrap();
+        let made = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &pins,
+        )
+        .unwrap();
         let older = format!("skeleton = {}", crate::VERSION - 1);
         let files: Vec<File> = made
             .files
@@ -495,7 +516,16 @@ mod tests {
     /// file its own: `upgrade` does not write it back, whatever it holds.
     #[test]
     fn a_current_skeleton_s_file_without_its_header_is_the_tool_s_own() {
-        let made = plan("demo", &[], true, "demo", Target::Missing, &Pins::current()).unwrap();
+        let made = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &Pins::current(),
+        )
+        .unwrap();
         let files: Vec<File> = made
             .files
             .into_iter()

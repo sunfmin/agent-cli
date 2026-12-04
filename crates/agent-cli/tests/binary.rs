@@ -549,6 +549,132 @@ fn new_records_with_and_no_release_and_names_what_it_does_not_write() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// `--in-repo` writes the tool into a subdirectory of an existing
+/// repository: nothing at its root, no repository of its own, never
+/// released; what the root needs is answered as findings, and `doctor`
+/// finds none of the root's files missing.
+#[test]
+fn new_in_repo_writes_only_the_subdirectory_and_answers_what_the_root_needs() {
+    let repo = scratch("in-repo");
+    fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let ran = Command::new("git")
+            .args(args)
+            .current_dir(&repo)
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "git {args:?}: {ran:?}");
+        String::from_utf8(ran.stdout).unwrap()
+    };
+    git(&["init", "--quiet"]);
+    fs::write(repo.join("README.md"), "the product\n").unwrap();
+    let server = repo.join("server");
+    let (answer, code) = run_json(&[
+        "new",
+        "demo",
+        "--dir",
+        server.to_str().unwrap(),
+        "--in-repo",
+        "--with",
+        "db",
+    ]);
+    assert_eq!(code, 0, "{answer}");
+    let mut root: Vec<String> = fs::read_dir(&repo)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    root.sort();
+    assert_eq!(root, [".git", "README.md", "server"], "{answer}");
+    for file in [
+        "gate.sh",
+        "verify.sh",
+        "truefit.toml",
+        "README.md",
+        "skills/demo/SKILL.md",
+    ] {
+        assert!(server.join(file).is_file(), "{file}: {answer}");
+    }
+    for file in [
+        ".git",
+        "factorium.toml",
+        "slimfit.toml",
+        "rolesmith.toml",
+        "docfit.toml",
+        ".github",
+        "packaging",
+    ] {
+        assert!(!server.join(file).exists(), "{file}: {answer}");
+    }
+    let toml = fs::read_to_string(server.join("agent-cli.toml")).unwrap();
+    assert!(toml.contains("release = false\n"), "{toml}");
+    assert!(toml.contains("\nin_repo = true\n"), "{toml}");
+    let gate = fs::read_to_string(server.join("gate.sh")).unwrap();
+    assert!(gate.contains("\ntruefit contract\n"), "{gate}");
+    assert!(gate.contains("\ncargo nextest run --workspace\n"), "{gate}");
+    assert!(!gate.contains("\ndocfit check\n"), "{gate}");
+    assert!(!gate.contains("\nslimfit check\n"), "{gate}");
+    // Only the tool's files are staged.
+    let staged = git(&["ls-files"]);
+    assert!(
+        staged.lines().all(|line| line.starts_with("server/")),
+        "{staged}"
+    );
+    assert!(
+        staged.lines().any(|line| line == "server/gate.sh"),
+        "{staged}"
+    );
+    let fixes: Vec<&str> = answer["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| finding["fix"].as_str().unwrap())
+        .collect();
+    for fix in [
+        "add the line `server/gate.sh` to gate.sh at the repository's root",
+        "`root = \"server\"` to slimfit.toml at the repository's root",
+        "run `docfit init` at the repository's root",
+        "`.slimfit/baseline.json` and `.docfit/baseline.json` to `regenerated` under `[gate]`",
+        "`(cd server && truefit next --all) && agent-cli next --all server` to `tasks` under `[idle]`",
+        "run `rolesmith use felix/rust-cli-coder --into claude-code` at the repository's root",
+    ] {
+        assert!(
+            fixes.iter().any(|said| said.contains(fix)),
+            "{fix}: {answer}"
+        );
+    }
+    assert!(!answer.to_string().contains("TAP_REV"), "{answer}");
+    let (doctor, _) = run_json(&["doctor", server.to_str().unwrap()]);
+    let rules: Vec<&str> = doctor["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| finding["rule"].as_str().unwrap())
+        .collect();
+    assert_eq!(rules, ["refinement"], "{doctor}");
+    let (upgrade, code) = run_json(&["upgrade", "--dir", server.to_str().unwrap()]);
+    assert_eq!(code, 0, "{upgrade}");
+    assert_eq!(upgrade["written"], serde_json::json!([]), "{upgrade}");
+    fs::remove_dir_all(&repo).unwrap();
+}
+
+/// `--in-repo` outside any repository is refused, naming why, and writes
+/// nothing.
+#[test]
+fn new_in_repo_outside_a_repository_is_refused() {
+    let dir = scratch("in-no-repo").join("server");
+    let (answer, code) = run_json(&["new", "demo", "--dir", dir.to_str().unwrap(), "--in-repo"]);
+    assert_eq!(code, 1, "{answer}");
+    assert_eq!(answer["faults"][0]["code"], "not_in_repo", "{answer}");
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("is in no git repository"),
+        "{answer}"
+    );
+    assert!(!dir.exists());
+}
+
 #[test]
 fn new_into_an_empty_directory_writes_there() {
     let dir = scratch("empty");
@@ -678,15 +804,17 @@ fn a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40() {
 
 /// The skeleton's Rust is as rustfmt writes it for any name, the shortest
 /// and the longest, and any capabilities: its gate's `cargo fmt --check`
-/// holds whatever the tool is. Its 48 cases run at once, each in its own
+/// holds whatever the tool is. Its 64 cases run at once, each in its own
 /// directory: one after another they were the slowest test of the gate.
 #[test]
 fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
     let names = ["a".to_owned(), format!("{}c", "ab-".repeat(13))];
     std::thread::scope(|scope| {
         for name in &names {
-            // A tool has one store: `db` and `postgres` together are refused.
-            for chosen in (0..32).filter(|chosen| chosen & 3 != 3) {
+            // A tool has one store: `db` and `postgres` together are refused;
+            // `session` brings `serve` and a store, so it is chosen with them.
+            let session = |chosen: usize| chosen & 32 == 0 || chosen & 7 > 4;
+            for chosen in (0..64).filter(|chosen| chosen & 3 != 3 && session(*chosen)) {
                 scope.spawn(move || formatted(name, chosen));
             }
         }
@@ -696,8 +824,8 @@ fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
 /// `new` of `name` with the capabilities whose bits `chosen` sets writes
 /// Rust rustfmt leaves as it is.
 fn formatted(name: &str, chosen: usize) {
-    let capabilities = ["db", "postgres", "serve", "jobs", "stream"];
-    let with: Vec<&str> = (0..5)
+    let capabilities = ["db", "postgres", "serve", "jobs", "stream", "session"];
+    let with: Vec<&str> = (0..6)
         .filter(|bit| chosen & (1 << bit) != 0)
         .map(|bit| capabilities[bit])
         .collect();

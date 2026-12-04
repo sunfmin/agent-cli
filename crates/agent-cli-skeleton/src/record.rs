@@ -1,5 +1,6 @@
 //! A tool's `agent-cli.toml`, the record of what it chose: its name, the
-//! skeleton it was made from, its capabilities, whether it is released, and
+//! skeleton it was made from, its capabilities, whether it is released and
+//! whether it lives in a subdirectory of an existing repository, and
 //! each rule it departs from with the decision that says why. A tool made by
 //! hand has no `skeleton`. Only the form agent-cli writes is read: each value
 //! on its key's line, a string, a number, `true` or `false`, or a list of
@@ -16,6 +17,10 @@ pub struct Record {
     pub with: Vec<String>,
     /// Released unless it says `release = false`.
     pub release: bool,
+    /// Written into a subdirectory of an existing repository, as
+    /// `in_repo = true` says: the repository's root has its own gate, fits'
+    /// configuration, factorium.toml and rolesmith.toml.
+    pub in_repo: bool,
     pub departures: Vec<Departure>,
 }
 
@@ -65,6 +70,7 @@ pub fn parse(text: &str) -> Record {
                 "skeleton" => record.skeleton = value.parse().ok(),
                 "with" => record.with = list(value),
                 "release" => record.release = value != "false",
+                "in_repo" => record.in_repo = value == "true",
                 _ => {}
             }
         }
@@ -157,6 +163,7 @@ mod tests {
                 skeleton: Some(2),
                 with: vec!["db".into(), "jobs".into()],
                 release: false,
+                in_repo: false,
                 departures: vec![
                     Departure {
                         rule: "flux".into(),
@@ -171,6 +178,8 @@ mod tests {
         );
         let bare = parse("with = []\n[other]\nname = \"no\"\n");
         assert_eq!((bare.name, bare.with.len(), bare.release), (None, 0, true));
+        assert!(!bare.in_repo);
+        assert!(parse("release = false\nin_repo = true\n").in_repo);
     }
 
     #[test]

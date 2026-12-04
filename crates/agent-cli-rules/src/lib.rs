@@ -48,6 +48,7 @@ topics! {
     Serve "serve",
     Jobs "jobs",
     Streams "streams",
+    Sessions "sessions",
     Alignment "alignment",
     EveryTool "every-tool",
     Tests "tests",

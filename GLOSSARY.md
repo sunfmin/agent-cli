@@ -77,7 +77,7 @@ What a command answers, the JSON object it prints and the body of its HTTP respo
 _Avoid_: response, result
 
 **Capability**:
-One of `db`, `serve`, `jobs`, `stream`: what a tool chooses beyond the core, recorded in the tool's agent-cli.toml.
+One of `db`, `postgres`, `serve`, `jobs`, `stream`, `session`: what a tool chooses beyond the core, recorded in the tool's agent-cli.toml.
 _Avoid_: plugin, module, extension
 
 **Job**:
@@ -95,6 +95,10 @@ _Avoid_: pipe, feed
 **File parameter**:
 A command's parameter that takes a file: a path locally, `--photo <path>`, and served a part of a `multipart/form-data` body named as the parameter is; `handle` takes the same `File` either way, at most the tool's declared limit.
 _Avoid_: upload, attachment
+
+**Session**:
+A user's access token and refresh token, issued by the tool's login: the access token signed and short, verified by any server sharing the store; the refresh token traded once for the next pair, its whole chain ended when one is used twice.
+_Avoid_: login (the command that issues one), token (one of its two)
 
 **Event**:
 One line of a stream before its answer, `{"event": …}`; a job's events are rows of its database.
@@ -129,7 +133,7 @@ The files `agent-cli new` writes for a new tool: its workspace, gate and agent-c
 _Avoid_: scaffold, boilerplate, template (a template is one file of it)
 
 **Seed**:
-A file `agent-cli new` writes once, unheaded, the tool's own from the start, which `upgrade` never writes: `agent-cli.toml`, `.gitignore`, `factorium.toml`, `slimfit.toml`, `truefit.toml`, the CI workflow.
+A file `agent-cli new` writes once, unheaded, the tool's own from the start, which `upgrade` never writes: `agent-cli.toml`, `.gitignore`, `factorium.toml`, `slimfit.toml`, `truefit.toml`, the CI workflow; a tool written `--in-repo` has the repository root's `factorium.toml`, `slimfit.toml` and CI in place of its own.
 _Avoid_: default, initial file
 
 **Section**:
@@ -141,5 +145,5 @@ A capability's code in the skeleton that is not the tool's own, such as `db`'s t
 _Avoid_: sample, example, demo
 
 **Sample**:
-The skeleton as `agent-cli new demo` writes it, whose own gate this repo's gate runs: the bare sample, with no capability, and the full sample, `--with db,serve,jobs,stream`.
+The skeleton as `agent-cli new demo` writes it, whose own gate this repo's gate runs: the bare sample, with no capability, the full sample on each store, `--with db,serve,jobs,stream` and `--with postgres,serve,jobs,stream,session`, and the in-repo sample, `--in-repo --with db,serve` in a scratch repository's `server/`.
 _Avoid_: example, fixture

@@ -1,0 +1,22 @@
+{
+  "tree": "d934f68698648d3c53564dd6b492165f2880089b+8ab71ad6fc10a4c7",
+  "picker": "codex:01a240be-2b3e-7360-8fa7-a1e517f80f35:default",
+  "author": "claude-code:0a0e7a77-ae0d-5344-84c9-31768a95406e:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:460:31: replace match guard prefix <= most with true in Network::parse",
+        "why": "The rejection test uses a non-address string, leaving numeric prefixes above the IPv4 and IPv6 limits untested.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:474:13: delete match arm (IpAddr::V6(network), IpAddr::V6(address)) in Network::contains",
+        "why": "The proxy tests use IPv4 throughout, so they may miss a server that never recognizes a trusted IPv6 peer.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 93
+}
