@@ -35,6 +35,9 @@ use agent_cli_runtime::jobs::{JobCommand, Jobs, Steps};
 // {{#stream|jobs}}
 use agent_cli_runtime::stream::Events;
 // {{/stream|jobs}}
+// {{#db}}
+use rusqlite::{OptionalExtension, TransactionBehavior};
+// {{/db}}
 
 // Apart from the imports above, so its place does not hang on the name.
 // {{/db|stream}}
@@ -99,6 +102,7 @@ pub fn handle(
         // {{#db}}
         Request::Doctor => doctor(process),
         Request::DbExport => export(process).unwrap_or_else(Answer::from),
+        Request::Add { text, dry_run } => add(process, &text, dry_run).unwrap_or_else(Answer::from),
         // {{/db}}
         // {{#jobs}}
         Request::Fill { wait } => match jobs(process) {
@@ -152,6 +156,46 @@ fn export(process: &Process) -> Result<Answer, Refusal> {
         version: export["version"].clone(),
         tables: export["tables"].clone(),
     })
+}
+
+/// `add`: one transaction reads what the store holds for `text`, the core
+/// decides the answer, and the entry is written unless it is there. With
+/// `dry_run` the same reads and the same decision, and no write: its answer
+/// is the write's.
+fn add(process: &Process, text: &str, dry_run: bool) -> Result<Answer, Refusal> {
+    let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
+    // A write takes the lock before it reads, so no other write comes
+    // between its read and its write; a dry run only reads.
+    let behavior = match dry_run {
+        true => TransactionBehavior::Deferred,
+        false => TransactionBehavior::Immediate,
+    };
+    let transaction = store
+        .connection()
+        .transaction_with_behavior(behavior)
+        .map_err(failed)?;
+    let existing = transaction
+        .query_row("SELECT id FROM entry WHERE text = ?1", [text], |row| {
+            row.get(0)
+        })
+        .optional()
+        .map_err(failed)?;
+    let next = transaction
+        .query_row("SELECT coalesce(max(id), 0) + 1 FROM entry", [], |row| {
+            row.get(0)
+        })
+        .map_err(failed)?;
+    let answer = Answer::added(existing, next);
+    if let (false, Answer::Added { id, changed: true }) = (dry_run, &answer) {
+        transaction
+            .execute(
+                "INSERT INTO entry (id, text) VALUES (?1, ?2)",
+                rusqlite::params![id, text],
+            )
+            .map_err(failed)?;
+        transaction.commit().map_err(failed)?;
+    }
+    Ok(answer)
 }
 
 /// What SQLite refused, as the runtime's refusal.

@@ -42,6 +42,8 @@ pub enum Request {
     // {{#db}}
     /// `{{name}} db export`.
     DbExport,
+    /// `{{name}} add <text>`: a write, only decided with `--dry-run`.
+    Add { text: String, dry_run: bool },
     // {{/db}}
     // {{#jobs}}
     /// `{{name}} fill`: a job.
@@ -67,6 +69,9 @@ pub enum Answer {
         version: serde_json::Value,
         tables: serde_json::Value,
     },
+    /// `add`'s answer: the entry's id, and whether the store changed (or,
+    /// with `--dry-run`, would).
+    Added { id: i64, changed: bool },
     // {{/db}}
     // {{#jobs}}
     /// `fill`'s answer: the id of the entry each step added.
@@ -220,6 +225,22 @@ impl Answer {
         };
         Answer::Refused { error, faults }
     }
+    // {{#db}}
+
+    /// What `add` answers, decided from what the store holds: the id of the
+    /// entry with its text, `existing`, else the id it would get, `next`,
+    /// and whether the store changes. A write and its dry run answer it
+    /// alike.
+    pub fn added(existing: Option<i64>, next: i64) -> Answer {
+        match existing {
+            Some(id) => Answer::Added { id, changed: false },
+            None => Answer::Added {
+                id: next,
+                changed: true,
+            },
+        }
+    }
+    // {{/db}}
 
     /// The exit code: derived here, so a local run and a remote call exit
     /// the same.

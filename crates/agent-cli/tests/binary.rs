@@ -186,7 +186,7 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
             .collect::<Vec<_>>(),
         [
             "name = \"demo\"",
-            "skeleton = 4",
+            "skeleton = 5",
             "with = []",
             "release = true"
         ]
@@ -633,7 +633,7 @@ fn upgrade_brings_a_skeleton_made_before_headers_to_this_one() {
         let old = match path.as_str() {
             "agent-cli.toml" => text
                 .replace("name = \"demo\"\n", "")
-                .replace("skeleton = 4", "skeleton = 2"),
+                .replace("skeleton = 5", "skeleton = 2"),
             _ => unheaded(&text)
                 .replace(&format!("rev = \"{}\"", commit(&text)), "rev = \"0000000\""),
         };
