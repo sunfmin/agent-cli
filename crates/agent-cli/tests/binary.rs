@@ -16,7 +16,9 @@ fn run_in(cwd: &Path, args: &[&str]) -> (String, i32) {
 /// Runs `agent-cli` with `args` in `cwd`, `env` set: its stdout and its exit
 /// code. The programs `new` runs are the stand-ins of tests/standins/,
 /// first on its PATH (truefit.toml's `[contract]` holds them to the real
-/// ones); git is the real one.
+/// ones); git is the real one. Cargo's home is none, so no clone of
+/// agent-cli this machine holds answers an older skeleton's templates, but
+/// one `env` names.
 fn run_with(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> (String, i32) {
     let standins = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/standins");
     let path = format!(
@@ -28,6 +30,7 @@ fn run_with(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> (String, i32) {
         .args(args)
         .current_dir(cwd)
         .env("PATH", path)
+        .env("CARGO_HOME", "/nonexistent")
         .envs(env.iter().copied())
         .output()
         .expect("agent-cli runs");
@@ -919,6 +922,127 @@ fn upgrade_s_fix_for_a_tool_s_own_file_is_a_new_that_runs() {
         assert!(fresh.join("Cargo.toml").is_file(), "{answer}");
         fs::remove_dir_all(&dir).unwrap();
         fs::remove_dir_all(&fresh).unwrap();
+    }
+}
+
+/// Runs git with `args` in `dir`, as a test's committer: its stdout.
+fn git(dir: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .args(["-c", "user.name=test", "-c", "user.email=test@example.com"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+/// A tool of an older skeleton whose agent-help commit is in a clone of
+/// agent-cli cargo holds, its own root manifest differing from this
+/// skeleton's in one dependency line: `upgrade` answers one finding with a
+/// diff, for that manifest, which `git apply` takes, giving what this
+/// skeleton writes there; its own core, which the older templates wrote as
+/// this skeleton does, is no finding.
+#[test]
+fn upgrade_answers_an_own_file_s_diff_from_the_older_skeleton_it_was_written_by() {
+    let dir = scratch("older-own");
+    let cargo = scratch("older-own-cargo");
+    let at = dir.to_str().unwrap();
+    run_json(&["new", "demo", "--dir", at]);
+    // The older commit: this tree's templates, but a root manifest that
+    // wrote schemars for every tool.
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let work = scratch("older-own-work");
+    let schemars = "schemars = \"1\"\n";
+    let before = "serde = { version = \"1\"";
+    for path in git(
+        &repo,
+        &[
+            "ls-files",
+            "crates/agent-cli-skeleton/templates",
+            "verify.sh",
+            "packaging/release.sh",
+            "tests/postgres.sh",
+        ],
+    )
+    .lines()
+    {
+        let mut text = fs::read_to_string(repo.join(path)).unwrap();
+        if path.ends_with("templates/Cargo.toml.tmpl") {
+            text = text.replacen(before, &format!("{schemars}{before}"), 1);
+        }
+        fs::create_dir_all(work.join(path).parent().unwrap()).unwrap();
+        fs::write(work.join(path), text).unwrap();
+    }
+    let clone = cargo.join("git/db/agent-cli-0123456789abcdef");
+    fs::create_dir_all(&clone).unwrap();
+    git(&clone, &["init", "--quiet", "--bare"]);
+    let tree = format!("--work-tree={}", work.display());
+    git(&clone, &["--git-dir", ".", &tree, "add", "--all"]);
+    git(
+        &clone,
+        &["--git-dir", ".", &tree, "commit", "--quiet", "-m", "older"],
+    );
+    let older = git(&clone, &["--git-dir", ".", "rev-parse", "--short", "HEAD"]);
+    let older = older.trim();
+    let manifest = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+    let manifest = unheaded(&manifest).replace(commit(&manifest), older);
+    let written = manifest.replacen(before, &format!("{schemars}{before}"), 1);
+    fs::write(dir.join("Cargo.toml"), &written).unwrap();
+    let core = dir.join("crates/demo-core/src/lib.rs");
+    fs::write(&core, unheaded(&fs::read_to_string(&core).unwrap())).unwrap();
+    let record = fs::read_to_string(dir.join("agent-cli.toml")).unwrap();
+    let skeleton = |n: u32| format!("skeleton = {n}");
+    let record = record.replace(
+        &skeleton(agent_cli_skeleton::VERSION),
+        &skeleton(agent_cli_skeleton::VERSION - 1),
+    );
+    fs::write(dir.join("agent-cli.toml"), record).unwrap();
+    let home = cargo.to_str().unwrap();
+    let (answer, code) = json(run_with(
+        Path::new("."),
+        &["upgrade", "--dir", at, "--dry-run"],
+        &[("CARGO_HOME", home)],
+    ));
+    assert_eq!(code, 0, "{answer}");
+    let findings = answer["findings"].as_array().unwrap();
+    let diffs: Vec<&serde_json::Value> = findings
+        .iter()
+        .filter(|f| f.get("diff").is_some())
+        .collect();
+    assert_eq!(diffs.len(), 1, "{answer}");
+    assert!(
+        diffs[0]["finding"]
+            .as_str()
+            .unwrap()
+            .starts_with("Cargo.toml "),
+        "{answer}"
+    );
+    assert!(
+        !findings.iter().any(|f| f["finding"]
+            .as_str()
+            .unwrap()
+            .starts_with("crates/demo-core/src/lib.rs")),
+        "{answer}"
+    );
+    let mut apply = Command::new("git")
+        .args(["apply", "-"])
+        .current_dir(&dir)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(
+        &mut apply.stdin.take().unwrap(),
+        diffs[0]["diff"].as_str().unwrap().as_bytes(),
+    )
+    .unwrap();
+    assert!(apply.wait().unwrap().success(), "{answer}");
+    assert_eq!(
+        fs::read_to_string(dir.join("Cargo.toml")).unwrap(),
+        manifest
+    );
+    for scratch in [&dir, &cargo, &work] {
+        fs::remove_dir_all(scratch).unwrap();
     }
 }
 

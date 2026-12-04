@@ -51,17 +51,18 @@ enum Mode {
 }
 
 /// Each file of the skeleton: where it goes (a template itself), its
-/// template's file under `templates/`, and how it is written. A template
+/// template's file under `templates/` ([`source`] names it from agent-cli's
+/// root), what that file holds, and how it is written. A template
 /// that is a manifest is `Cargo.toml.tmpl`: cargo, fetching this repo as a
 /// git dependency, parses every file named `Cargo.toml` in it
 /// (../../tests/manifests.sh holds that none is a template).
 macro_rules! templates {
     ($(($path:literal, $template:literal, $mode:ident $(($only:literal))?)),* $(,)?) => {
-        [$(($path, include_str!(concat!("../templates/", $template)), Mode::$mode $(($only))?)),*]
+        [$(($path, $template, include_str!(concat!("../templates/", $template)), Mode::$mode $(($only))?)),*]
     };
 }
 
-const TEMPLATES: [(&str, &str, Mode); 21] = templates![
+const TEMPLATES: [(&str, &str, &str, Mode); 21] = templates![
     (".gitignore", "gitignore", Seed),
     ("Cargo.toml", "Cargo.toml.tmpl", Skeleton),
     ("agent-cli.toml", "agent-cli.toml", Seed),
@@ -201,6 +202,14 @@ pub trait Tree {
     /// The names of what the directory `dir` holds, none if it is no
     /// directory.
     fn entries(&self, dir: &str) -> Vec<String>;
+}
+
+/// agent-cli's own repository, as far as this machine holds it: what an
+/// older skeleton's templates were, at the commit a tool is pinned to.
+pub trait History {
+    /// The file at `path` from agent-cli's root as `commit` holds it: none
+    /// when this machine lacks the commit, or the commit lacks the file.
+    fn read(&self, commit: &str, path: &str) -> Option<String>;
 }
 
 /// What a tool's files are pinned to.
@@ -430,26 +439,10 @@ fn filled(
     release: bool,
     pins: &Pins,
 ) -> Vec<(String, String, Mode)> {
-    let names: Vec<&str> = chosen.iter().map(|(capability, _)| *capability).collect();
-    let with = record::written(&names);
-    let with = with.trim_start_matches('[').trim_end_matches(']');
-    let snake = tool.snake();
-    let skeleton = VERSION.to_string();
-    let env = agent_cli_runtime_pure::env_name(tool.0, "");
-    let values = [
-        ("{{name}}", tool.0),
-        ("{{crate}}", snake.as_str()),
-        ("{{env}}", env.as_str()),
-        ("{{with}}", with),
-        ("{{release}}", if release { "true" } else { "false" }),
-        ("{{skeleton}}", skeleton.as_str()),
-        ("{{agent_cli}}", pins.agent_cli.as_str()),
-        ("{{flux}}", pins.flux.as_str()),
-        ("{{tap}}", pins.tap.as_deref().unwrap_or(NO_TAP)),
-    ];
+    let values = values(tool, chosen, release, pins, VERSION);
     let on = keeps(chosen, release);
     let mut filled = Vec::new();
-    for (path, template, mode) in TEMPLATES {
+    for (path, _, template, mode) in TEMPLATES {
         if let Mode::Only(name) = mode
             && !on(name)
         {
@@ -458,6 +451,67 @@ fn filled(
         filled.push((fill(path, &values), fill(template, &values), mode));
     }
     filled
+}
+
+/// Each placeholder of a template and its value, for `tool` choosing
+/// `chosen`, pinned to `pins`, at skeleton `skeleton`.
+fn values(
+    tool: &Name,
+    chosen: &[Capability],
+    release: bool,
+    pins: &Pins,
+    skeleton: u32,
+) -> [(&'static str, String); 9] {
+    let names: Vec<&str> = chosen.iter().map(|(capability, _)| *capability).collect();
+    let with = record::written(&names);
+    let with = with.trim_start_matches('[').trim_end_matches(']');
+    [
+        ("{{name}}", String::from(tool.0)),
+        ("{{crate}}", tool.snake()),
+        ("{{env}}", agent_cli_runtime_pure::env_name(tool.0, "")),
+        ("{{with}}", String::from(with)),
+        (
+            "{{release}}",
+            String::from(if release { "true" } else { "false" }),
+        ),
+        ("{{skeleton}}", skeleton.to_string()),
+        ("{{agent_cli}}", pins.agent_cli.clone()),
+        ("{{flux}}", pins.flux.clone()),
+        (
+            "{{tap}}",
+            String::from(pins.tap.as_deref().unwrap_or(NO_TAP)),
+        ),
+    ]
+}
+
+/// Where the template file `template` of [`TEMPLATES`] is from agent-cli's
+/// root: under the skeleton's `templates/`, or a file of agent-cli's own.
+fn source(template: &str) -> String {
+    match template.strip_prefix("../../../") {
+        Some(own) => String::from(own),
+        None => format!("crates/agent-cli-skeleton/templates/{template}"),
+    }
+}
+
+/// What an older skeleton, `skeleton`, wrote at `path` for `tool` choosing
+/// `chosen`, pinned to `pins`, unheaded: its template as `history` holds it
+/// at the agent-cli commit of `pins`, filled and its sections kept as this
+/// skeleton keeps them. None when `history` holds no such template.
+fn written_at(
+    tool: &Name,
+    chosen: &[Capability],
+    release: bool,
+    pins: &Pins,
+    skeleton: u32,
+    history: &impl History,
+    path: &str,
+) -> Option<String> {
+    let values = values(tool, chosen, release, pins, skeleton);
+    let (_, template, _, _) = TEMPLATES
+        .iter()
+        .find(|(at, ..)| fill(at, &values) == path)?;
+    let text = history.read(&pins.agent_cli, &source(template))?;
+    Some(sections(&fill(&text, &values), &keeps(chosen, release)))
 }
 
 /// Whether a tool choosing `chosen`, released when `release`, keeps the
@@ -616,7 +670,7 @@ fn marker(line: &str, on: &impl Fn(&str) -> bool) -> Line {
 }
 
 /// `template` with each placeholder replaced by its value.
-fn fill(template: &str, values: &[(&str, &str)]) -> String {
+fn fill(template: &str, values: &[(&str, String)]) -> String {
     let mut filled = String::from(template);
     for (placeholder, value) in values {
         filled = filled.replace(placeholder, value);
@@ -643,6 +697,7 @@ fn patterns(chosen: &[Capability]) -> Vec<Finding> {
 mod tests {
     use super::{
         CAPABILITIES, Capability, Name, Pins, RELEASE, TEMPLATES, files, sections, sections_diff,
+        source,
     };
 
     /// A section is kept when one of its names is chosen, and its inverse
@@ -666,7 +721,7 @@ mod tests {
     /// of one sample shows.
     #[test]
     fn every_section_names_capabilities_and_closes() {
-        for (path, template, _) in TEMPLATES {
+        for (path, _, template, _) in TEMPLATES {
             let mut open = Vec::new();
             for (number, line) in template.lines().enumerate() {
                 let at = format!("{path}:{}", number + 1);
@@ -690,6 +745,17 @@ mod tests {
                 }
             }
             assert!(open.is_empty(), "{path}: {open:?} never closed");
+        }
+    }
+
+    /// Each template's file is where [`source`] says from agent-cli's root,
+    /// so an older commit's is read at the same path.
+    #[test]
+    fn each_template_is_at_its_source() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../");
+        for (_, template, text, _) in TEMPLATES {
+            let path = format!("{root}{}", source(template));
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "{path}");
         }
     }
 
