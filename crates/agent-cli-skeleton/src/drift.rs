@@ -43,6 +43,8 @@ pub enum Rule {
     Release,
     /// A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
     Compose,
+    /// A source of the tool runs a program that carries bytes to another machine, a remote shell or copy (ssh, scp, sftp, rsync): another machine is its caller's to reach, through a pipe or the tool's own `serve`.
+    RemoteShell,
     /// A `[[departure]]` names no rule of this table, or its `adr` is no file of the repository: it declares nothing.
     Departure,
 }
@@ -60,7 +62,7 @@ impl Rule {
 }
 
 /// Every rule, in the order `doctor` answers them.
-const RULES: [Rule; 15] = [
+const RULES: [Rule; 16] = [
     Rule::Record,
     Rule::Skeleton,
     Rule::Edited,
@@ -75,6 +77,7 @@ const RULES: [Rule; 15] = [
     Rule::Skill,
     Rule::Release,
     Rule::Compose,
+    Rule::RemoteShell,
     Rule::Departure,
 ];
 
@@ -215,6 +218,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins) -> Vec<Drift> {
         ));
     }
     drifts.extend(raw_stdin(tree));
+    drifts.extend(remotes(tree));
     drifts.retain(|drift| !departed.contains(&drift.rule));
     drifts.sort_by_key(|drift| RULES.iter().position(|rule| *rule == drift.rule));
     drifts
@@ -371,17 +375,9 @@ fn unrefined(tree: &impl Tree, manifests: &[(String, String)]) -> Vec<Drift> {
 /// A drift for each source of the tool, its tests' aside, that parses JSON
 /// from stdin: in one statement, or from a binding it read from stdin.
 fn raw_stdin(tree: &impl Tree) -> Vec<Drift> {
-    let mut dirs = vec![String::from("src")];
-    dirs.extend(
-        tree.entries("crates")
-            .into_iter()
-            .map(|krate| format!("crates/{krate}/src")),
-    );
     let mut drifts = Vec::new();
-    for (path, text) in dirs.into_iter().flat_map(|dir| sources(tree, dir)) {
-        // A test module, by convention the file's last, builds its input as
-        // it likes.
-        let code = text.split("#[cfg(test)]").next().unwrap_or_default();
+    for (path, text) in tool_sources(tree) {
+        let code = untested(&text);
         let mut from_stdin: Vec<&str> = Vec::new();
         let parsed = code.split([';', '{', '}']).any(|statement| {
             let reads = statement.contains("stdin");
@@ -409,6 +405,70 @@ fn raw_stdin(tree: &impl Tree) -> Vec<Drift> {
         }
     }
     drifts
+}
+
+/// The programs that carry bytes to another machine, a remote shell or copy:
+/// a tool runs none of them.
+const REMOTES: [&str; 4] = ["ssh", "scp", "sftp", "rsync"];
+
+/// A drift for each line of a source of the tool, its tests' and comments
+/// aside, that runs a program of `REMOTES`.
+fn remotes(tree: &impl Tree) -> Vec<Drift> {
+    let mut drifts = Vec::new();
+    for (path, text) in tool_sources(tree) {
+        for (at, line) in untested(&text).lines().enumerate() {
+            if line.trim_start().starts_with("//") {
+                continue;
+            }
+            if let Some(program) = runs(line) {
+                drifts.push(Drift::new(
+                    Rule::RemoteShell,
+                    format!(
+                        "{path}:{} runs `{program}`, a remote shell or copy program",
+                        at.saturating_add(1)
+                    ),
+                    String::from(
+                        "read and write only the machine the tool runs on, and leave another machine to its caller, through a pipe (`<tool> … | ssh <host> <tool> …`) or the tool's own `serve`, as `agent-cli help compose` says; or declare a `[[departure]]` from `remote_shell`",
+                    ),
+                    &[&path],
+                ));
+            }
+        }
+    }
+    drifts
+}
+
+/// The program of `REMOTES` that `line` runs: a string naming it, by
+/// itself or by its path, a call's first argument or first in the list that
+/// is, as `Command::new("ssh")` or `run(&["rsync", …])`.
+fn runs(line: &str) -> Option<&'static str> {
+    let tight: String = line.split_whitespace().collect();
+    tight.split('(').skip(1).find_map(|after| {
+        let first = after.trim_start_matches(['&', '[']);
+        let string = first.strip_prefix('"')?.split('"').next()?;
+        let program = string.rsplit('/').next()?;
+        REMOTES.into_iter().find(|remote| *remote == program)
+    })
+}
+
+/// The sources of the tool's own crates, at `src/` or `crates/*/src/`, each
+/// with its path: its tests' crates aside.
+fn tool_sources(tree: &impl Tree) -> Vec<(String, String)> {
+    let mut dirs = vec![String::from("src")];
+    dirs.extend(
+        tree.entries("crates")
+            .into_iter()
+            .map(|krate| format!("crates/{krate}/src")),
+    );
+    dirs.into_iter()
+        .flat_map(|dir| sources(tree, dir))
+        .collect()
+}
+
+/// `text` before its test module, by convention the file's last: a test
+/// builds its input and drives what it likes.
+fn untested(text: &str) -> &str {
+    text.split("#[cfg(test)]").next().unwrap_or_default()
 }
 
 /// The identifiers of `code` but `let` and `mut`, the words of a binding.
@@ -858,6 +918,57 @@ mod tests {
         assert!(reading(through, None).is_empty());
         let elsewhere = "fn main() {\n    let input = &mut io::stdin().lock();\n    let config: Config = serde_json::from_str(&file)?;\n}\n#[cfg(test)]\nmod tests {\n    fn t() { serde_json::from_reader(std::io::stdin()); }\n}\n";
         assert!(reading(elsewhere, None).is_empty());
+    }
+
+    #[test]
+    fn a_source_running_a_remote_shell_or_copy_program_is_drift_unless_departed() {
+        let running = |main: &str, record: Option<&str>| {
+            let mut files = HAND_MADE.to_vec();
+            files.push(("crates/tool/Cargo.toml", "[package]\nname = \"tool\"\n"));
+            files.push(("crates/tool/src/main.rs", main));
+            // A test may drive another machine as it likes.
+            files.push((
+                "crates/tool/tests/remote.rs",
+                "let ssh = Command::new(\"ssh\").arg(\"localhost\").status();\n",
+            ));
+            files.push(("docs/adr/0002-ssh.md", "x"));
+            if let Some(record) = record {
+                files.push(("agent-cli.toml", record));
+            }
+            doctor(&Written(&tree(&files)), &Pins::current())
+                .into_iter()
+                .filter(|drift| drift.rule == Rule::RemoteShell)
+                .collect::<Vec<_>>()
+        };
+        let ssh = "use std::process::Command;\n\nfn main() {\n    let moved = Command::new(\"ssh\").arg(host).status();\n}\n";
+        let drifts = running(ssh, None);
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        assert_eq!(
+            drifts[0].finding,
+            "crates/tool/src/main.rs:4 runs `ssh`, a remote shell or copy program"
+        );
+        assert!(drifts[0].fix.contains("`agent-cli help compose`"));
+        assert_eq!(drifts[0].files, ["crates/tool/src/main.rs"]);
+        // A program name passed to a runner, by path or in a list: the same,
+        // each line its own.
+        let runner = "fn main() {\n    program::run(\"/usr/bin/rsync\", &args);\n    run(&[ \"scp\", from, to]);\n}\n";
+        let found: Vec<_> = running(runner, None)
+            .into_iter()
+            .map(|drift| drift.finding)
+            .collect();
+        assert_eq!(
+            found,
+            [
+                "crates/tool/src/main.rs:2 runs `rsync`, a remote shell or copy program",
+                "crates/tool/src/main.rs:3 runs `scp`, a remote shell or copy program",
+            ]
+        );
+        let departed = "release = false\n[[departure]]\nrule = \"remote_shell\"\nadr = \"docs/adr/0002-ssh.md\"\n";
+        assert!(running(ssh, Some(departed)).is_empty());
+        // A comment, a test module, a word that is no program run, and HTTP
+        // to a service's API are none.
+        let none = "// Command::new(\"ssh\") is the caller's.\nfn main() {\n    const REMOTE: [&str; 1] = [\"ssh\"];\n    let url = format!(\"ssh://{host}\");\n    let scheme = \"ssh\";\n    client.get(\"https://api.example.com\");\n}\n#[cfg(test)]\nmod tests {\n    fn t() { Command::new(\"ssh\"); }\n}\n";
+        assert!(running(none, None).is_empty());
     }
 
     #[test]
