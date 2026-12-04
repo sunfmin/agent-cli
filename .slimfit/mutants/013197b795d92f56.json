@@ -1,0 +1,33 @@
+{
+  "tree": "a62f5afd7521460954b4ec75c00bf56ba547d7ba+d1fba762150c532c",
+  "picker": "codex:01a23f02-e19a-7091-a83c-478e633231e3:default",
+  "author": "claude-code:292b8a9c-4d24-5da3-aae7-715f81f328c2:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/diff.rs:38:27: replace match guard start <= last.1 with false in unified",
+        "why": "The exact-output test exercises separated hunks, leaving overlapping context to the patch-application tests.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:537:31: replace == with != in text_lines",
+        "why": "Closing an inner section can resume output too early, and the diff and generated-file expectations share this parser.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:508:5: replace of_new -> Vec<Finding> with vec![]",
+        "why": "Dropping creation-time drift findings could go unnoticed because the new CLI test checks add findings and ignores the findings from new.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/agent-cli-skeleton/src/align.rs:280: adding_a_capability_touches_only_the_files_it_changes"
+    ]
+  },
+  "added_lines": 154
+}

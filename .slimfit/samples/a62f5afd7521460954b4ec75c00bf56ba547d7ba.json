@@ -1,0 +1,41 @@
+{
+  "tip": "a62f5afd7521460954b4ec75c00bf56ba547d7ba",
+  "from": "e9e9ab0355e636cce03e25111e2e26b31294df4f",
+  "pool": 54,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:387:24: replace == with != in files",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli/src/truefit.rs:16:5: replace promises -> Result<Vec<Finding>, Finding> with Ok(vec![Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:523:5: replace text_lines -> Vec<(&'t str, bool)> with vec![(\"xyzzy\", false)]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/diff.rs:67:5: replace range -> String with \"xyzzy\".into()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/diff.rs:67:5: replace range -> String with String::new()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli/src/flux.rs:22:5: replace pins -> (Pins, Option<Finding>) with (Default::default(), None)",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli/src/needs.rs:18:5: replace missing -> Vec<Finding> with vec![Default::default()]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:514:5: replace sections -> String with String::new()",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
