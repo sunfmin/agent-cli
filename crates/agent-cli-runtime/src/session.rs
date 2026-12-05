@@ -47,6 +47,8 @@ pub const ENDED_IRREVERSIBLE: &str =
 /// tool's `handle`'s to decide.
 #[derive(Clone, Debug, PartialEq, Eq, Subcommand, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "verb", rename_all = "snake_case")]
+// A refresh token is base64url, which starts with `-` about 1 time in 64:
+// `allow_hyphen_values` keeps it `--refresh`'s value, never a flag.
 pub enum SessionCommand {
     /// Trades a refresh token for a new access token and refresh token.
     ///
@@ -59,7 +61,7 @@ pub enum SessionCommand {
     #[command(verbatim_doc_comment)]
     Refresh {
         /// The refresh token the login or the last refresh answered.
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         refresh: String,
     },
     /// Ends the session a refresh token belongs to: a write, irreversible.
@@ -72,7 +74,7 @@ pub enum SessionCommand {
     #[command(verbatim_doc_comment)]
     Logout {
         /// The session's refresh token.
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         refresh: String,
         #[command(flatten)]
         #[serde(default, with = "flag")]

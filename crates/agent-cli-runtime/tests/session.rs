@@ -69,6 +69,25 @@ fn the_session_bodies_are_the_ones_the_help_gives() {
     );
 }
 
+/// A refresh token is base64url, so about 1 in 64 starts with `-`: clap
+/// still reads it as `--refresh`'s value, not as a flag.
+#[test]
+fn a_refresh_token_that_starts_with_a_dash_is_read_as_the_value() {
+    use clap::{FromArgMatches, Subcommand};
+    let session = SessionCommand::augment_subcommands(Command::new("session"));
+    for verb in ["refresh", "logout"] {
+        let matches = session
+            .clone()
+            .try_get_matches_from(["session", verb, "--refresh", "-Vx_1"])
+            .unwrap_or_else(|error| panic!("session {verb}: {error}"));
+        let given = match SessionCommand::from_arg_matches(&matches).unwrap() {
+            SessionCommand::Refresh { refresh } | SessionCommand::Logout { refresh, .. } => refresh,
+            SessionCommand::Revoke { .. } => unreachable!(),
+        };
+        assert_eq!(given, "-Vx_1", "session {verb}");
+    }
+}
+
 #[test]
 fn an_expired_access_token_is_refused() {
     let dir = tempdir("expired");
