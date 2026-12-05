@@ -1128,6 +1128,18 @@ mod tests {
             "{:?}",
             reading(piped, None)
         );
+        // A function of the tool's whose name ends in `stdin` is no call of
+        // `stdin()`: its parse is no drift.
+        for named in ["read_stdin", "mystdin"] {
+            let call = format!(
+                "fn take() -> Result<Value> {{\n    let v: Value = serde_json::from_str(&{named}()?)?;\n}}\n"
+            );
+            assert!(
+                reading(&call, None).is_empty(),
+                "{named}: {:?}",
+                reading(&call, None)
+            );
+        }
     }
 
     #[test]

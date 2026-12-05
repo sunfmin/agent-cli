@@ -1,0 +1,16 @@
+{
+  "tree": "fa2134882ad12050e21d5133b303bfece3ca8997+2e6153d7ea8b2f6a",
+  "picker": "codex:01a24592-5c46-7982-8275-39561fb3a660:default",
+  "author": "claude-code:1a833b43-c7d4-544c-a9c9-d62a9e0f3ed5:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:436:54: replace || with && in reads_stdin",
+        "why": "This still rejects `.stdin(...)` but accepts `stdin` as a suffix of `read_stdin()` or `mystdin()`. The shown tests exercise child stdin, leaving those identifier boundaries unchecked.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 9
+}
