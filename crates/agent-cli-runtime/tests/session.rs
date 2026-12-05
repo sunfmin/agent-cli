@@ -334,6 +334,41 @@ fn two_servers_sharing_one_store_verify_and_refresh_each_other_s_sessions() {
     );
 }
 
+#[test]
+fn a_session_command_s_body_is_the_tool_s_request_its_verb_tagged() {
+    // The bodies `agent-cli help sessions` gives, the tool's `Request`
+    // tagged `command`, as this test's is.
+    let body = |json: &str| serde_json::to_value(serde_json::from_str::<Request>(json).unwrap());
+    for (json, command) in [
+        (
+            r#"{"command": "session", "verb": "refresh", "refresh": "<token>"}"#,
+            SessionCommand::Refresh {
+                refresh: "<token>".to_owned(),
+            },
+        ),
+        (
+            r#"{"command": "session", "verb": "logout", "refresh": "<token>", "dry_run": true}"#,
+            SessionCommand::Logout {
+                refresh: "<token>".to_owned(),
+                dry_run: agent_cli_runtime::DryRun { dry_run: true },
+            },
+        ),
+        (
+            r#"{"command": "session", "verb": "revoke", "user": "ada"}"#,
+            SessionCommand::Revoke {
+                user: "ada".to_owned(),
+                dry_run: agent_cli_runtime::DryRun { dry_run: false },
+            },
+        ),
+    ] {
+        assert_eq!(
+            body(json).unwrap(),
+            serde_json::to_value(Request::Session(command)).unwrap(),
+            "{json}"
+        );
+    }
+}
+
 /// A fresh directory of this test's own.
 fn tempdir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("session-{name}-{}", std::process::id()));
