@@ -17,6 +17,14 @@ The tool mounts the runtime's `session` command, `SessionCommand`, as `Session(S
 - `session revoke --user <id>`: ends every session of the user, and refuses every access token issued to them up to now, on every server sharing the store. Who may revoke is `handle`'s to decide, from the caller's identity.
 - Logout and revoke take `--dry-run` and are irreversible ([state](help:state)); a session issued answers `"undo": null`, since its undo, a logout, needs its refresh token, a secret no undo line carries.
 
+Over HTTP each verb has its path, `POST /session/refresh`, `/session/logout` and `/session/revoke`, and its body is the tool's `Request` with `SessionCommand` in it ([serve](help:serve)). `SessionCommand` is tagged by `verb`, its flags its fields, `--dry-run` as `"dry_run": <bool>`; in a `Request` tagged `command` the bodies are:
+
+- `{"command": "session", "verb": "refresh", "refresh": "<token>"}`
+- `{"command": "session", "verb": "logout", "refresh": "<token>", "dry_run": false}`
+- `{"command": "session", "verb": "revoke", "user": "<id>", "dry_run": false}`, sent with `Authorization: Bearer <access>`.
+
+`Sessions::answer` answers a `Reply`, untagged: `Issued`, `{"user", "access", "access_expires", "refresh", "refresh_expires", "changed": true, "undo": null, "irreversible"}`, for a refresh, and `Ended`, `{"ended", "changed", "undo", "irreversible"}`, for a logout or revoke, `"ended": 0, "changed": false` and no `undo` or `irreversible` when it ended nothing. The tool's `Answer` holds `Reply` as a variant, `Session(Reply)`, ahead of any variant that would read its JSON; a refusal answers the refused shape, as every command's does.
+
 An access token is not revoked by a logout: it admits until it expires, at most its lifetime. A revoke moves its user's "not before" to now, and a server refuses every access token issued before it.
 
 ## Verifying
