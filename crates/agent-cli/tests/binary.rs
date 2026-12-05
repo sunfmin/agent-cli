@@ -1779,3 +1779,44 @@ fn upgrade_refuses_a_tool_new_did_not_make_and_doctor_a_dir_that_is_none() {
     );
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A tool whose writes answer `changed` and no `undo` is drift of `state`,
+/// and `next --all` answers it as a task of its own.
+#[test]
+fn a_write_that_answers_no_undo_is_drift_and_next_answers_it_as_a_task() {
+    let dir = scratch("no-undo");
+    let src = dir.join("crates/tool/src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(dir.join("agent-cli.toml"), "name = \"tool\"\nwith = []\n").unwrap();
+    fs::write(
+        src.join("main.rs"),
+        "struct Moved {\n    changed: bool,\n    dry_run: agent_help::DryRun,\n}\n",
+    )
+    .unwrap();
+    let at = dir.to_str().unwrap();
+    let (answer, code) = run_json(&["doctor", at]);
+    assert_eq!(code, 0, "{answer}");
+    assert_eq!(answer["counts"]["state"], 1, "{answer}");
+    let (next, code) = run_json(&["next", "--all", at]);
+    assert_eq!(code, 0, "{next}");
+    let tasks: Vec<_> = next["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|task| task["kind"] == "drift-state")
+        .collect();
+    assert_eq!(tasks.len(), 1, "{next}");
+    assert_eq!(
+        tasks[0]["files"],
+        serde_json::json!(["crates/tool/src/main.rs"]),
+        "{next}"
+    );
+    assert!(
+        tasks[0]["steps"]
+            .as_str()
+            .unwrap()
+            .contains("`agent-cli help state`"),
+        "{next}"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
