@@ -452,7 +452,7 @@ A tool with `serve` builds as one, two or three binaries of one name: local, ser
 #### HTTP
 
 - HTTP/1.1 and JSON. Each command has one path, derived from clap's command tree: `POST /<command>/<subcommand>`. The request body is the `Request`, the response body the `Answer`, and the status is derived from the refusal as the exit code is ([handle](help:handle)).
-- The body is the whole `Request` as serde writes it, its tags included, not the leaf command's fields alone. With the skeleton's `#[serde(tag = "command", rename_all = "snake_case")]`, `POST /login` takes `{"command": "login", "user": "ada"}`, and a nested command such as `session refresh`, `Session(SessionCommand)`, takes both enums' tags in one object: `{"command": "session", "verb": "refresh", "refresh": "<token>"}`. A unit command is its tag alone, `{"command": "whoami"}`. `help openapi` answers each body's schema.
+- The body is the tool's whole `Request` as serde writes it, not the subcommand's arguments alone. The skeleton's `Request` is tagged `"command"` and a group's command (`SessionCommand`, `JobCommand`) `"verb"`, both snake_case, each argument a field of its own name: `POST /session/refresh` takes `{"command": "session", "verb": "refresh", "refresh": "<token>"}`. A `--dry-run` left out is false. A client in another language writes that JSON; `help openapi` gives each body's schema.
 - The path routes and authenticates; the body alone says which command `handle` runs, and nothing checks one against the other. An unknown path is refused `unknown_path` (404), a body that is not a `Request` `bad_request` (400). A caller of an open path is `anyone()` whatever its body names, so `handle` decides from `call.identity`, never from the path it was sent to; `call.path` is the path.
 - `tiny_http` serves and `ureq` calls: no async runtime, no `tokio`. A request is served by `std::thread`.
 - `<name> help api`, made from the same help, lists every path with its command's line. `<name> help openapi` answers the same paths as an OpenAPI 3.1 document, for a client generator: its schemas are derived by `schemars` from the `Request` and `Answer` types of the tool's pure crate, each operation takes the `Request` and answers the `Answer`, and a status from 400 up answers the refused shape, its fault codes the runtime's and the tool's. Both are derived, from the clap tree and the types, each time they are asked for: the OpenAPI document is not a second home of the API, and nothing keeps it by hand.
@@ -548,7 +548,25 @@ The tool mounts the runtime's `session` command, `SessionCommand`, as `Session(S
 - `session revoke --user <id>`: ends every session of the user, and refuses every access token issued to them up to now, on every server sharing the store. Who may revoke is `handle`'s to decide, from the caller's identity.
 - Logout and revoke take `--dry-run` and are irreversible ([state](help:state)); a session issued answers `"undo": null`, since its undo, a logout, needs its refresh token, a secret no undo line carries.
 
+Over HTTP each verb has its path, `POST /session/refresh`, `/session/logout` and `/session/revoke`, and its body is the tool's `Request` with `SessionCommand` in it ([serve](help:serve)). `SessionCommand` is tagged by `verb`, its flags its fields, `--dry-run` as `"dry_run": <bool>`; in a `Request` tagged `command` the bodies are:
+
+- `{"command": "session", "verb": "refresh", "refresh": "<token>"}`
+- `{"command": "session", "verb": "logout", "refresh": "<token>", "dry_run": false}`
+- `{"command": "session", "verb": "revoke", "user": "<id>", "dry_run": false}`, sent with `Authorization: Bearer <access>`.
+
+`Sessions::answer` answers a `Reply`, untagged: `Issued`, `{"user", "access", "access_expires", "refresh", "refresh_expires", "changed": true, "undo": null, "irreversible"}`, for a refresh, and `Ended`, `{"ended", "changed", "undo", "irreversible"}`, for a logout or revoke, `"ended": 0, "changed": false` and no `undo` or `irreversible` when it ended nothing. The tool's `Answer` holds `Reply` as a variant, `Session(Reply)`, ahead of any variant that would read its JSON; a refusal answers the refused shape, as every command's does.
+
 An access token is not revoked by a logout: it admits until it expires, at most its lifetime. A revoke moves its user's "not before" to now, and a server refuses every access token issued before it.
+
+#### A client
+
+A client, the tool's `remote` build or an app in another language, holds both tokens and keeps the session alive itself:
+
+- On the wire, `session refresh` is `POST /session/refresh`, sent with no `Authorization`, its body the tool's `Request`: under the skeleton's `#[serde(tag = "command")]`, `{"command": "session", "verb": "refresh", "refresh": "<token>"}`. It answers the same shape the login does. `session logout` is `POST /session/logout`, `{"command": "session", "verb": "logout", "refresh": "<token>", "dry_run": false}`. `<name> help openapi` describes both ([serve](help:serve)).
+- A Rust client takes the runtime's feature `session-command` alone, the command and its answers, `Issued` and `Ended`, with no store, and sends `Request::Session(SessionCommand::Refresh { refresh })` with `serve::call`.
+- It refreshes before `access_expires`, or on a call refused `credential_expired` and then sends that call again, once. It keeps the new refresh token at once: the old one is used up.
+- One refresh at a time per session: two sent at once with the same token are a replay, and the second ends the whole chain, `refresh_reused`. A client with several calls in flight shares one refresh among them.
+- A refresh refused `refresh_reused`, `bad_credential` (the session ended) or `credential_expired` (the refresh token is past its 30 days) is final: the client drops both tokens and sends its user to the login again.
 
 #### Verifying
 

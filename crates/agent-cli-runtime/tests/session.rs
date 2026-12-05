@@ -31,6 +31,27 @@ fn code(refusal: Refusal) -> &'static str {
     refusal.code()
 }
 
+/// The bodies `agent-cli help sessions` gives a client of another language,
+/// under a `Request` tagged `command` as the skeleton's is.
+#[test]
+fn the_session_bodies_are_the_ones_the_help_gives() {
+    let refresh = Request::Session(SessionCommand::Refresh {
+        refresh: "<token>".to_owned(),
+    });
+    assert_eq!(
+        serde_json::to_value(&refresh).unwrap(),
+        serde_json::json!({"command": "session", "verb": "refresh", "refresh": "<token>"})
+    );
+    let logout = Request::Session(SessionCommand::Logout {
+        refresh: "<token>".to_owned(),
+        dry_run: agent_cli_runtime::DryRun { dry_run: false },
+    });
+    assert_eq!(
+        serde_json::to_value(&logout).unwrap(),
+        serde_json::json!({"command": "session", "verb": "logout", "refresh": "<token>", "dry_run": false})
+    );
+}
+
 #[test]
 fn an_expired_access_token_is_refused() {
     let dir = tempdir("expired");
@@ -246,29 +267,16 @@ fn refused(answer: Answer) -> String {
 }
 
 #[test]
-fn a_body_is_the_whole_request_as_serde_writes_it_and_the_path_only_routes() {
-    let dir = tempdir("wire");
-    let url = serve(sqlite(&dir));
-    let raw = |path: &str, body: serde_json::Value, access: Option<&str>| {
-        let bearer = access.map(|access| format!("Bearer {access}"));
-        let headers: Vec<(&str, &str)> = bearer
-            .iter()
-            .map(|bearer| ("Authorization", bearer.as_str()))
-            .collect();
-        call_with::<_, Answer>(&url, path, &body, &headers).unwrap()
+fn the_body_not_the_path_says_which_command_runs() {
+    let dir = tempdir("route");
+    let server = serve(sqlite(&dir));
+    let login = Request::Login {
+        user: "ada".to_owned(),
     };
-    let login = serde_json::json!({"command": "login", "user": "ada"});
-    let first = issued(raw("/login", login, None));
-    // A nested command's tags, the `Request`'s and `SessionCommand`'s, in one object.
-    let body =
-        serde_json::json!({"command": "session", "verb": "refresh", "refresh": first.refresh});
-    let second = issued(raw("/session/refresh", body, None));
-    assert_eq!(second.user, "ada");
-    // The body, not the path, says which command runs; the path says whether
-    // its caller is authenticated: `whoami` sent to the open `/login` runs as
-    // anyone, its token unread.
-    let whoami = serde_json::json!({"command": "whoami"});
-    match raw("/login", whoami, Some(&second.access)) {
+    let issued = issued(post(&server, "/login", &login, None));
+    // The path says whether its caller is authenticated: `whoami` sent to
+    // the open `/login` runs, as anyone, its token unread.
+    match post(&server, "/login", &Request::Whoami, Some(&issued.access)) {
         Answer::Who { who } => assert_eq!(who, None),
         other => panic!("{other:?}"),
     }
@@ -331,4 +339,30 @@ fn tempdir(name: &str) -> std::path::PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+/// A client in any language sends the bodies `help sessions` gives: the
+/// tool's `Request`, tagged `command`, its `SessionCommand` tagged `verb`,
+/// with no `Authorization`.
+#[test]
+fn a_client_refreshes_and_logs_out_with_the_json_bodies_the_help_gives() {
+    let dir = tempdir("wire");
+    let server = serve(sqlite(&dir));
+    let login = Request::Login {
+        user: "ada".to_owned(),
+    };
+    let first = issued(post(&server, "/login", &login, None));
+    let raw = |path: &str, body: serde_json::Value| -> Answer {
+        call_with(&server, path, &body, &[]).unwrap()
+    };
+    let body =
+        serde_json::json!({"command": "session", "verb": "refresh", "refresh": first.refresh});
+    let second = issued(raw("/session/refresh", body));
+    assert_eq!(second.user, "ada");
+    let body =
+        serde_json::json!({"command": "session", "verb": "logout", "refresh": second.refresh});
+    match raw("/session/logout", body) {
+        Answer::Session(Reply::Ended(ended)) => assert_eq!(ended.ended, 1),
+        other => panic!("not ended: {other:?}"),
+    }
 }
