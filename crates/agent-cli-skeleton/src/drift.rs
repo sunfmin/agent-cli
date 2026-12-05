@@ -131,6 +131,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins) -> Vec<Drift> {
     let name = record
         .name
         .clone()
+        .or_else(|| binary(tree))
         .or_else(|| align::first_member(&manifest).map(String::from))
         .or_else(|| package(&manifest))
         .unwrap_or_else(|| String::from("<name>"));
@@ -269,12 +270,36 @@ fn nightly(gate: &str, pins: &Pins) -> Option<Drift> {
 
 /// The name of the package `manifest` declares first.
 fn package(manifest: &str) -> Option<String> {
-    let (_, package) = manifest.split_once("[package]")?;
-    let line = package
+    named(manifest, "[package]")
+}
+
+/// The `name` the first table headed `header` in `manifest` gives.
+fn named(manifest: &str, header: &str) -> Option<String> {
+    let (_, table) = manifest.split_once(header)?;
+    let line = table
         .lines()
+        .skip(1)
+        .take_while(|line| !line.trim_start().starts_with('['))
         .find(|line| line.trim_start().starts_with("name"))?;
     let (_, name) = line.split_once('"')?;
     name.split_once('"').map(|(name, _)| String::from(name))
+}
+
+/// The tool's binary, by the manifests' order: the first `[[bin]]`'s name,
+/// else the package that has `src/main.rs`; never a pure crate's, which
+/// has neither.
+fn binary(tree: &impl Tree) -> Option<String> {
+    let manifests = manifests(tree);
+    manifests
+        .iter()
+        .find_map(|(_, text)| named(text, "[[bin]]"))
+        .or_else(|| {
+            manifests.iter().find_map(|(path, text)| {
+                let dir = path.strip_suffix("Cargo.toml").unwrap_or_default();
+                tree.read(&format!("{dir}src/main.rs"))
+                    .and_then(|_| package(text))
+            })
+        })
 }
 
 /// How a line of a pure crate opens a refinement: an attribute that states
@@ -948,6 +973,45 @@ mod tests {
                 (Rule::Fit, String::from("gate.sh")),
             ]
         );
+    }
+
+    #[test]
+    fn a_tool_made_by_hand_is_named_by_its_binary_not_its_pure_crate() {
+        let named = |files: &[(&str, &str)]| {
+            let drifts = doctor(&Written(&tree(files)), &Pins::current());
+            let fix = |rule| {
+                drifts
+                    .iter()
+                    .find(|drift| drift.rule == rule)
+                    .map(|drift| (drift.fix.clone(), drift.files.clone()))
+                    .unwrap()
+            };
+            (fix(Rule::Record).0, fix(Rule::Skill).1)
+        };
+        let workspace = "[workspace]\nmembers = [\"crates/x-core\", \"crates/x\"]\n";
+        let core = "[package]\nname = \"x-core\"\n[package.metadata.flux]\n";
+        let by_bin = [
+            ("Cargo.toml", workspace),
+            ("crates/x-core/Cargo.toml", core),
+            (
+                "crates/x/Cargo.toml",
+                "[package]\nname = \"x-cli\"\n\n[[bin]]\nname = \"x\"\npath = \"src/main.rs\"\n",
+            ),
+            ("crates/x/src/main.rs", "fn main() {}\n"),
+        ];
+        let (record, skill) = named(&by_bin);
+        assert!(record.contains("`name = \"x\"`"), "{record}");
+        assert_eq!(skill, ["skills/x/SKILL.md"]);
+        // Without `[[bin]]`, the package that has `src/main.rs`.
+        let by_main = [
+            ("Cargo.toml", workspace),
+            ("crates/x-core/Cargo.toml", core),
+            ("crates/x/Cargo.toml", "[package]\nname = \"x\"\n"),
+            ("crates/x/src/main.rs", "fn main() {}\n"),
+        ];
+        let (record, skill) = named(&by_main);
+        assert!(record.contains("`name = \"x\"`"), "{record}");
+        assert_eq!(skill, ["skills/x/SKILL.md"]);
     }
 
     #[test]
