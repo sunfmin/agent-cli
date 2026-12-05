@@ -26,7 +26,7 @@ pub mod record;
 
 /// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
 /// raised whenever a template changes what a new tool gets.
-pub const VERSION: u32 = 14;
+pub const VERSION: u32 = 15;
 
 /// The longest name a tool may have.
 pub const MAX_NAME: usize = 40;
@@ -45,6 +45,9 @@ enum Mode {
     /// Executable, and written only for a tool that keeps the sections
     /// of the name: `release`, or a capability.
     Only(&'static str),
+    /// The skeleton's, not executable, written only for a tool that keeps
+    /// the sections of the name.
+    Kept(&'static str),
     /// A seed written only for a tool that is a repository of its own:
     /// one written into an existing repository has that repository's.
     Own,
@@ -66,7 +69,7 @@ macro_rules! templates {
     };
 }
 
-const TEMPLATES: [(&str, &str, &str, Mode); 21] = templates![
+const TEMPLATES: [(&str, &str, &str, Mode); 22] = templates![
     (
         ".gitignore",
         "crates/agent-cli-skeleton/templates/gitignore",
@@ -134,6 +137,12 @@ const TEMPLATES: [(&str, &str, &str, Mode); 21] = templates![
     // throwaway Postgres cluster the tests and the gate run on. Kept only
     // by a tool with `postgres`.
     ("tests/postgres.sh", "tests/postgres.sh", Only("postgres")),
+    // How many of the tests that start a cluster nextest runs at once.
+    (
+        ".config/nextest.toml",
+        "crates/agent-cli-skeleton/templates/nextest.toml",
+        Kept("postgres")
+    ),
     (
         "crates/{{name}}-core/Cargo.toml",
         "crates/agent-cli-skeleton/templates/core/Cargo.toml.tmpl",
@@ -537,7 +546,7 @@ fn filled(
     let mut filled = Vec::new();
     for (path, _, template, mode) in TEMPLATES {
         let kept = match mode {
-            Mode::Only(name) => on(name),
+            Mode::Only(name) | Mode::Kept(name) => on(name),
             Mode::Own => !shape.in_repo,
             Mode::Skeleton | Mode::Executable | Mode::Seed => true,
         };
