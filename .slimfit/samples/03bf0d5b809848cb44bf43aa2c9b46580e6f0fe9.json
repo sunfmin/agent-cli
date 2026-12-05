@@ -1,0 +1,29 @@
+{
+  "tip": "03bf0d5b809848cb44bf43aa2c9b46580e6f0fe9",
+  "from": "ebc13ab3d448d011dcc4d41b5544f8bc1c0f6717",
+  "pool": 5,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:544:5: replace filled -> Vec<(String, String, Mode)> with vec![(String::new(), \"xyzzy\".into(), Default::default())]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:544:5: replace filled -> Vec<(String, String, Mode)> with vec![(\"xyzzy\".into(), \"xyzzy\".into(), Default::default())]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:544:5: replace filled -> Vec<(String, String, Mode)> with vec![]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:544:5: replace filled -> Vec<(String, String, Mode)> with vec![(String::new(), String::new(), Default::default())]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:544:5: replace filled -> Vec<(String, String, Mode)> with vec![(\"xyzzy\".into(), String::new(), Default::default())]",
+        "outcome": "unviable"
+      }
+    ]
+  }
+}
