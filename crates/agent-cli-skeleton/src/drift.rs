@@ -20,7 +20,7 @@ pub enum Rule {
     Record,
     /// A file of the skeleton is missing, or still as an older skeleton or pin wrote it: `agent-cli upgrade` rewrites it.
     Skeleton,
-    /// A file headed as the skeleton's was edited under its header, so `agent-cli upgrade` neither rewrites it nor counts it the tool's own.
+    /// A file headed as the skeleton's was edited under its header, its rest what this skeleton writes neither at this agent-cli's pins nor at the tool's, so `agent-cli upgrade` neither rewrites it nor counts it the tool's own.
     Edited,
     /// A manifest the tool owns pins agent-help or agent-cli-runtime to a commit other than this agent-cli's.
     Pin,

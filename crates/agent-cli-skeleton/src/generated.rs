@@ -3,7 +3,9 @@
 //! of the file as written. While the rest still has that hash the file is
 //! the skeleton's, and `agent-cli upgrade` and `add` rewrite it whole. A
 //! file without the line is the tool's own: they never write it. One edited
-//! under the line is neither, and is never written either.
+//! under the line is neither, and is never written either; but one whose
+//! rest is what the skeleton writes, at its pins or the tool's, is the
+//! skeleton's whatever its hash ([`crate::align`]).
 
 use crate::VERSION;
 
