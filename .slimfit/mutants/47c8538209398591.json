@@ -1,0 +1,7 @@
+{
+  "tree": "03bf0d5b809848cb44bf43aa2c9b46580e6f0fe9+d1fba762150c532c",
+  "picker": "codex:01a24670-eb18-7a12-9aa8-1d216d0f25d6:default",
+  "author": "claude-code:d409c7f6-dc28-52aa-b40b-06c52c70a957:opus",
+  "none": "The four Default::default() replacements require a Default implementation for Mode, and the empty vector would be caught by the test that reads the generated Postgres config.",
+  "added_lines": 9
+}
