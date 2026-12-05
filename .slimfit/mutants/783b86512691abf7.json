@@ -1,0 +1,16 @@
+{
+  "tree": "06ec1689fb6da8193268c2acd6d9caad0961b6e0+d1fba762150c532c",
+  "picker": "codex:01a24769-6673-7d91-a58f-23c89ef73ddb:default",
+  "author": "claude-code:e26099cf-1693-5845-b32b-f5703528026c:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:158:33: replace && with || in survey",
+        "why": "The stale-hash tests keep the header, so they miss whether upgrade would overwrite a file whose owner removed the header but kept the body at the old pins.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 29
+}

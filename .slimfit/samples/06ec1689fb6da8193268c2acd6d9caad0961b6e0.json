@@ -1,0 +1,29 @@
+{
+  "tip": "06ec1689fb6da8193268c2acd6d9caad0961b6e0",
+  "from": "9085fb47583a29f5bd89fb28d5067fd0c194f133",
+  "pool": 18,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:475:5: replace answers_changed -> bool with false",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:481:13: replace || with && in answers_changed",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:146:27: replace match guard text == file.contents with true in survey",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:132:5: replace survey -> Vec<Surveyed> with vec![]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:482:13: replace || with && in answers_changed",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
