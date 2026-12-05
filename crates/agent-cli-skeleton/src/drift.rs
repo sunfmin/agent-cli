@@ -46,6 +46,8 @@ pub enum Rule {
     Skill,
     /// The tool is released, and there is no `packaging/release.sh`.
     Release,
+    /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed"`), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
+    State,
     /// A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
     Compose,
     /// A source of the tool runs a program that carries bytes to another machine, a remote shell or copy (ssh, scp, sftp, rsync): another machine is its caller's to reach, through a pipe or the tool's own `serve`.
@@ -67,7 +69,7 @@ impl Rule {
 }
 
 /// Every rule, in the order `doctor` answers them.
-const RULES: [Rule; 18] = [
+const RULES: [Rule; 19] = [
     Rule::Record,
     Rule::Skeleton,
     Rule::Edited,
@@ -83,6 +85,7 @@ const RULES: [Rule; 18] = [
     Rule::Readme,
     Rule::Skill,
     Rule::Release,
+    Rule::State,
     Rule::Compose,
     Rule::RemoteShell,
     Rule::Departure,
@@ -233,6 +236,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins) -> Vec<Drift> {
         ));
     }
     let code = tool_code(tree);
+    drifts.extend(state(&code));
     drifts.extend(raw_stdin(&code));
     drifts.extend(remotes(&code));
     drifts.retain(|drift| !departed.contains(&drift.rule));
@@ -386,6 +390,73 @@ fn unrefined(tree: &impl Tree, manifests: &[(String, String)]) -> Vec<Drift> {
         ));
     }
     drifts
+}
+
+/// The drift of a tool whose `code` answers `changed`, a write, and builds
+/// no `undo` nor `irreversible` anywhere, or takes no `--dry-run` anywhere.
+/// What one write answers and takes is not read: a tool with one write
+/// that keeps the rule hides another that does not.
+fn state(code: &[(String, String)]) -> Vec<Drift> {
+    let writes: Vec<&str> = code
+        .iter()
+        .filter(|(_, code)| answers_changed(code))
+        .map(|(path, _)| path.as_str())
+        .collect();
+    if writes.is_empty() {
+        return Vec::new();
+    }
+    let named = |names: &[&str]| {
+        code.iter()
+            .any(|(_, code)| identifiers(code).iter().any(|word| names.contains(word)))
+    };
+    let undone = named(&["undo", "Undo", "irreversible"]);
+    let dry =
+        named(&["dry_run", "DryRun"]) || code.iter().any(|(_, code)| code.contains("dry-run"));
+    let answer = format!(
+        "{} {}",
+        writes.join(", "),
+        if writes.len() == 1 {
+            "answers"
+        } else {
+            "answer"
+        }
+    );
+    let mut drifts = Vec::new();
+    if !undone {
+        drifts.push(Drift::new(
+            Rule::State,
+            format!("{answer} `changed`, and no source of the tool builds an `undo` or an `irreversible`"),
+            String::from(
+                "answer `undo` beside `changed` from each write, the command lines that put the world back, built in the pure crate; or `\"undo\": null` with `irreversible` saying why, as `agent-cli help state` says; or declare a `[[departure]]` from `state`",
+            ),
+            &writes,
+        ));
+    }
+    if !dry {
+        drifts.push(Drift::new(
+            Rule::State,
+            format!("{answer} `changed`, and no command takes `--dry-run`"),
+            String::from(
+                "take `--dry-run` (`agent_help::DryRun`) on each write, answering what it would and writing nothing, as `agent-cli help state` says; or declare a `[[departure]]` from `state`",
+            ),
+            &writes,
+        ));
+    }
+    drifts
+}
+
+/// Whether `code` answers `changed`: declares a field `changed: bool` or
+/// names the key `"changed"`. A binding or a parameter so named is none.
+fn answers_changed(code: &str) -> bool {
+    code.contains("\"changed\"")
+        || code.lines().any(|line| {
+            let line = line.trim_start();
+            let field = line
+                .strip_prefix("pub ")
+                .or_else(|| line.strip_prefix("pub(crate) "))
+                .unwrap_or(line);
+            field.starts_with("changed: bool")
+        })
 }
 
 /// A drift for each source of the tool, its tests' aside, that parses JSON
@@ -1191,6 +1262,98 @@ mod tests {
         // to a service's API are none.
         let none = "// Command::new(\"ssh\") is the caller's.\nfn main() {\n    const REMOTE: [&str; 1] = [\"ssh\"];\n    let url = format!(\"ssh://{host}\");\n    let scheme = \"ssh\";\n    client.get(\"https://api.example.com\");\n}\n#[cfg(test)]\nmod tests {\n    fn t() { Command::new(\"ssh\"); }\n}\n";
         assert!(running(none, None).is_empty());
+    }
+
+    #[test]
+    fn a_tool_that_answers_changed_without_undo_or_dry_run_is_drift_unless_departed() {
+        let writing = |core: &str, main: &str, record: Option<&str>| {
+            let mut files = HAND_MADE.to_vec();
+            files.push(("crates/tool-core/src/lib.rs", core));
+            files.push(("crates/tool/src/main.rs", main));
+            // A test may answer what it likes.
+            files.push((
+                "crates/tool/tests/binary.rs",
+                "struct Seen { changed: bool }\n",
+            ));
+            files.push(("docs/adr/0003-no-undo.md", "x"));
+            if let Some(record) = record {
+                files.push(("agent-cli.toml", record));
+            }
+            doctor(&Written(&tree(&files)), &Pins::current())
+                .into_iter()
+                .filter(|drift| drift.rule == Rule::State)
+                .collect::<Vec<_>>()
+        };
+        let answer = "#[derive(Serialize)]\npub struct Moved {\n    pub changed: bool,\n}\n";
+        let dry = "struct Cli {\n    #[command(flatten)]\n    dry_run: agent_help::DryRun,\n}\n";
+        let drifts = writing(answer, dry, None);
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        assert_eq!(
+            drifts[0].finding,
+            "crates/tool-core/src/lib.rs answers `changed`, and no source of the tool builds an `undo` or an `irreversible`"
+        );
+        assert!(drifts[0].fix.contains("`agent-cli help state`"));
+        assert_eq!(drifts[0].files, ["crates/tool-core/src/lib.rs"]);
+        // Without `--dry-run` too: two findings, each its own task.
+        let json = "fn main() {\n    print(json!({\"changed\": true}));\n}\n";
+        let found: Vec<_> = writing(answer, json, None)
+            .into_iter()
+            .map(|drift| drift.finding)
+            .collect();
+        assert_eq!(
+            found,
+            [
+                "crates/tool-core/src/lib.rs, crates/tool/src/main.rs answer `changed`, and no source of the tool builds an `undo` or an `irreversible`",
+                "crates/tool-core/src/lib.rs, crates/tool/src/main.rs answer `changed`, and no command takes `--dry-run`",
+            ]
+        );
+        // An `undo` answered, or `irreversible` saying why there is none.
+        let undone = format!("{answer}pub struct Undone {{ pub undo: Vec<String> }}\n");
+        assert!(writing(&undone, dry, None).is_empty());
+        let gone = "fn main() {\n    json!({\"changed\": true, \"undo\": null, \"irreversible\": why});\n    #[arg(long = \"dry-run\")]\n}\n";
+        assert!(writing("", gone, None).is_empty());
+        let departed = "release = false\n[[departure]]\nrule = \"state\"\nadr = \"docs/adr/0003-no-undo.md\"\n";
+        assert!(writing(answer, dry, Some(departed)).is_empty());
+        // A tool that only reads, a local `changed`, a comment and a test
+        // module answer no `changed`.
+        let reads = "// It answers `\"changed\": true`.\nfn main() {\n    let changed: bool = a != b;\n}\n#[cfg(test)]\nmod tests {\n    struct T { changed: bool }\n}\n";
+        assert!(writing("", reads, None).is_empty());
+    }
+
+    /// What `new` writes, on every store and with every capability, keeps
+    /// the rule: its writes answer `undo` and take `--dry-run`.
+    #[test]
+    fn the_skeleton_new_writes_keeps_the_state_rule() {
+        for with in [
+            &[][..],
+            &["db"],
+            &["db", "serve", "jobs", "stream"],
+            &[
+                "postgres",
+                "serve",
+                "jobs",
+                "stream",
+                "session",
+                "operators",
+            ],
+        ] {
+            let with: Vec<String> = with.iter().map(|it| String::from(*it)).collect();
+            let made = crate::plan(
+                "demo",
+                &with,
+                true,
+                "demo",
+                crate::Target::Missing,
+                &crate::Home::Own,
+                &Pins::current(),
+            )
+            .unwrap();
+            let drifts: Vec<_> = doctor(&Written(&made.files), &Pins::current())
+                .into_iter()
+                .filter(|drift| drift.rule == Rule::State)
+                .collect();
+            assert!(drifts.is_empty(), "{with:?}: {drifts:?}");
+        }
     }
 
     #[test]
