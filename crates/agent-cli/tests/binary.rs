@@ -258,6 +258,9 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
         "demo-core, a pure crate, refines none of the tool's own decisions: its only refinements are the skeleton's",
         "{answer}"
     );
+    // A released tool's gate compiles it for every platform release.sh builds.
+    let gate = fs::read_to_string(dir.join("gate.sh")).unwrap();
+    assert!(gate.contains("\npackaging/release.sh check"), "{gate}");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -1302,6 +1305,8 @@ fn the_gate_runs_on_the_toolchain_s_nightly_and_one_set_by_hand_is_drift() {
         text.contains("\nRUSTUP_TOOLCHAIN=$(./verify.sh --toolchain)\n"),
         "{text}"
     );
+    // A tool that is not released has no release.sh to check with.
+    assert!(!text.contains("release.sh"), "{text}");
     for file in ["gate.sh", ".github/workflows/gate.yml"] {
         let text = fs::read_to_string(dir.join(file)).unwrap();
         assert!(!text.contains("nightly-"), "{file} names a nightly: {text}");

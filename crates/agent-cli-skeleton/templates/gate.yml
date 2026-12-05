@@ -42,6 +42,15 @@ jobs:
           export PATH="$HOME/.pixi/bin:$PATH"
           sh -c "$(sh tests/postgres.sh 2>&1 >/dev/null | sed -n 's/.*Install it: //p')"
       # {{/postgres}}
+      # {{#release}}
+      # What `packaging/release.sh check` compiles Linux and Windows with:
+      # the lines `release.sh doctor` names for what the runner lacks, zig's
+      # with mise.
+      - uses: jdx/mise-action@v2
+      - name: The release's compilers
+        run: |
+          { packaging/release.sh doctor 2>&1 || true; } | sed -n 's/^    //p' | sh -e
+      # {{/release}}
       # The test runners slimfit drives.
       - uses: taiki-e/install-action@v2
         with:

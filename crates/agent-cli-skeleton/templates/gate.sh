@@ -31,6 +31,14 @@ sh tests/postgres.sh >/dev/null
 ./verify.sh --gate
 
 cargo clippy --workspace --all-targets --quiet -- -D warnings
+# {{#release}}
+
+# The workspace compiles for Linux and Windows, as the cut builds them, on
+# the release's own toolchain: this Mac builds only macOS above, and a use of
+# `std::os::unix` unguarded by `#[cfg(unix)]` would fail only the cut.
+# release.sh is the one home of the platforms and the toolchain.
+packaging/release.sh check >/dev/null
+# {{/release}}
 
 # {{^in_repo}}
 # The documents: each registered under its kind, within its budget, and what

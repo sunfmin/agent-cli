@@ -242,6 +242,8 @@ fn planned(answer: &Answer) -> (String, Value) {
         Answer::Operator(Reply::Planned(planned)) => {
             assert!(!planned.changed);
             assert_eq!(planned.confirm, format!("--confirm {}", planned.plan_id));
+            // Never read as a flag where `--confirm` takes it: base64url may start with `-`.
+            assert!(planned.plan_id.starts_with("plan_"), "{}", planned.plan_id);
             (planned.plan_id.clone(), planned.plan.clone())
         }
         other => panic!("not a plan: {other:?}"),
