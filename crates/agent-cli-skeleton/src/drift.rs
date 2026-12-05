@@ -397,21 +397,19 @@ fn unrefined(tree: &impl Tree, manifests: &[(String, String)]) -> Vec<Drift> {
 /// What one write answers and takes is not read: a tool with one write
 /// that keeps the rule hides another that does not.
 fn state(code: &[(String, String)]) -> Vec<Drift> {
-    let writes: Vec<&str> = code
-        .iter()
-        .filter(|(_, code)| answers_changed(code))
-        .map(|(path, _)| path.as_str())
-        .collect();
+    let mut writes: Vec<&str> = Vec::new();
+    let mut dry = false;
+    for (path, code) in code {
+        if answers_changed(code) {
+            writes.push(path);
+        }
+        dry = dry || code.contains("dry-run");
+    }
     if writes.is_empty() {
         return Vec::new();
     }
-    let named = |names: &[&str]| {
-        code.iter()
-            .any(|(_, code)| identifiers(code).iter().any(|word| names.contains(word)))
-    };
-    let undone = named(&["undo", "Undo", "irreversible"]);
-    let dry =
-        named(&["dry_run", "DryRun"]) || code.iter().any(|(_, code)| code.contains("dry-run"));
+    let undone = names(code, &["undo", "Undo", "irreversible"]);
+    let dry = dry || names(code, &["dry_run", "DryRun"]);
     let answer = format!(
         "{} {}",
         writes.join(", "),
@@ -443,6 +441,18 @@ fn state(code: &[(String, String)]) -> Vec<Drift> {
         ));
     }
     drifts
+}
+
+/// Whether some source of `code` has an identifier of `wanted`.
+fn names(code: &[(String, String)], wanted: &[&str]) -> bool {
+    for (_, code) in code {
+        for word in identifiers(code) {
+            if wanted.contains(&word) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Whether `code` answers `changed`: declares a field `changed: bool` or
