@@ -144,20 +144,30 @@ pub(crate) fn survey(
         let kind = match tree.read(&file.path) {
             None => Kind::Missing,
             Some(text) if text == file.contents => Kind::Current,
-            Some(text) => match generated::state(&text) {
-                (State::Own, body) if unheaded && old.is_some_and(|old| body == old.contents) => {
-                    Kind::Stale
-                }
-                (State::Own, _) => Kind::Own,
+            Some(text) => {
+                let (state, body) = generated::state(&text);
+                // What the tool's pins wrote there, as the skeleton's.
+                let then = old.is_some_and(|old| body == old.contents);
+                let headed = !matches!(state, State::Own);
+                let intact = matches!(state, State::Skeleton);
                 // The header is no content, its number nor its hash: a
                 // headed file whose rest is what this skeleton writes is
                 // current, and at the pins the tool holds, the skeleton's
                 // still, as a pin set by hand leaves it.
-                (_, body) if body == generated::state(&file.contents).1 => Kind::Current,
-                (State::Skeleton, _) => Kind::Stale,
-                (State::Edited, body) if old.is_some_and(|old| body == old.contents) => Kind::Stale,
-                (State::Edited, _) => Kind::Edited,
-            },
+                if !headed {
+                    if unheaded && then {
+                        Kind::Stale
+                    } else {
+                        Kind::Own
+                    }
+                } else if body == generated::state(&file.contents).1 {
+                    Kind::Current
+                } else if intact || then {
+                    Kind::Stale
+                } else {
+                    Kind::Edited
+                }
+            }
         };
         surveyed.push(Surveyed { kind, file });
     }
