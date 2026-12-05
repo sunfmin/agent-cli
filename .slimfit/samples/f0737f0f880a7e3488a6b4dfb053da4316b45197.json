@@ -1,0 +1,33 @@
+{
+  "tip": "f0737f0f880a7e3488a6b4dfb053da4316b45197",
+  "from": "c2f0428210c5337deab3e8336c469936f12572f4",
+  "pool": 10,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:236:22: replace && with || in align",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:203:5: replace align -> Result<Plan, Vec<Fault>> with Ok(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:272:29: replace match guard file.seed with false in align",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:284:35: replace && with || in align",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:236:51: replace && with || in align",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:272:29: replace match guard file.seed with true in align",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

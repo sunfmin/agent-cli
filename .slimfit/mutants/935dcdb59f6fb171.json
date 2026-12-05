@@ -1,0 +1,28 @@
+{
+  "tree": "f0737f0f880a7e3488a6b4dfb053da4316b45197+36e7a06f651781fc",
+  "picker": "codex:01a244fd-9dff-7b20-a759-4bf2b1a3e416:default",
+  "author": "claude-code:ee435d99-0e7d-5f28-9932-bce8e0cb14c7:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:272:29: replace match guard file.seed with false in align",
+        "why": "Both new tests run upgrade without adding a capability, so they may miss a seed getting a section diff during add when its historical template is unavailable.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:272:29: replace match guard file.seed with true in align",
+        "why": "The new fixtures exercise the workflow seed and may miss an owned non-seed losing its section diff during add when its historical template is unavailable.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:284:60: replace && with || in align",
+        "why": "The unchanged-file assertions cover seeds, so they may miss a spurious finding for an owned non-seed whose historical template renders identically.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 11
+}
