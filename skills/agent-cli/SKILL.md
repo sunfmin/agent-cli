@@ -452,6 +452,7 @@ A tool with `serve` builds as one, two or three binaries of one name: local, ser
 #### HTTP
 
 - HTTP/1.1 and JSON. Each command has one path, derived from clap's command tree: `POST /<command>/<subcommand>`. The request body is the `Request`, the response body the `Answer`, and the status is derived from the refusal as the exit code is ([handle](help:handle)).
+- The body is the tool's whole `Request` as serde writes it, not the subcommand's arguments alone. The skeleton's `Request` is tagged `"command"` and a group's command (`SessionCommand`, `JobCommand`) `"verb"`, both snake_case, each argument a field of its own name: `POST /session/refresh` takes `{"command": "session", "verb": "refresh", "refresh": "<token>"}`. A `--dry-run` left out is false. A client in another language writes that JSON; `help openapi` gives each body's schema.
 - `tiny_http` serves and `ureq` calls: no async runtime, no `tokio`. A request is served by `std::thread`.
 - `<name> help api`, made from the same help, lists every path with its command's line. `<name> help openapi` answers the same paths as an OpenAPI 3.1 document, for a client generator: its schemas are derived by `schemars` from the `Request` and `Answer` types of the tool's pure crate, each operation takes the `Request` and answers the `Answer`, and a status from 400 up answers the refused shape, its fault codes the runtime's and the tool's. Both are derived, from the clap tree and the types, each time they are asked for: the OpenAPI document is not a second home of the API, and nothing keeps it by hand.
 
