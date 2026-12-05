@@ -145,7 +145,7 @@ The files `agent-cli new` writes for a new tool: its workspace, gate and agent-c
 _Avoid_: scaffold, boilerplate, template (a template is one file of it)
 
 **Seed**:
-A file `agent-cli new` writes once, unheaded, the tool's own from the start, which `upgrade` never writes: `agent-cli.toml`, `.gitignore`, `factorium.toml`, `slimfit.toml`, `truefit.toml`, the CI workflow; a tool written `--in-repo` has the repository root's `factorium.toml`, `slimfit.toml` and CI in place of its own.
+A file `agent-cli new` writes once, unheaded, the tool's own from the start, which `upgrade` never writes, only answers as a finding with a diff where the skeleton changed it since the tool's skeleton: `agent-cli.toml`, `.gitignore`, `factorium.toml`, `slimfit.toml`, `truefit.toml`, the CI workflow; a tool written `--in-repo` has the repository root's `factorium.toml`, `slimfit.toml` and CI in place of its own.
 _Avoid_: default, initial file
 
 **Section**:

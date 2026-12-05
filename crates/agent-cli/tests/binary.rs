@@ -1217,6 +1217,130 @@ fn upgrade_answers_an_own_file_s_diff_from_the_older_skeleton_it_was_written_by(
     }
 }
 
+/// What skeleton 13 wrote of the release's compilers in the CI workflow,
+/// which skeleton 14 adds: in `text`, the template or the file `new` wrote
+/// from it, the lines from `from` to `to`, both kept.
+fn without_compilers(text: &str, from: &str, to: &str) -> String {
+    let start = text.find(from).unwrap();
+    let end = start + text[start..].find(to).unwrap() + to.len();
+    format!("{}{}", &text[..start], &text[end..])
+}
+
+/// A released tool at skeleton 13 whose CI workflow, a seed, is as that
+/// skeleton wrote it, its agent-help commit in a clone of agent-cli cargo
+/// holds: `upgrade --dry-run` answers a finding for the workflow whose diff
+/// adds the release's compilers, which `git apply` takes, giving what `new`
+/// writes there now; the seeds the two skeletons write the same are no
+/// finding, and no seed is written.
+#[test]
+fn upgrade_answers_a_seed_s_diff_where_the_skeleton_changed_it() {
+    let dir = scratch("older-seed");
+    let cargo = scratch("older-seed-cargo");
+    let at = dir.to_str().unwrap();
+    run_json(&["new", "demo", "--dir", at]);
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let work = scratch("older-seed-work");
+    let templates = "crates/agent-cli-skeleton/templates";
+    for name in ["gate.yml", "gitignore", "slimfit.toml"] {
+        let path = format!("{templates}/{name}");
+        let mut text = fs::read_to_string(repo.join(&path)).unwrap();
+        if name == "gate.yml" {
+            text = without_compilers(&text, "      # {{#release}}\n", "      # {{/release}}\n");
+        }
+        fs::create_dir_all(work.join(&path).parent().unwrap()).unwrap();
+        fs::write(work.join(&path), text).unwrap();
+    }
+    let clone = cargo.join("git/db/agent-cli-0123456789abcdef");
+    fs::create_dir_all(&clone).unwrap();
+    git(&clone, &["init", "--quiet", "--bare"]);
+    let tree = format!("--work-tree={}", work.display());
+    git(&clone, &["--git-dir", ".", &tree, "add", "--all"]);
+    git(
+        &clone,
+        &["--git-dir", ".", &tree, "commit", "--quiet", "-m", "13"],
+    );
+    let older = git(&clone, &["--git-dir", ".", "rev-parse", "--short", "HEAD"]);
+    let manifest = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+    let pinned = manifest.replace(commit(&manifest), older.trim());
+    fs::write(dir.join("Cargo.toml"), pinned).unwrap();
+    let workflow = dir.join(".github/workflows/gate.yml");
+    let now = fs::read_to_string(&workflow).unwrap();
+    let then = without_compilers(
+        &now,
+        "      # What `packaging/release.sh check` compiles",
+        "| sh -e\n",
+    );
+    fs::write(&workflow, &then).unwrap();
+    let record = fs::read_to_string(dir.join("agent-cli.toml")).unwrap();
+    let skeleton = |n: u32| format!("skeleton = {n}");
+    let record = record.replace(
+        &skeleton(agent_cli_skeleton::VERSION),
+        &skeleton(agent_cli_skeleton::VERSION - 1),
+    );
+    fs::write(dir.join("agent-cli.toml"), record).unwrap();
+    let (answer, code) = json(run_with(
+        Path::new("."),
+        &["upgrade", "--dir", at, "--dry-run"],
+        &[("CARGO_HOME", cargo.to_str().unwrap())],
+    ));
+    assert_eq!(code, 0, "{answer}");
+    let written: Vec<&str> = answer["written"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|path| path.as_str().unwrap().trim_start_matches(at))
+        .collect();
+    for seed in [
+        "/.github/workflows/gate.yml",
+        "/.gitignore",
+        "/slimfit.toml",
+    ] {
+        assert!(!written.contains(&seed), "{answer}");
+    }
+    let findings = answer["findings"].as_array().unwrap();
+    let diffs: Vec<&serde_json::Value> = findings
+        .iter()
+        .filter(|f| f.get("diff").is_some())
+        .collect();
+    assert_eq!(diffs.len(), 1, "{answer}");
+    assert!(
+        diffs[0]["finding"]
+            .as_str()
+            .unwrap()
+            .starts_with(".github/workflows/gate.yml "),
+        "{answer}"
+    );
+    let diff = diffs[0]["diff"].as_str().unwrap();
+    assert!(
+        diff.contains("\n+      - uses: jdx/mise-action@v2\n"),
+        "{diff}"
+    );
+    assert!(
+        diff.contains("\n+      - name: The release's compilers\n"),
+        "{diff}"
+    );
+    for seed in [".gitignore", "slimfit.toml"] {
+        assert!(
+            !findings
+                .iter()
+                .any(|f| f["finding"].as_str().unwrap().starts_with(seed)),
+            "{answer}"
+        );
+    }
+    let mut apply = Command::new("git")
+        .args(["apply", "-"])
+        .current_dir(&dir)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut apply.stdin.take().unwrap(), diff.as_bytes()).unwrap();
+    assert!(apply.wait().unwrap().success(), "{answer}");
+    assert_eq!(fs::read_to_string(&workflow).unwrap(), now);
+    for scratch in [&dir, &cargo, &work] {
+        fs::remove_dir_all(scratch).unwrap();
+    }
+}
+
 /// Flux is pinned at the revision the installed flux-toolchain was built
 /// from, the one verify.sh requires: with none installed, `new` pins this
 /// agent-cli's own and says so; `upgrade` then moves the pin to the
