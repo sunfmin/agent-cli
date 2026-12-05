@@ -452,6 +452,7 @@ A tool with `serve` builds as one, two or three binaries of one name: local, ser
 #### HTTP
 
 - HTTP/1.1 and JSON. Each command has one path, derived from clap's command tree: `POST /<command>/<subcommand>`. The request body is the `Request`, the response body the `Answer`, and the status is derived from the refusal as the exit code is ([handle](help:handle)).
+- The body is the tool's whole `Request` as serde writes it, not the subcommand's arguments alone. The skeleton's `Request` is tagged `"command"` and a group's command (`SessionCommand`, `JobCommand`) `"verb"`, both snake_case, each argument a field of its own name: `POST /session/refresh` takes `{"command": "session", "verb": "refresh", "refresh": "<token>"}`. A `--dry-run` left out is false. A client in another language writes that JSON; `help openapi` gives each body's schema.
 - `tiny_http` serves and `ureq` calls: no async runtime, no `tokio`. A request is served by `std::thread`.
 - `<name> help api`, made from the same help, lists every path with its command's line. `<name> help openapi` answers the same paths as an OpenAPI 3.1 document, for a client generator: its schemas are derived by `schemars` from the `Request` and `Answer` types of the tool's pure crate, each operation takes the `Request` and answers the `Answer`, and a status from 400 up answers the refused shape, its fault codes the runtime's and the tool's. Both are derived, from the clap tree and the types, each time they are asked for: the OpenAPI document is not a second home of the API, and nothing keeps it by hand.
 
@@ -547,6 +548,15 @@ The tool mounts the runtime's `session` command, `SessionCommand`, as `Session(S
 - Logout and revoke take `--dry-run` and are irreversible ([state](help:state)); a session issued answers `"undo": null`, since its undo, a logout, needs its refresh token, a secret no undo line carries.
 
 An access token is not revoked by a logout: it admits until it expires, at most its lifetime. A revoke moves its user's "not before" to now, and a server refuses every access token issued before it.
+
+#### From a client
+
+A client of the server, in any language (a mobile app's, for one), calls each verb as `POST /session/<verb>`, `Content-Type: application/json`, its body the tool's `Request` ([serve](help:serve)):
+
+- Refresh, with no `Authorization`: `{"command": "session", "verb": "refresh", "refresh": "<token>"}`. It answers 200 and the next session, `{"user", "access", "access_expires", "refresh", "refresh_expires", "changed": true, "undo": null, "irreversible"}`; the client keeps the new refresh token and drops the old one, which is used up.
+- Logout, with no `Authorization`: `{"command": "session", "verb": "logout", "refresh": "<token>"}`, `"dry_run": true` to only see it. It answers `{"ended", "changed", "undo": null, "irreversible"}`.
+- Revoke, with the caller's access token: `{"command": "session", "verb": "revoke", "user": "<id>"}`.
+- A refusal is 401 with the refused shape ([output](help:output)): `refresh_reused` for a refresh token used before, whose chain is now ended, `credential_expired` for one expired, and `bad_credential` for one ended or unknown. On any of them, the client logs its user in again. When another call is refused `credential_expired` for its access token, the client refreshes, then calls again with the new access token.
 
 #### Verifying
 

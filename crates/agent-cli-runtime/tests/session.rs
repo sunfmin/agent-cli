@@ -303,3 +303,29 @@ fn tempdir(name: &str) -> std::path::PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
+
+/// A client in any language sends the bodies `help sessions` gives: the
+/// tool's `Request`, tagged `command`, its `SessionCommand` tagged `verb`,
+/// with no `Authorization`.
+#[test]
+fn a_client_refreshes_and_logs_out_with_the_json_bodies_the_help_gives() {
+    let dir = tempdir("wire");
+    let server = serve(sqlite(&dir));
+    let login = Request::Login {
+        user: "ada".to_owned(),
+    };
+    let first = issued(post(&server, "/login", &login, None));
+    let raw = |path: &str, body: serde_json::Value| -> Answer {
+        call_with(&server, path, &body, &[]).unwrap()
+    };
+    let body =
+        serde_json::json!({"command": "session", "verb": "refresh", "refresh": first.refresh});
+    let second = issued(raw("/session/refresh", body));
+    assert_eq!(second.user, "ada");
+    let body =
+        serde_json::json!({"command": "session", "verb": "logout", "refresh": second.refresh});
+    match raw("/session/logout", body) {
+        Answer::Session(Reply::Ended(ended)) => assert_eq!(ended.ended, 1),
+        other => panic!("not ended: {other:?}"),
+    }
+}

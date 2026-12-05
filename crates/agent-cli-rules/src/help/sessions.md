@@ -19,6 +19,15 @@ The tool mounts the runtime's `session` command, `SessionCommand`, as `Session(S
 
 An access token is not revoked by a logout: it admits until it expires, at most its lifetime. A revoke moves its user's "not before" to now, and a server refuses every access token issued before it.
 
+## From a client
+
+A client of the server, in any language (a mobile app's, for one), calls each verb as `POST /session/<verb>`, `Content-Type: application/json`, its body the tool's `Request` ([serve](help:serve)):
+
+- Refresh, with no `Authorization`: `{"command": "session", "verb": "refresh", "refresh": "<token>"}`. It answers 200 and the next session, `{"user", "access", "access_expires", "refresh", "refresh_expires", "changed": true, "undo": null, "irreversible"}`; the client keeps the new refresh token and drops the old one, which is used up.
+- Logout, with no `Authorization`: `{"command": "session", "verb": "logout", "refresh": "<token>"}`, `"dry_run": true` to only see it. It answers `{"ended", "changed", "undo": null, "irreversible"}`.
+- Revoke, with the caller's access token: `{"command": "session", "verb": "revoke", "user": "<id>"}`.
+- A refusal is 401 with the refused shape ([output](help:output)): `refresh_reused` for a refresh token used before, whose chain is now ended, `credential_expired` for one expired, and `bad_credential` for one ended or unknown. On any of them, the client logs its user in again. When another call is refused `credential_expired` for its access token, the client refreshes, then calls again with the new access token.
+
 ## Verifying
 
 - `Sessions::bearer(&["/login"])` is the tool's `Authenticator` ([serve](help:serve)): its identity is `Option<String>`, the user an access token in `Authorization: Bearer <access>` names, and `None` for a caller of an open command. `/session/refresh` and `/session/logout` are open without being listed.
