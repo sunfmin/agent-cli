@@ -144,19 +144,30 @@ pub(crate) fn survey(
         let kind = match tree.read(&file.path) {
             None => Kind::Missing,
             Some(text) if text == file.contents => Kind::Current,
-            Some(text) => match generated::state(&text) {
-                // The header's skeleton number is no content: a file whose
-                // rest is what this skeleton writes is current at any.
-                (State::Skeleton, body) if body == generated::state(&file.contents).1 => {
+            Some(text) => {
+                let (state, body) = generated::state(&text);
+                // What the tool's pins wrote there, as the skeleton's.
+                let then = old.is_some_and(|old| body == old.contents);
+                let headed = !matches!(state, State::Own);
+                let intact = matches!(state, State::Skeleton);
+                // The header is no content, its number nor its hash: a
+                // headed file whose rest is what this skeleton writes is
+                // current, and at the pins the tool holds, the skeleton's
+                // still, as a pin set by hand leaves it.
+                if !headed {
+                    if unheaded && then {
+                        Kind::Stale
+                    } else {
+                        Kind::Own
+                    }
+                } else if body == generated::state(&file.contents).1 {
                     Kind::Current
-                }
-                (State::Skeleton, _) => Kind::Stale,
-                (State::Edited, _) => Kind::Edited,
-                (State::Own, body) if unheaded && old.is_some_and(|old| body == old.contents) => {
+                } else if intact || then {
                     Kind::Stale
+                } else {
+                    Kind::Edited
                 }
-                (State::Own, _) => Kind::Own,
-            },
+            }
         };
         surveyed.push(Surveyed { kind, file });
     }
@@ -872,5 +883,85 @@ mod tests {
             "{:?}",
             lacking.findings
         );
+    }
+
+    /// A tool made at `pins`, its root Cargo.toml under a header whose hash
+    /// names no content it holds, as a hand-set pin leaves it.
+    fn stale_hash(pins: &Pins) -> Vec<File> {
+        let made = plan("demo", &[], true, "demo", Target::Missing, &Home::Own, pins).unwrap();
+        made.files
+            .into_iter()
+            .map(|file| match file.path.as_str() {
+                "Cargo.toml" => {
+                    let (header, rest) = file.contents.split_once('\n').unwrap();
+                    let (named, _) = header.rsplit_once(", ").unwrap();
+                    let contents = format!("{named}, 0123456789abcdef\n{rest}");
+                    assert_eq!(generated::state(&contents).0, generated::State::Edited);
+                    File { contents, ..file }
+                }
+                _ => file,
+            })
+            .collect()
+    }
+
+    /// What `doctor` says of the root Cargo.toml: each finding naming it.
+    fn root_findings(files: &[File], pins: &Pins) -> Vec<drift::Drift> {
+        drift::doctor(&Written(files), pins)
+            .into_iter()
+            .filter(|d| d.files.iter().any(|f| f == "Cargo.toml"))
+            .collect()
+    }
+
+    /// A root Cargo.toml that is the skeleton's at an older agent-cli
+    /// commit, under a header whose hash is stale: it is still the
+    /// skeleton's, so `upgrade` rewrites it at the current pins, header and
+    /// all, with no hand-edit pin finding, and `doctor` then answers none.
+    #[test]
+    fn the_skeleton_s_manifest_at_older_pins_under_a_stale_hash_is_upgraded() {
+        let pins = Pins::current();
+        let older = Pins {
+            agent_cli: String::from("0000000000000000000000000000000000000001"),
+            ..Pins::current()
+        };
+        let mut files = stale_hash(&older);
+        let before = root_findings(&files, &pins);
+        assert!(
+            before.iter().all(|d| d.rule == drift::Rule::Skeleton),
+            "{before:?}"
+        );
+        let upgraded = align(&Written(&files), None, &pins, &Lacking).unwrap();
+        assert!(upgraded.findings.is_empty(), "{:?}", upgraded.findings);
+        let root = upgraded.files.iter().find(|f| f.path == "Cargo.toml");
+        let expected = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &pins,
+        )
+        .unwrap();
+        let expected = expected.files.iter().find(|f| f.path == "Cargo.toml");
+        assert_eq!(root, expected);
+        for file in upgraded.files {
+            files.retain(|f| f.path != file.path);
+            files.push(file);
+        }
+        assert_eq!(root_findings(&files, &pins), []);
+    }
+
+    /// A root Cargo.toml whose rest is what this skeleton writes at the
+    /// current pins, under a stale hash, is current for both: `doctor`
+    /// calls it neither edited nor stale, and `upgrade` writes nothing.
+    #[test]
+    fn the_skeleton_s_current_manifest_under_a_stale_hash_is_current_for_both() {
+        let pins = Pins::current();
+        let files = stale_hash(&pins);
+        assert_eq!(root_findings(&files, &pins), []);
+        let upgraded = align(&Written(&files), None, &pins, &Lacking).unwrap();
+        let written: Vec<&str> = upgraded.files.iter().map(|f| f.path.as_str()).collect();
+        assert!(written.is_empty(), "{written:?}");
+        assert!(upgraded.findings.is_empty(), "{:?}", upgraded.findings);
     }
 }
