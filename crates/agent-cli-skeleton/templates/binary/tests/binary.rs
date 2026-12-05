@@ -193,14 +193,6 @@ fn an_unknown_argument_is_refused_with_its_fix_and_exits_2() {
 }
 // {{#db|postgres}}
 
-#[test]
-fn db_export_answers_the_store_migrated() {
-    let (answer, code) = run(binary(&Store::new("export"), &["db", "export"]));
-    assert_eq!(code, 0, "{answer}");
-    assert_eq!(answer["version"], 1, "{answer}");
-    assert!(answer["tables"]["entry"].is_array(), "{answer}");
-}
-
 /// The ids of the entries with `text` in `export`'s answer.
 fn entries(export: &serde_json::Value, text: &str) -> Vec<serde_json::Value> {
     let rows = export["tables"]["entry"].as_array().expect("the entries");
@@ -215,7 +207,14 @@ fn add_with_dry_run_answers_the_write_and_writes_nothing() {
     let nanos = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
     let text = format!("add-{}-{nanos}", std::process::id());
     let add = |dry_run: &[&str]| run(binary(&store, &[&["add", &text][..], dry_run].concat()));
-    let export = || run(binary(&store, &["db", "export"])).0;
+    // `db export` answers the store migrated, its entries a table.
+    let export = || {
+        let (answer, code) = run(binary(&store, &["db", "export"]));
+        assert_eq!(code, 0, "{answer}");
+        assert_eq!(answer["version"], 1, "{answer}");
+        assert!(answer["tables"]["entry"].is_array(), "{answer}");
+        answer
+    };
     let (dry, code) = add(&["--dry-run"]);
     assert_eq!((dry["changed"].as_bool(), code), (Some(true), 0), "{dry}");
     assert!(dry["id"].is_i64(), "{dry}");
