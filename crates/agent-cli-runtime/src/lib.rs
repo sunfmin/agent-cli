@@ -142,7 +142,7 @@ pub trait Outcome {
 /// `#[serde(default, skip_serializing_if = "Undo::is_unchanged")] undo: Undo`,
 /// and, when it is [`Undo::Irreversible`], an `irreversible` beside it that
 /// says why.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Undo {
     /// The write changed nothing: it answers no `undo`.
@@ -155,6 +155,24 @@ pub enum Undo {
     Lines(Vec<String>),
     /// The write cannot be undone: `"undo": null`.
     Irreversible,
+}
+
+/// Its schema is one, `{"type": ["array", "null"], "items": {"type":
+/// "string"}}`, never the `anyOf` of an array and `null` a derive gives: a
+/// client generator (swift-openapi-generator) drops a property of that
+/// `anyOf`, and its client then refuses every answer that holds one.
+impl JsonSchema for Undo {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Undo".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "How the write is undone: the command lines that put the world back, in order, or `null` when it cannot be undone. Left out when the write changed nothing.",
+            "type": ["array", "null"],
+            "items": { "type": "string" },
+        })
+    }
 }
 
 impl Undo {
