@@ -1,0 +1,29 @@
+{
+  "tip": "772e2badd45f1d224d765de98c18fdca799255a5",
+  "from": "966b5e024a254b0812ddeaab9a125a6fa20b3f6c",
+  "pool": 19,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:297:5: replace binary -> Option<String> with Some(\"xyzzy\".into())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:132:5: replace survey -> Vec<Surveyed> with vec![]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:278:5: replace named -> Option<String> with Some(\"xyzzy\".into())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:594:5: replace skeleton -> Vec<String> with vec![String::new()]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:150:49: replace == with != in survey",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
