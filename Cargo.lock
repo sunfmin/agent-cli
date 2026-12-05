@@ -64,6 +64,8 @@ dependencies = [
  "flux-alloc",
  "flux-core",
  "ra-ap-rustc_lexer",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
