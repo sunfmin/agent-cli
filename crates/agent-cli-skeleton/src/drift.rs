@@ -46,7 +46,7 @@ pub enum Rule {
     Skill,
     /// The tool is released, and there is no `packaging/release.sh`.
     Release,
-    /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed"`), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
+    /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed"` but one whose value is a number literal, a `.len()` or a `.count()`), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
     /// A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
     Compose,
@@ -423,7 +423,7 @@ fn unrefined(tree: &impl Tree, manifests: &[(String, String)]) -> Vec<Drift> {
 }
 
 /// The drift of a tool whose `code` answers `changed` (a field `changed:
-/// bool` or a key `"changed"`), a write, and builds no `undo` nor
+/// bool` or a key `"changed"` not shown a number), a write, and builds no `undo` nor
 /// `irreversible` anywhere, or takes no `--dry-run` anywhere. What one write
 /// answers and takes is not read: one that keeps the rule hides another.
 fn state(code: &[(String, String)]) -> Vec<Drift> {
@@ -433,7 +433,7 @@ fn state(code: &[(String, String)]) -> Vec<Drift> {
             let field = line.trim_start().trim_start_matches("pub ");
             field.starts_with("changed: bool")
         };
-        if code.contains("\"changed\"") || code.lines().any(field) {
+        if answers_changed(code) || code.lines().any(field) {
             writes.push(path.as_str());
         }
         for word in identifiers(code) {
@@ -466,6 +466,22 @@ fn state(code: &[(String, String)]) -> Vec<Drift> {
         }
     }
     drifts
+}
+
+/// Whether `code` holds a key `"changed"` that may be a write's answer: any
+/// but one whose value the source shows to be a number, a numeric literal or
+/// a `.len()` or `.count()`, as a count of commits that changed a file is.
+fn answers_changed(code: &str) -> bool {
+    code.split("\"changed\"").skip(1).any(|after| {
+        let Some(value) = after.trim_start().strip_prefix(':') else {
+            return true;
+        };
+        let value = value.split([',', '}', '\n']).next().unwrap_or("").trim();
+        let number = value.starts_with(|c: char| c.is_ascii_digit())
+            || value.ends_with(".len()")
+            || value.ends_with(".count()");
+        !number
+    })
 }
 
 /// A drift for each source of the tool, its tests' aside, that parses JSON
@@ -1360,6 +1376,12 @@ mod tests {
         // module answer no `changed`.
         let reads = "// It answers `\"changed\": true`.\nfn main() {\n    let changed: bool = a != b;\n}\n#[cfg(test)]\nmod tests {\n    struct T { changed: bool }\n}\n";
         assert!(writing("", reads, None).is_empty());
+        // A key `"changed"` whose value the source shows to be a number, a
+        // count of commits that changed a file, is no write's answer.
+        let counts = "fn main() {\n    json!({ \"share\": share, \"changed\": changes.len(), \"window\": 3 });\n    json!({\"changed\": 0});\n}\n";
+        assert!(writing("", counts, None).is_empty());
+        let bool = "fn main() {\n    json!({ \"changed\": changed });\n}\n";
+        assert_eq!(writing("", bool, None).len(), 2);
     }
 
     /// What `new` writes, on every store and with every capability, keeps
