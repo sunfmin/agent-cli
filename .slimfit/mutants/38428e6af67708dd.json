@@ -1,0 +1,16 @@
+{
+  "tree": "772e2badd45f1d224d765de98c18fdca799255a5+d1fba762150c532c",
+  "picker": "codex:01a246e7-3feb-7ad2-b793-3f2392d0f4f7:default",
+  "author": "claude-code:3b39efee-856b-576d-b8dc-0081f84ce25f:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:150:44: replace match guard body == generated::state(&file.contents).1 with true in survey",
+        "why": "The new no-op test changes only header versions, so it can pass even if doctor and upgrade treat a hash-valid generated file with an outdated body as current.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 41
+}
