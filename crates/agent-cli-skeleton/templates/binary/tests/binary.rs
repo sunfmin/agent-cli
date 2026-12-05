@@ -431,6 +431,19 @@ fn a_refresh_token_used_twice_ends_its_session() {
     }
     // {{/operators}}
 }
+
+/// A refresh token is base64url, so about 1 in 64 starts with `-`: it is
+/// still `--refresh`'s value, and reaches the refresh, not a usage error.
+#[test]
+fn a_refresh_token_that_starts_with_a_dash_reaches_the_session() {
+    let store = Store::new("session-dash");
+    for verb in ["refresh", "logout"] {
+        let answer = run(binary(&store, &["session", verb, "--refresh", "-Vx_1"]));
+        let refusal = (answer.0["faults"][0]["code"].clone(), answer.1);
+        let expected = (serde_json::json!("bad_credential"), 1);
+        assert_eq!(refusal, expected, "session {verb}: {}", answer.0);
+    }
+}
 // {{/session}}
 // {{#operators}}
 
