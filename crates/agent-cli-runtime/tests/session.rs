@@ -284,6 +284,22 @@ fn refused(answer: Answer) -> String {
 }
 
 #[test]
+fn the_body_not_the_path_says_which_command_runs() {
+    let dir = tempdir("route");
+    let server = serve(sqlite(&dir));
+    let login = Request::Login {
+        user: "ada".to_owned(),
+    };
+    let issued = issued(post(&server, "/login", &login, None));
+    // The path says whether its caller is authenticated: `whoami` sent to
+    // the open `/login` runs, as anyone, its token unread.
+    match post(&server, "/login", &Request::Whoami, Some(&issued.access)) {
+        Answer::Who { who } => assert_eq!(who, None),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
 fn two_servers_sharing_one_store_verify_and_refresh_each_other_s_sessions() {
     let cluster = cluster::start("sessions");
     let url = cluster.url();
