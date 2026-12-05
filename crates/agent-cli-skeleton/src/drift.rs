@@ -276,13 +276,18 @@ fn package(manifest: &str) -> Option<String> {
 /// The `name` the first table headed `header` in `manifest` gives.
 fn named(manifest: &str, header: &str) -> Option<String> {
     let (_, table) = manifest.split_once(header)?;
-    let line = table
-        .lines()
-        .skip(1)
-        .take_while(|line| !line.trim_start().starts_with('['))
-        .find(|line| line.trim_start().starts_with("name"))?;
-    let (_, name) = line.split_once('"')?;
-    name.split_once('"').map(|(name, _)| String::from(name))
+    // The header's own line is left empty; the table ends at the next one.
+    for line in table.lines() {
+        let line = line.trim_start();
+        if line.starts_with('[') {
+            return None;
+        }
+        if line.starts_with("name") {
+            let (_, name) = line.split_once('"')?;
+            return name.split_once('"').map(|(name, _)| String::from(name));
+        }
+    }
+    None
 }
 
 /// The tool's binary, by the manifests' order: the first `[[bin]]`'s name,
