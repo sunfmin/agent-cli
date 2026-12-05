@@ -185,6 +185,10 @@ toolchain() {
 # default flags, its --target= among them, are dropped, since zig parses no
 # Rust target.
 check() {
+    fails() {
+        echo "release: $NAME does not compile for $1 ($(target "$1")), as the cut builds it: what is used only on unix wants #[cfg(unix)]" >&2
+        exit 1
+    }
     [ -z "$(lacking)" ] || exit 1
     # shellcheck disable=SC2046 # the targets are words
     toolchain $(for p in $PLATFORMS; do target "$p"; done)
@@ -194,9 +198,9 @@ check() {
         linux-*)
             v=$(echo "$t" | tr - _)
             env CRATE_CC_NO_DEFAULTS=1 "CC_$v=zig cc -target $(echo "$t" | sed 's/-unknown//')" "AR_$v=zig ar" \
-                cargo check --workspace --locked --quiet --target "$t"
+                cargo check --workspace --locked --quiet --target "$t" || fails "$p"
             ;;
-        windows-*) cargo xwin check --workspace --locked --quiet --target "$t" ;;
+        windows-*) cargo xwin check --workspace --locked --quiet --target "$t" || fails "$p" ;;
         esac
     done
 }
