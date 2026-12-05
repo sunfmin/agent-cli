@@ -46,7 +46,7 @@ pub enum Rule {
     Skill,
     /// The tool is released, and there is no `packaging/release.sh`.
     Release,
-    /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()` or a `.count()`), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
+    /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()` or a local the source binds by `let` to no bool), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
     /// A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
     Compose,
@@ -423,7 +423,8 @@ fn unrefined(tree: &impl Tree, manifests: &[(String, String)]) -> Vec<Drift> {
 }
 
 /// The drift of a tool whose `code` answers `changed` (a field `changed:
-/// bool` or a key `"changed":` not shown a number), a write, and builds no `undo` nor
+/// bool` or a key `"changed":` not shown a number nor a local bound to no
+/// bool), a write, and builds no `undo` nor
 /// `irreversible` anywhere, or takes no `--dry-run` anywhere. What one write
 /// answers and takes is not read: one that keeps the rule hides another.
 fn state(code: &[(String, String)]) -> Vec<Drift> {
@@ -471,8 +472,9 @@ fn state(code: &[(String, String)]) -> Vec<Drift> {
 /// Whether `code` holds a key `"changed"` that may be a write's answer: the
 /// literal followed by `:`, but not one whose value the source shows to be a
 /// number, a numeric literal or a `.len()` or `.count()`, as a count of
-/// commits that changed a file is. A `"changed"` followed by no `:` (a match
-/// arm's value, a pattern, an enum's text) is no key.
+/// commits that changed a file is, nor a local it binds to no bool. A
+/// `"changed"` followed by no `:` (a match arm's value, a pattern, an enum's
+/// text) is no key.
 fn answers_changed(code: &str) -> bool {
     code.split("\"changed\"").skip(1).any(|after| {
         let Some(value) = after.trim_start().strip_prefix(':') else {
@@ -482,8 +484,45 @@ fn answers_changed(code: &str) -> bool {
         let number = value.starts_with(|c: char| c.is_ascii_digit())
             || value.ends_with(".len()")
             || value.ends_with(".count()");
-        !number
+        !number && !bound_to_no_bool(code, value)
     })
+}
+
+/// Whether `code` binds the identifier `name` by `let`, and no binding of it
+/// shows a bool: a type `bool`, a `true` or `false`, a negation, or a
+/// comparison or logic operator in the bound expression. A name also typed
+/// `name: bool` anywhere (a parameter, a field) is shown a bool; a name the
+/// source never binds by `let` is not shown to be anything.
+fn bound_to_no_bool(code: &str, name: &str) -> bool {
+    let ident = !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+    if !ident || code.contains(&format!("{name}: bool")) {
+        return false;
+    }
+    let mut bound = false;
+    for binding in code.split("let ").skip(1) {
+        let binding = binding.trim_start().trim_start_matches("mut ").trim_start();
+        let Some(rest) = binding.strip_prefix(name) else {
+            continue;
+        };
+        let rest = rest.split(';').next().unwrap_or_default().trim_start();
+        let shown = if let Some(kind) = rest.strip_prefix(':') {
+            kind.trim_start().starts_with("bool")
+        } else if let Some(expr) = rest.strip_prefix('=') {
+            let expr = expr.trim();
+            matches!(expr, "true" | "false")
+                || expr.starts_with('!')
+                || ["==", "!=", "<=", ">=", " < ", " > ", "&&", "||"]
+                    .iter()
+                    .any(|op| expr.contains(op))
+        } else {
+            continue;
+        };
+        if shown {
+            return false;
+        }
+        bound = true;
+    }
+    bound
 }
 
 /// A drift for each source of the tool, its tests' aside, that parses JSON
@@ -1387,6 +1426,21 @@ mod tests {
         assert!(writing(text, "", None).is_empty());
         let bool = "fn main() {\n    json!({ \"changed\": changed });\n}\n";
         assert_eq!(writing("", bool, None).len(), 2);
+        // A key `"changed"` whose value is a local the source binds to no
+        // bool, the files of a role that changed, is no write's answer.
+        let files = "fn tick() {\n    let changed = now.changed_from(&files);\n    told.push(json!({ \"changed\": changed, \"delivery\": d }));\n}\n";
+        assert!(writing("", files, None).is_empty());
+        // A local bound to a bool, a comparison or a negation, is one.
+        for bound in [
+            "let changed: bool = moved(at);",
+            "let mut changed = a != b;",
+            "let changed = true;",
+            "let changed = !same;",
+        ] {
+            let source =
+                format!("fn main() {{\n    {bound}\n    json!({{ \"changed\": changed }});\n}}\n");
+            assert_eq!(writing("", &source, None).len(), 2, "{bound}");
+        }
     }
 
     /// What `new` writes, on every store and with every capability, keeps
