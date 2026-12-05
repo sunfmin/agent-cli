@@ -24,3 +24,9 @@ check-overflow = "strict"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(flux)'] }
+
+[dev-dependencies]
+# tests/serde_shape.rs: the JSON `agent-cli help handle` shows is what serde
+# writes for the shape it names.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
