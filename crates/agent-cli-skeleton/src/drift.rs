@@ -592,9 +592,9 @@ fn skeleton(
     drifts: &mut Vec<Drift>,
 ) -> Vec<String> {
     let mut generated = Vec::new();
-    let Some(skeleton) = record.skeleton else {
+    if record.skeleton.is_none() {
         return generated;
-    };
+    }
     let tool = match align::tool(record.clone(), manifest) {
         Ok(tool) => tool,
         Err(faults) => {
@@ -609,14 +609,8 @@ fn skeleton(
             return generated;
         }
     };
-    if skeleton < VERSION {
-        drifts.push(Drift::new(
-            Rule::Skeleton,
-            format!("agent-cli.toml records skeleton {skeleton}, not {VERSION}"),
-            String::from("run `agent-cli upgrade`"),
-            &[record::PATH],
-        ));
-    }
+    // Whether the tool is current is its files' to say, not the record's
+    // number: a raise that writes nothing different for it is no drift.
     let surveyed = align::survey(tree, &tool, &tool.chosen, pins);
     drifts.extend(workspace(tree, &surveyed));
     drifts.extend(dropped(tree, &tool, &surveyed));
@@ -1287,10 +1281,7 @@ mod tests {
         let skeleton = drifts.iter().filter(|d| d.rule == Rule::Skeleton).count();
         assert_eq!(tasks[0].evidence.len(), skeleton);
         assert_eq!(tasks[0].files.len(), skeleton);
-        assert!(
-            skeleton > 10,
-            "the record, then each file missing: {drifts:?}"
-        );
+        assert!(skeleton >= 10, "each file missing: {drifts:?}");
         assert!(tasks[0].steps.starts_with("run `agent-cli upgrade`"));
         assert_eq!(
             tasks[2].accept,

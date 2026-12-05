@@ -1044,7 +1044,8 @@ fn upgrade_brings_a_skeleton_made_before_headers_to_this_one() {
     }
     let (answer, code) = run_json(&["doctor", &at(&dir)]);
     assert_eq!(code, 0, "{answer}");
-    assert_eq!(answer["counts"]["skeleton"], 13, "{answer}");
+    // Each file, none for the record: its number is no drift.
+    assert_eq!(answer["counts"]["skeleton"], 12, "{answer}");
     assert!(answer["counts"]["pin"].is_null(), "{answer}");
     let (dry, code) = run_json(&["upgrade", "--dir", &at(&dir), "--dry-run"]);
     assert_eq!((code, written(&dry, &dir).len()), (0, 13), "{dry}");
