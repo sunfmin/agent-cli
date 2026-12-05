@@ -145,6 +145,11 @@ pub(crate) fn survey(
             None => Kind::Missing,
             Some(text) if text == file.contents => Kind::Current,
             Some(text) => match generated::state(&text) {
+                // The header's skeleton number is no content: a file whose
+                // rest is what this skeleton writes is current at any.
+                (State::Skeleton, body) if body == generated::state(&file.contents).1 => {
+                    Kind::Current
+                }
                 (State::Skeleton, _) => Kind::Stale,
                 (State::Edited, _) => Kind::Edited,
                 (State::Own, body) if unheaded && old.is_some_and(|old| body == old.contents) => {
@@ -332,10 +337,17 @@ pub fn align(
             fix: drift.fix,
         });
     }
+    // The record moves to this skeleton only with a file it writes: a raise
+    // that writes nothing different for the tool leaves the tool as it is.
+    let recorded = if plan.files.is_empty() {
+        skeleton
+    } else {
+        VERSION
+    };
     let rewritten = record::rewrite(
         text.as_deref().unwrap_or_default(),
         &tool.name,
-        VERSION,
+        recorded,
         &new_names,
     );
     if text.as_deref() != Some(rewritten.as_str()) {
@@ -634,6 +646,60 @@ mod tests {
         assert!(written.is_empty(), "{written:?}");
     }
 
+    /// A tool without postgres made at the skeleton before this one, where
+    /// this one changed only a postgres template: every file of its
+    /// skeleton holds what this one writes but the header's number. `doctor`
+    /// answers no `skeleton` finding, and `upgrade` writes nothing, its
+    /// record's number among it.
+    #[test]
+    fn a_raise_that_changes_nothing_the_tool_has_is_no_finding_and_no_write() {
+        let pins = Pins::current();
+        let made = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &pins,
+        )
+        .unwrap();
+        let (now, before) = (crate::VERSION, crate::VERSION - 1);
+        let files: Vec<File> = made
+            .files
+            .into_iter()
+            .map(|file| {
+                let contents = file
+                    .contents
+                    .replace(
+                        &format!("{}{now}, ", generated::MARK),
+                        &format!("{}{before}, ", generated::MARK),
+                    )
+                    .replace(
+                        &format!("skeleton = {now}\n"),
+                        &format!("skeleton = {before}\n"),
+                    );
+                File { contents, ..file }
+            })
+            .collect();
+        let headed = files
+            .iter()
+            .filter(|f| {
+                f.contents
+                    .contains(&format!("{}{before}, ", generated::MARK))
+            })
+            .count();
+        assert!(headed > 3, "{headed}");
+        let skeleton: Vec<_> = drift::doctor(&Written(&files), &pins)
+            .into_iter()
+            .filter(|d| d.rule == drift::Rule::Skeleton)
+            .collect();
+        assert_eq!(skeleton, [], "{skeleton:?}");
+        let upgraded = align(&Written(&files), None, &pins, &Lacking).unwrap();
+        let written: Vec<&str> = upgraded.files.iter().map(|f| f.path.as_str()).collect();
+        assert!(written.is_empty(), "{written:?}");
+    }
+
     /// `agent-cli add postgres` to a tool of this skeleton whose gate.sh
     /// lost its header: the gate, the tool's own, is a finding with the diff
     /// the capability's sections make; the seeds whose templates have a
@@ -711,7 +777,8 @@ mod tests {
     }
 
     /// A released tool at an older skeleton whose CI workflow, a seed, is as
-    /// that skeleton wrote it: `upgrade` writes no seed, and answers one
+    /// that skeleton wrote it: `upgrade` writes no seed, nor the record,
+    /// and answers one
     /// finding for the workflow, with the diff that adds the release's
     /// compilers; the other seeds, which the two skeletons write the same,
     /// are no finding. Without the older templates, no seed is a finding.
@@ -767,8 +834,9 @@ mod tests {
         assert!(seeds.contains(&crate::WORKFLOW), "{seeds:?}");
         assert!(seeds.contains(&".gitignore"), "{seeds:?}");
         let upgraded = align(&Written(&files), None, &pins, &history).unwrap();
+        // Nothing else written, the record keeps its number too.
         let written: Vec<&str> = upgraded.files.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(written, ["agent-cli.toml"]);
+        assert_eq!(written, [] as [&str; 0]);
         let own: Vec<_> = upgraded
             .findings
             .iter()
