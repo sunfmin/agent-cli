@@ -1,0 +1,7 @@
+{
+  "tree": "5a1d2ecabff6532a20f5cffcb55b69e724a8fa57+d1fba762150c532c",
+  "picker": "codex:01a244af-a8a1-7fc2-a980-27e97eb07272:default",
+  "author": "claude-code:4c3f2c2c-c5dc-5787-b118-bf87e4abf472:opus",
+  "none": "The Rust listing contains no candidates, the plan ID prefix is directly asserted, and the cross-platform build decisions are in shell code outside the Rust suite.",
+  "added_lines": 1
+}
