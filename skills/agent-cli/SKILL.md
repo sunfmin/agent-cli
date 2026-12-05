@@ -548,14 +548,16 @@ The tool mounts the runtime's `session` command, `SessionCommand`, as `Session(S
 
 An access token is not revoked by a logout: it admits until it expires, at most its lifetime. A revoke moves its user's "not before" to now, and a server refuses every access token issued before it.
 
-#### Calling it
+#### A client
 
-- The tool's `Request` is tagged `#[serde(tag = "command", rename_all = "snake_case")]` and holds the variant `Session(SessionCommand)`; `SessionCommand` is tagged `verb`. Its `Answer` is untagged and holds `Session(Reply)` ahead of any variant that would read its JSON, with `From<Reply>` so `Sessions::answer(command)` answers it; `Reply` is `Issued(Issued)` or `Ended(Ended)`.
-- Over HTTP each command has its path ([serve](help:serve)), and its body is that `Request` as JSON; `dry_run` may be left out, and is then false:
-  - `POST /session/refresh`, `{"command":"session","verb":"refresh","refresh":"<token>"}`: answers the next session, as the login does.
-  - `POST /session/logout`, `{"command":"session","verb":"logout","refresh":"<token>","dry_run":false}`: answers `{"ended", "changed", "undo": null, "irreversible"}`.
-  - `POST /session/revoke`, `{"command":"session","verb":"revoke","user":"<id>","dry_run":false}`, sent with `Authorization: Bearer <access>`: answers the same.
-- From Rust, a client builds the same request and sends it: `serve::call_with(server, "/session/refresh", &Request::Session(SessionCommand::Refresh { refresh }), &[])`, reading the `Answer` back. The feature `session-command` builds `SessionCommand` and `Reply` without a store, for a client build.
+A client, the tool's `remote` build or an app in another language, holds both tokens and keeps the session alive itself:
+
+- On the wire, `session refresh` is `POST /session/refresh`, sent with no `Authorization`, its body the tool's `Request`: under the skeleton's `#[serde(tag = "command")]`, `{"command": "session", "verb": "refresh", "refresh": "<token>"}`. It answers the same shape the login does. `session logout` is `POST /session/logout`, `{"command": "session", "verb": "logout", "refresh": "<token>", "dry_run": false}`, and `session revoke` `POST /session/revoke`, `{"command": "session", "verb": "revoke", "user": "<id>", "dry_run": false}`, sent with `Authorization: Bearer <access>`; `dry_run` may be left out, and is then false. `<name> help openapi` describes them ([serve](help:serve)).
+- The tool's `Request` holds the variant `Session(SessionCommand)`, `SessionCommand` tagged `verb`; its `Answer`, untagged, holds `Session(Reply)` ahead of any variant that would read its JSON, with `From<Reply>` so `Sessions::answer(command)` answers it, `Reply` being `Issued(Issued)` or `Ended(Ended)`.
+- A Rust client takes the runtime's feature `session-command` alone, the command and its answers, `Issued` and `Ended`, with no store, and sends `Request::Session(SessionCommand::Refresh { refresh })` with `serve::call`.
+- It refreshes before `access_expires`, or on a call refused `credential_expired` and then sends that call again, once. It keeps the new refresh token at once: the old one is used up.
+- One refresh at a time per session: two sent at once with the same token are a replay, and the second ends the whole chain, `refresh_reused`. A client with several calls in flight shares one refresh among them.
+- A refresh refused `refresh_reused`, `bad_credential` (the session ended) or `credential_expired` (the refresh token is past its 30 days) is final: the client drops both tokens and sends its user to the login again.
 
 #### Verifying
 
