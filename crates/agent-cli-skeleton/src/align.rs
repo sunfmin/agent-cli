@@ -1,9 +1,9 @@
 //! `agent-cli upgrade` and `add`: a tool made by `agent-cli new` brought to
 //! this binary's skeleton, with one more capability for `add`. Each file the
 //! skeleton writes is rewritten whole while it is still the skeleton's
-//! ([`crate::generated`]); one the tool made its own is never written, only
-//! named with what it lacks, and, where this skeleton changes it, with that
-//! change as a diff. Run again, it writes nothing more.
+//! ([`crate::generated`]); one the tool made its own, a seed among them, is
+//! never written, only named with what it lacks, and, where this skeleton
+//! changes it, with that change as a diff. Run again, it writes nothing more.
 
 use crate::{
     Capability, Fault, File, Finding, History, Name, Pins, Plan, Refusal, Shape, Tree, VERSION,
@@ -226,9 +226,20 @@ pub fn align(
     // is a finding of its own (`drift::pins`).
     let at_then_pins = files(&tool.name(), &now, tool.shape(), &then_pins);
     let mut generated = Vec::new();
-    let surveyed = survey(tree, &tool, &now, pins);
+    let mut surveyed = survey(tree, &tool, &now, pins);
     let mut workspace = drift::workspace(tree, &surveyed);
     workspace.extend(drift::dropped(tree, &tool, &surveyed));
+    // A seed is the tool's own from the start, its record rewritten below:
+    // never written, a finding only where this skeleton changes what the
+    // older one wrote there.
+    for file in files(&tool.name(), &now, tool.shape(), pins) {
+        if file.seed && file.path != record::PATH && tree.read(&file.path).is_some() {
+            surveyed.push(Surveyed {
+                kind: Kind::Own,
+                file,
+            });
+        }
+    }
     for Surveyed { kind, file } in surveyed {
         if !matches!(kind, Kind::Own | Kind::Edited) {
             generated.push(file.path.clone());
@@ -256,6 +267,9 @@ pub fn align(
                         .iter()
                         .find(|now| now.path == file.path)
                         .and_then(|now| diff::between(&file.path, then, &now.contents)),
+                    // A seed is diffed only against what the older
+                    // skeleton wrote there.
+                    None if file.seed => None,
                     None => sections_diff(
                         &tool.name(),
                         &tool.chosen,
@@ -266,8 +280,8 @@ pub fn align(
                     ),
                 };
                 // At an older skeleton whose templates are not at hand, any
-                // file may have changed.
-                if diff.is_none() && !(older && then.is_none()) {
+                // file but a seed may have changed.
+                if diff.is_none() && (file.seed || !(older && then.is_none())) {
                     continue;
                 }
                 let chosen = match new_names.as_slice() {
@@ -618,5 +632,127 @@ mod tests {
         let plan = align(&Written(&files), None, &Pins::current(), &Lacking).unwrap();
         let written: Vec<&str> = plan.files.iter().map(|f| f.path.as_str()).collect();
         assert!(written.is_empty(), "{written:?}");
+    }
+
+    /// The release's compilers in the CI workflow's template, which skeleton
+    /// 14 added and 13 lacked.
+    fn without_compilers(template: &str) -> String {
+        let start = template.find("      # {{#release}}\n").unwrap();
+        let end = "      # {{/release}}\n";
+        let end = start + template[start..].find(end).unwrap() + end.len();
+        format!("{}{}", &template[..start], &template[end..])
+    }
+
+    /// agent-cli's history at one commit: the templates this binary embeds,
+    /// but the CI workflow's, as skeleton 13 wrote it.
+    struct Thirteen(String);
+
+    impl History for Thirteen {
+        fn read(&self, commit: &str, path: &str) -> Option<String> {
+            let (_, template, text, _) = crate::TEMPLATES
+                .iter()
+                .find(|(_, template, ..)| *template == path)?;
+            match *template {
+                _ if commit != self.0 => None,
+                "crates/agent-cli-skeleton/templates/gate.yml" => Some(without_compilers(text)),
+                _ => Some(String::from(*text)),
+            }
+        }
+    }
+
+    /// A released tool at an older skeleton whose CI workflow, a seed, is as
+    /// that skeleton wrote it: `upgrade` writes no seed, and answers one
+    /// finding for the workflow, with the diff that adds the release's
+    /// compilers; the other seeds, which the two skeletons write the same,
+    /// are no finding. Without the older templates, no seed is a finding.
+    #[test]
+    fn a_seed_the_skeleton_changed_is_a_finding_with_its_diff_never_written() {
+        let pins = Pins::current();
+        let made = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &pins,
+        )
+        .unwrap();
+        let history = Thirteen(pins.agent_cli.clone());
+        // What skeleton 13 wrote there for a released tool with no capability.
+        let shape = crate::Shape {
+            release: true,
+            in_repo: false,
+        };
+        let workflow = crate::written_at(
+            &crate::Name("demo"),
+            &[],
+            shape,
+            &pins,
+            crate::VERSION - 1,
+            &history,
+            crate::WORKFLOW,
+        )
+        .unwrap();
+        let older = format!("skeleton = {}", crate::VERSION - 1);
+        let files: Vec<File> = made
+            .files
+            .into_iter()
+            .map(|file| {
+                let contents = match file.path.as_str() {
+                    "agent-cli.toml" => file
+                        .contents
+                        .replace(&format!("skeleton = {}", crate::VERSION), &older),
+                    crate::WORKFLOW => workflow.clone(),
+                    _ => file.contents,
+                };
+                File { contents, ..file }
+            })
+            .collect();
+        let seeds: Vec<&str> = files
+            .iter()
+            .filter(|f| f.seed)
+            .map(|f| f.path.as_str())
+            .collect();
+        assert!(seeds.contains(&crate::WORKFLOW), "{seeds:?}");
+        assert!(seeds.contains(&".gitignore"), "{seeds:?}");
+        let upgraded = align(&Written(&files), None, &pins, &history).unwrap();
+        let written: Vec<&str> = upgraded.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(written, ["agent-cli.toml"]);
+        let own: Vec<_> = upgraded
+            .findings
+            .iter()
+            .filter(|f| f.finding.contains("is the tool's own"))
+            .collect();
+        assert_eq!(own.len(), 1, "{own:?}");
+        let workflow = own[0];
+        assert!(
+            workflow.finding.starts_with(".github/workflows/gate.yml "),
+            "{workflow:?}"
+        );
+        let diff = workflow.diff.as_deref().unwrap();
+        let added: Vec<&str> = diff
+            .lines()
+            .skip(2)
+            .filter(|line| line.starts_with(['-', '+']))
+            .collect();
+        assert!(added.iter().all(|line| line.starts_with('+')), "{diff}");
+        assert!(
+            added.contains(&"+      - uses: jdx/mise-action@v2"),
+            "{diff}"
+        );
+        assert!(
+            added.contains(&"+      - name: The release's compilers"),
+            "{diff}"
+        );
+        let lacking = align(&Written(&files), None, &pins, &Lacking).unwrap();
+        assert!(
+            !lacking
+                .findings
+                .iter()
+                .any(|f| f.finding.contains("is the tool's own")),
+            "{:?}",
+            lacking.findings
+        );
     }
 }
