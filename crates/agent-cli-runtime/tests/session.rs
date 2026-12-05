@@ -303,3 +303,38 @@ fn tempdir(name: &str) -> std::path::PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
+
+/// The bodies `agent-cli help sessions` gives for each session command: the
+/// tool's `command` tag, the runtime's `verb`, and the command's flags.
+#[test]
+fn a_session_command_s_body_is_the_one_its_help_gives() {
+    let bodies = [
+        (
+            Request::Session(SessionCommand::Refresh {
+                refresh: "<token>".to_owned(),
+            }),
+            r#"{"command":"session","verb":"refresh","refresh":"<token>"}"#,
+        ),
+        (
+            Request::Session(SessionCommand::Logout {
+                refresh: "<token>".to_owned(),
+                dry_run: agent_cli_runtime::DryRun { dry_run: false },
+            }),
+            r#"{"command":"session","verb":"logout","refresh":"<token>","dry_run":false}"#,
+        ),
+        (
+            Request::Session(SessionCommand::Revoke {
+                user: "<id>".to_owned(),
+                dry_run: agent_cli_runtime::DryRun { dry_run: true },
+            }),
+            r#"{"command":"session","verb":"revoke","user":"<id>","dry_run":true}"#,
+        ),
+    ];
+    for (request, body) in bodies {
+        assert_eq!(serde_json::to_string(&request).unwrap(), body);
+        // `dry_run` may be left out: it is false.
+        let request: Request =
+            serde_json::from_str(&body.replace(r#","dry_run":false"#, "")).unwrap();
+        assert_eq!(serde_json::to_string(&request).unwrap(), body);
+    }
+}
