@@ -6,9 +6,9 @@
 
 use std::process::Command;
 
-use agent_cli_runtime::{Entry, Refusal, Table, serve::Api};
+use agent_cli_runtime::{Entry, Refusal, Table, Undo, serve::Api};
 use schemars::JsonSchema;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// Runs `notes help <topic>`: what it printed.
 fn help(topic: &str) -> String {
@@ -297,4 +297,84 @@ fn no_property_or_item_is_a_boolean_schema_a_client_generator_refuses() {
     if let Err(error) = schemas.validate(&document, index) {
         panic!("not an OpenAPI 3.1 document: {error:#}");
     }
+}
+
+/// A write's answer: its `undo` beside `changed`, and no other field.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct Written {
+    changed: bool,
+    #[serde(default, skip_serializing_if = "Undo::is_unchanged")]
+    undo: Undo,
+}
+
+/// Each object of `schema` that has an `anyOf` or `oneOf` with a branch
+/// `{"type": "null"}`, by its path.
+fn null_branches(schema: &Value, path: &str, found: &mut Vec<String>) {
+    match schema {
+        Value::Object(map) => {
+            for key in ["anyOf", "oneOf"] {
+                let branches = map.get(key).and_then(Value::as_array);
+                let null = |branch: &Value| branch["type"] == "null";
+                if branches.is_some_and(|branches| branches.iter().any(null)) {
+                    found.push(format!("{path}/{key}"));
+                }
+            }
+            for (key, value) in map {
+                null_branches(value, &format!("{path}/{key}"), found);
+            }
+        }
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                null_branches(item, &format!("{path}/{index}"), found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Whether `instance` is valid against the schema at `pointer` of
+/// `document`.
+fn valid_at(document: &Value, pointer: &str, instance: &Value) -> bool {
+    let url = "https://example.com/openapi.json";
+    let mut compiler = boon::Compiler::new();
+    compiler.set_default_draft(boon::Draft::V2020_12);
+    compiler.add_resource(url, document.clone()).unwrap();
+    let mut schemas = boon::Schemas::new();
+    let index = compiler
+        .compile(&format!("{url}#{pointer}"), &mut schemas)
+        .unwrap();
+    schemas.validate(instance, index).is_ok()
+}
+
+#[test]
+fn a_write_s_undo_is_an_array_or_null_with_no_null_branch_a_client_generator_drops() {
+    let document = Api::new(&tool(), &[]).openapi::<before::Request, Written>(&[]);
+    let mut found = Vec::new();
+    null_branches(&document["components"], "", &mut found);
+    assert!(found.is_empty(), "null branches at {found:?}");
+    let written = "/components/schemas/Written";
+    assert_eq!(
+        document["components"]["schemas"]["Written"]["additionalProperties"],
+        false
+    );
+    for answer in [
+        json!({ "changed": true, "undo": ["tool remove 1"] }),
+        json!({ "changed": true, "undo": null }),
+        json!({ "changed": false }),
+    ] {
+        assert!(valid_at(&document, written, &answer), "{answer} refused");
+    }
+    for answer in [
+        json!({ "changed": true, "undo": "tool remove 1" }),
+        json!({ "changed": true, "undo": [1] }),
+        json!({ "changed": true, "undo": null, "other": 1 }),
+    ] {
+        assert!(!valid_at(&document, written, &answer), "{answer} admitted");
+    }
+    // `notes`, a tool with writes, answers none either.
+    let mut found = Vec::new();
+    null_branches(&openapi()["components"], "", &mut found);
+    assert!(found.is_empty(), "notes: null branches at {found:?}");
 }
