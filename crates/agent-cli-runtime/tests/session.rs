@@ -31,6 +31,27 @@ fn code(refusal: Refusal) -> &'static str {
     refusal.code()
 }
 
+/// The bodies `agent-cli help sessions` gives a client of another language,
+/// under a `Request` tagged `command` as the skeleton's is.
+#[test]
+fn the_session_bodies_are_the_ones_the_help_gives() {
+    let refresh = Request::Session(SessionCommand::Refresh {
+        refresh: "<token>".to_owned(),
+    });
+    assert_eq!(
+        serde_json::to_value(&refresh).unwrap(),
+        serde_json::json!({"command": "session", "verb": "refresh", "refresh": "<token>"})
+    );
+    let logout = Request::Session(SessionCommand::Logout {
+        refresh: "<token>".to_owned(),
+        dry_run: agent_cli_runtime::DryRun { dry_run: false },
+    });
+    assert_eq!(
+        serde_json::to_value(&logout).unwrap(),
+        serde_json::json!({"command": "session", "verb": "logout", "refresh": "<token>", "dry_run": false})
+    );
+}
+
 #[test]
 fn an_expired_access_token_is_refused() {
     let dir = tempdir("expired");

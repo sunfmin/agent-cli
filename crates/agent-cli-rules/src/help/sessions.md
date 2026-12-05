@@ -19,14 +19,15 @@ The tool mounts the runtime's `session` command, `SessionCommand`, as `Session(S
 
 An access token is not revoked by a logout: it admits until it expires, at most its lifetime. A revoke moves its user's "not before" to now, and a server refuses every access token issued before it.
 
-## From a client
+## A client
 
-A client of the server, in any language (a mobile app's, for one), calls each verb as `POST /session/<verb>`, `Content-Type: application/json`, its body the tool's `Request` ([serve](help:serve)):
+A client, the tool's `remote` build or an app in another language, holds both tokens and keeps the session alive itself:
 
-- Refresh, with no `Authorization`: `{"command": "session", "verb": "refresh", "refresh": "<token>"}`. It answers 200 and the next session, `{"user", "access", "access_expires", "refresh", "refresh_expires", "changed": true, "undo": null, "irreversible"}`; the client keeps the new refresh token and drops the old one, which is used up.
-- Logout, with no `Authorization`: `{"command": "session", "verb": "logout", "refresh": "<token>"}`, `"dry_run": true` to only see it. It answers `{"ended", "changed", "undo": null, "irreversible"}`.
-- Revoke, with the caller's access token: `{"command": "session", "verb": "revoke", "user": "<id>"}`.
-- A refused refresh is 401, the refused shape ([output](help:output)): `refresh_reused` for a refresh token used before, whose chain is now ended, `credential_expired` for one expired, and `bad_credential` for one ended or unknown. On any of them, the client logs its user in again. When another call is refused `credential_expired` for its access token, the client refreshes, then calls again with the new access token.
+- On the wire, `session refresh` is `POST /session/refresh`, sent with no `Authorization`, its body the tool's `Request`: under the skeleton's `#[serde(tag = "command")]`, `{"command": "session", "verb": "refresh", "refresh": "<token>"}`. It answers the same shape the login does. `session logout` is `POST /session/logout`, `{"command": "session", "verb": "logout", "refresh": "<token>", "dry_run": false}`. `<name> help openapi` describes both ([serve](help:serve)).
+- A Rust client takes the runtime's feature `session-command` alone, the command and its answers, `Issued` and `Ended`, with no store, and sends `Request::Session(SessionCommand::Refresh { refresh })` with `serve::call`.
+- It refreshes before `access_expires`, or on a call refused `credential_expired` and then sends that call again, once. It keeps the new refresh token at once: the old one is used up.
+- One refresh at a time per session: two sent at once with the same token are a replay, and the second ends the whole chain, `refresh_reused`. A client with several calls in flight shares one refresh among them.
+- A refresh refused `refresh_reused`, `bad_credential` (the session ended) or `credential_expired` (the refresh token is past its 30 days) is final: the client drops both tokens and sends its user to the login again.
 
 ## Verifying
 
