@@ -1,0 +1,28 @@
+{
+  "tree": "5c51306a7b4d17781d9b341553b0bb43ea2b8915+dd944dba986f3c9a",
+  "picker": "codex:01a24798-49f8-7ce3-9a04-f6c7858cbb10:default",
+  "author": "claude-code:027cc021-6297-5620-aff2-9c67a7471bba:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:497:34: replace && with || in bound_to_no_bool",
+        "why": "The tests use bare identifiers, so they may miss a constructor expression such as `Some(flag)` being mistaken for a local when it also appears in a destructuring `let`.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:497:83: replace == with != in bound_to_no_bool",
+        "why": "The non-boolean local in the test is named `changed`, so rejecting underscores could make `changed_files` trigger spurious write findings without failing the test.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:498:15: replace || with && in bound_to_no_bool",
+        "why": "The typed test puts `bool` on the local declaration itself, so it may miss losing the override from a separate `flag: bool` declaration when another binding of `flag` appears non-boolean.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 32
+}
