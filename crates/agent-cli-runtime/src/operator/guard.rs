@@ -406,7 +406,9 @@ impl Operators {
     /// with its id; plans past their time are dropped.
     fn plan(&self, given: &Plan, planned: Value) -> Result<Planned, Refusal> {
         let now = now();
-        let id = fresh_token(16)?;
+        // Prefixed, as a credential is: base64url may start with `-`, which
+        // `--confirm <id>` would read as a flag.
+        let id = format!("plan_{}", fresh_token(16)?);
         let expires = expiry(now, self.plan_ms);
         let mut store = self.store()?;
         store.write(

@@ -592,7 +592,7 @@ The capability needs a store, `db` or `postgres`, and `serve`: `agent-cli new --
 #### Irreversible commands: plan, then confirm
 
 - `handle` takes a `Mode` beside the request: `Mode::Plan` answers what the command would do, as its `--dry-run` does, and changes nothing; `Mode::Run` does it.
-- Without `--confirm`, an irreversible command answers `{"plan": <its answer as a plan>, "plan_id", "plan_expires", "confirm": "--confirm <plan_id>", "changed": false}`. With `--confirm <plan-id>` beside the same arguments, the runtime plans it again and runs it only when the same operator, command, request and plan hold, within 5 minutes (`Operators::planning_for`), once. Otherwise it is refused: `no_plan` (404), `plan_used`, `plan_expired` or `plan_changed` (409), and nothing runs.
+- Without `--confirm`, an irreversible command answers `{"plan": <its answer as a plan>, "plan_id": "plan_…", "plan_expires", "confirm": "--confirm <plan_id>", "changed": false}`. With `--confirm <plan-id>` beside the same arguments, the runtime plans it again and runs it only when the same operator, command, request and plan hold, within 5 minutes (`Operators::planning_for`), once. A plan id starts with `plan_`, as a credential starts with `op_`, so `--confirm` never reads it as a flag. Otherwise it is refused: `no_plan` (404), `plan_used`, `plan_expired` or `plan_changed` (409), and nothing runs.
 - A plan is compared as JSON: what the world would see done, never a time or anything else that changes between two plans of the same world. A plan that changed is one the operator has not read.
 - The command flattens `operator::Confirm` into its arguments and its `Request` (`#[command(flatten)] #[serde(flatten)] confirm: Confirm`).
 
