@@ -50,6 +50,23 @@ fn the_session_bodies_are_the_ones_the_help_gives() {
         serde_json::to_value(&logout).unwrap(),
         serde_json::json!({"command": "session", "verb": "logout", "refresh": "<token>", "dry_run": false})
     );
+    let revoke = Request::Session(SessionCommand::Revoke {
+        user: "<id>".to_owned(),
+        dry_run: agent_cli_runtime::DryRun { dry_run: false },
+    });
+    assert_eq!(
+        serde_json::to_value(&revoke).unwrap(),
+        serde_json::json!({"command": "session", "verb": "revoke", "user": "<id>", "dry_run": false})
+    );
+    // `dry_run` may be left out: it is false.
+    let left_out: Request = serde_json::from_value(
+        serde_json::json!({"command": "session", "verb": "revoke", "user": "<id>"}),
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&left_out).unwrap(),
+        serde_json::to_value(&revoke).unwrap()
+    );
 }
 
 #[test]
