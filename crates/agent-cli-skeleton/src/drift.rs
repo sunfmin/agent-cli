@@ -398,7 +398,7 @@ fn raw_stdin(code: &[(String, String)]) -> Vec<Drift> {
         let code = lexed::blanked(code, Piece::Literal);
         let mut from_stdin: Vec<&str> = Vec::new();
         let parsed = code.split([';', '{', '}']).any(|statement| {
-            let reads = statement.contains("stdin");
+            let reads = reads_stdin(statement);
             if reads && let Some((bound, _)) = statement.trim_start().split_once('=') {
                 from_stdin.extend(identifiers(bound));
             }
@@ -423,6 +423,19 @@ fn raw_stdin(code: &[(String, String)]) -> Vec<Drift> {
         }
     }
     drifts
+}
+
+/// Whether `statement` reads this process's stdin: calls `stdin()`, by
+/// itself or by its path (`std::io::stdin()`, `io::stdin()`). A child's
+/// stdin is not one: a builder's `.stdin(Stdio::null())` or a field
+/// `child.stdin` configures or writes another process's stdin.
+fn reads_stdin(statement: &str) -> bool {
+    statement.match_indices("stdin").any(|(at, word)| {
+        let before = statement[..at].chars().next_back();
+        let after = statement[at.saturating_add(word.len())..].trim_start();
+        !before.is_some_and(|c| c == '.' || c == '_' || c.is_alphanumeric())
+            && after.starts_with('(')
+    })
 }
 
 /// The programs that carry bytes to another machine, a remote shell or copy:
@@ -1101,6 +1114,20 @@ mod tests {
         assert!(reading(block, None).is_empty());
         let message = "fn piped(input: &str) {\n    let none = |e| Refusal::new(code, format!(\"stdin holds no answer ({e}): {{ x; }}\"));\n    let taken: Taken = serde_json::from_str(input).map_err(none)?;\n}\n";
         assert!(reading(message, None).is_empty());
+        // A child's stdin, nulled or piped and written, is no read of this
+        // process's stdin: the child's stdout parsed is no drift.
+        let nulled = "fn list() -> Result<Value> {\n    let output = Command::new(\"xcrun\")\n        .stdin(Stdio::null())\n        .output()?;\n    let v: Value = serde_json::from_slice(&output.stdout)?;\n}\n";
+        assert!(
+            reading(nulled, None).is_empty(),
+            "{:?}",
+            reading(nulled, None)
+        );
+        let piped = "fn plist(xml: &[u8]) -> Result<Value> {\n    let mut child = Command::new(\"plutil\").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;\n    let mut stdin = child.stdin.take().unwrap();\n    stdin.write_all(xml)?;\n    let output = child.wait_with_output()?;\n    let v: Value = serde_json::from_slice(&output.stdout)?;\n}\n";
+        assert!(
+            reading(piped, None).is_empty(),
+            "{:?}",
+            reading(piped, None)
+        );
     }
 
     #[test]
