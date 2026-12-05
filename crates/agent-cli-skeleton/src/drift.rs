@@ -46,7 +46,7 @@ pub enum Rule {
     Skill,
     /// The tool is released, and there is no `packaging/release.sh`.
     Release,
-    /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed"` but one whose value is a number literal, a `.len()` or a `.count()`), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
+    /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()` or a `.count()`), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
     /// A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
     Compose,
@@ -423,7 +423,7 @@ fn unrefined(tree: &impl Tree, manifests: &[(String, String)]) -> Vec<Drift> {
 }
 
 /// The drift of a tool whose `code` answers `changed` (a field `changed:
-/// bool` or a key `"changed"` not shown a number), a write, and builds no `undo` nor
+/// bool` or a key `"changed":` not shown a number), a write, and builds no `undo` nor
 /// `irreversible` anywhere, or takes no `--dry-run` anywhere. What one write
 /// answers and takes is not read: one that keeps the rule hides another.
 fn state(code: &[(String, String)]) -> Vec<Drift> {
@@ -468,13 +468,15 @@ fn state(code: &[(String, String)]) -> Vec<Drift> {
     drifts
 }
 
-/// Whether `code` holds a key `"changed"` that may be a write's answer: any
-/// but one whose value the source shows to be a number, a numeric literal or
-/// a `.len()` or `.count()`, as a count of commits that changed a file is.
+/// Whether `code` holds a key `"changed"` that may be a write's answer: the
+/// literal followed by `:`, but not one whose value the source shows to be a
+/// number, a numeric literal or a `.len()` or `.count()`, as a count of
+/// commits that changed a file is. A `"changed"` followed by no `:` (a match
+/// arm's value, a pattern, an enum's text) is no key.
 fn answers_changed(code: &str) -> bool {
     code.split("\"changed\"").skip(1).any(|after| {
         let Some(value) = after.trim_start().strip_prefix(':') else {
-            return true;
+            return false;
         };
         let value = value.split([',', '}', '\n']).next().unwrap_or("").trim();
         let number = value.starts_with(|c: char| c.is_ascii_digit())
@@ -1380,6 +1382,9 @@ mod tests {
         // count of commits that changed a file, is no write's answer.
         let counts = "fn main() {\n    json!({ \"share\": share, \"changed\": changes.len(), \"window\": 3 });\n    json!({\"changed\": 0});\n}\n";
         assert!(writing("", counts, None).is_empty());
+        // A `"changed"` that is no key, an enum's text, is no write's answer.
+        let text = "fn as_str(c: Change) -> &'static str {\n    match c {\n        Change::Changed => \"changed\",\n    }\n}\nfn parse(s: &str) -> Option<Change> {\n    match s {\n        \"changed\" => Some(Change::Changed),\n        _ => None,\n    }\n}\n";
+        assert!(writing(text, "", None).is_empty());
         let bool = "fn main() {\n    json!({ \"changed\": changed });\n}\n";
         assert_eq!(writing("", bool, None).len(), 2);
     }
