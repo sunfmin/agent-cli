@@ -556,7 +556,7 @@ A client of the server, in any language (a mobile app's, for one), calls each ve
 - Refresh, with no `Authorization`: `{"command": "session", "verb": "refresh", "refresh": "<token>"}`. It answers 200 and the next session, `{"user", "access", "access_expires", "refresh", "refresh_expires", "changed": true, "undo": null, "irreversible"}`; the client keeps the new refresh token and drops the old one, which is used up.
 - Logout, with no `Authorization`: `{"command": "session", "verb": "logout", "refresh": "<token>"}`, `"dry_run": true` to only see it. It answers `{"ended", "changed", "undo": null, "irreversible"}`.
 - Revoke, with the caller's access token: `{"command": "session", "verb": "revoke", "user": "<id>"}`.
-- A refusal is 401 with the refused shape ([output](help:output)): `refresh_reused` for a refresh token used before, whose chain is now ended, `credential_expired` for one expired, and `bad_credential` for one ended or unknown. On any of them, the client logs its user in again. When another call is refused `credential_expired` for its access token, the client refreshes, then calls again with the new access token.
+- A refused refresh is 401, the refused shape ([output](help:output)): `refresh_reused` for a refresh token used before, whose chain is now ended, `credential_expired` for one expired, and `bad_credential` for one ended or unknown. On any of them, the client logs its user in again. When another call is refused `credential_expired` for its access token, the client refreshes, then calls again with the new access token.
 
 #### Verifying
 
