@@ -19,6 +19,16 @@ The tool mounts the runtime's `session` command, `SessionCommand`, as `Session(S
 
 An access token is not revoked by a logout: it admits until it expires, at most its lifetime. A revoke moves its user's "not before" to now, and a server refuses every access token issued before it.
 
+## A client
+
+A client, the tool's `remote` build or an app in another language, holds both tokens and keeps the session alive itself:
+
+- On the wire, `session refresh` is `POST /session/refresh`, sent with no `Authorization`, its body the tool's `Request`: under the skeleton's `#[serde(tag = "command")]`, `{"command": "session", "verb": "refresh", "refresh": "<token>"}`. It answers the same shape the login does. `session logout` is `POST /session/logout`, `{"command": "session", "verb": "logout", "refresh": "<token>", "dry_run": false}`. `<name> help openapi` describes both ([serve](help:serve)).
+- A Rust client takes the runtime's feature `session-command` alone, the command and its answers, `Issued` and `Ended`, with no store, and sends `Request::Session(SessionCommand::Refresh { refresh })` with `serve::call`.
+- It refreshes before `access_expires`, or on a call refused `credential_expired` and then sends that call again, once. It keeps the new refresh token at once: the old one is used up.
+- One refresh at a time per session: two sent at once with the same token are a replay, and the second ends the whole chain, `refresh_reused`. A client with several calls in flight shares one refresh among them.
+- A refresh refused `refresh_reused`, `bad_credential` (the session ended) or `credential_expired` (the refresh token is past its 30 days) is final: the client drops both tokens and sends its user to the login again.
+
 ## Verifying
 
 - `Sessions::bearer(&["/login"])` is the tool's `Authenticator` ([serve](help:serve)): its identity is `Option<String>`, the user an access token in `Authorization: Bearer <access>` names, and `None` for a caller of an open command. `/session/refresh` and `/session/logout` are open without being listed.
