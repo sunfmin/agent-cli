@@ -1,0 +1,12 @@
+{
+  "tree": "94adf69882664b8b18676cd03add27db0ce9a25d+d1fba762150c532c",
+  "picker": "codex:01a2448a-1d95-7c82-ba51-2bfb083a8133:default",
+  "author": "claude-code:5dfd9bcc-29e1-5770-9f69-a0460945b1bb:opus",
+  "none": "The listing has no candidates, and the surviving dry-run test retains all three assertions from the removed export test.",
+  "removed_tests": {
+    "rust": [
+      "crates/agent-cli-skeleton/templates/binary/tests/binary.rs:197: db_export_answers_the_store_migrated"
+    ]
+  },
+  "added_lines": 1
+}
