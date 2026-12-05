@@ -783,6 +783,54 @@ fn postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script() {
     fs::remove_dir_all(&bare).unwrap();
 }
 
+/// A tool with `postgres` caps how many of its cluster-starting tests
+/// nextest runs at once, saying why: each cluster takes one of the 32
+/// shared-memory segments a macOS host has (agent-cli#97). `add postgres`
+/// writes the cap, `doctor` finds it missing and `upgrade` writes it back;
+/// a tool without `postgres` starts no cluster and has none.
+#[test]
+fn a_postgres_tool_caps_its_cluster_tests_at_once() {
+    let dir = scratch("nextest");
+    let bare = scratch("nextest-added");
+    let at = |dir: &Path| dir.to_str().unwrap().to_owned();
+    let config = ".config/nextest.toml";
+    run_json(&["new", "demo", "--dir", &at(&dir), "--with", "postgres"]);
+    let text = fs::read_to_string(dir.join(config)).unwrap();
+    for line in [
+        "[test-groups]\n",
+        "postgres = { max-threads = 8 }\n",
+        "[[profile.default.overrides]]\n",
+        "filter = \"package(demo) & kind(test)\"\n",
+        "test-group = \"postgres\"\n",
+        "kern.sysv.shmmni",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
+    run_json(&["new", "demo", "--dir", &at(&bare)]);
+    assert!(!bare.join(config).exists());
+    let (answer, code) = run_json(&["add", "postgres", "--dir", &at(&bare)]);
+    assert_eq!(code, 0, "{answer}");
+    assert_eq!(fs::read_to_string(bare.join(config)).unwrap(), text);
+    fs::remove_file(dir.join(config)).unwrap();
+    let (answer, code) = run_json(&["doctor", &at(&dir)]);
+    assert_eq!(code, 0, "{answer}");
+    assert_eq!(answer["counts"]["skeleton"], 1, "{answer}");
+    assert!(
+        answer["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["finding"] == format!("{config} of the skeleton is missing")),
+        "{answer}"
+    );
+    let (answer, code) = run_json(&["upgrade", "--dir", &at(&dir)]);
+    assert_eq!(code, 0, "{answer}");
+    assert_eq!(written(&answer, &dir), [config], "{answer}");
+    assert_eq!(fs::read_to_string(dir.join(config)).unwrap(), text);
+    fs::remove_dir_all(&dir).unwrap();
+    fs::remove_dir_all(&bare).unwrap();
+}
+
 #[test]
 fn a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40() {
     let longest = "a".repeat(40);

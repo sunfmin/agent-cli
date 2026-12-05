@@ -1,0 +1,17 @@
+# How many throwaway Postgres clusters one test run holds at once.
+#
+# Each of {{name}}'s integration tests starts a cluster of its own
+# (crates/{{name}}/tests/), and each cluster takes one System V shared-memory
+# segment, of the 32 a macOS host allows in all (kern.sysv.shmmni). nextest
+# runs as many tests at once as the host has cores, 18 clusters on an 18-core
+# Mac, so two runs side by side (two gates, a gate and a worker's run) failed
+# with "could not create shared memory segment: No space left on device"
+# (agent-cli#97). Eight at once took 11.2-11.5 s there against 13.9 s for
+# eighteen, and six 21.5 s: a run takes about the tests' cluster time over
+# the cap. The tests of a crate that starts no cluster run as before.
+[test-groups]
+postgres = { max-threads = 8 }
+
+[[profile.default.overrides]]
+filter = "package({{name}}) & kind(test)"
+test-group = "postgres"
