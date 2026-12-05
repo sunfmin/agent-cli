@@ -392,81 +392,50 @@ fn unrefined(tree: &impl Tree, manifests: &[(String, String)]) -> Vec<Drift> {
     drifts
 }
 
-/// The drift of a tool whose `code` answers `changed`, a write, and builds
-/// no `undo` nor `irreversible` anywhere, or takes no `--dry-run` anywhere.
-/// What one write answers and takes is not read: a tool with one write
-/// that keeps the rule hides another that does not.
+/// The drift of a tool whose `code` answers `changed` (a field `changed:
+/// bool` or a key `"changed"`), a write, and builds no `undo` nor
+/// `irreversible` anywhere, or takes no `--dry-run` anywhere. What one write
+/// answers and takes is not read: one that keeps the rule hides another.
 fn state(code: &[(String, String)]) -> Vec<Drift> {
-    let mut writes: Vec<&str> = Vec::new();
-    let mut dry = false;
+    let (mut writes, mut undone, mut dry) = (Vec::new(), false, false);
     for (path, code) in code {
-        if answers_changed(code) {
-            writes.push(path);
+        let field = |line: &str| {
+            let field = line.trim_start().trim_start_matches("pub ");
+            field.starts_with("changed: bool")
+        };
+        if code.contains("\"changed\"") || code.lines().any(field) {
+            writes.push(path.as_str());
+        }
+        for word in identifiers(code) {
+            undone = undone || matches!(word, "undo" | "Undo" | "irreversible");
+            dry = dry || matches!(word, "dry_run" | "DryRun");
         }
         dry = dry || code.contains("dry-run");
     }
-    if writes.is_empty() {
-        return Vec::new();
-    }
-    let undone = names(code, &["undo", "Undo", "irreversible"]);
-    let dry = dry || names(code, &["dry_run", "DryRun"]);
-    let answer = format!(
-        "{} {}",
-        writes.join(", "),
-        if writes.len() == 1 {
-            "answers"
-        } else {
-            "answer"
-        }
-    );
+    let rules = [
+        (
+            undone,
+            "no source of the tool builds an `undo` or an `irreversible`",
+            "answer `undo` beside `changed` from each write, the command lines that put the world back, built in the pure crate, or `\"undo\": null` with `irreversible` saying why",
+        ),
+        (
+            dry,
+            "no command takes `--dry-run`",
+            "take `--dry-run` (`agent_help::DryRun`) on each write, answering what it would and writing nothing",
+        ),
+    ];
     let mut drifts = Vec::new();
-    if !undone {
-        drifts.push(Drift::new(
-            Rule::State,
-            format!("{answer} `changed`, and no source of the tool builds an `undo` or an `irreversible`"),
-            String::from(
-                "answer `undo` beside `changed` from each write, the command lines that put the world back, built in the pure crate; or `\"undo\": null` with `irreversible` saying why, as `agent-cli help state` says; or declare a `[[departure]]` from `state`",
-            ),
-            &writes,
-        ));
-    }
-    if !dry {
-        drifts.push(Drift::new(
-            Rule::State,
-            format!("{answer} `changed`, and no command takes `--dry-run`"),
-            String::from(
-                "take `--dry-run` (`agent_help::DryRun`) on each write, answering what it would and writing nothing, as `agent-cli help state` says; or declare a `[[departure]]` from `state`",
-            ),
-            &writes,
-        ));
+    for (kept, finding, fix) in rules {
+        if !kept && !writes.is_empty() {
+            drifts.push(Drift::new(
+                Rule::State,
+                format!("`changed` is answered in {}, and {finding}", writes.join(", ")),
+                format!("{fix}, as `agent-cli help state` says; or declare a `[[departure]]` from `state`"),
+                &writes,
+            ));
+        }
     }
     drifts
-}
-
-/// Whether some source of `code` has an identifier of `wanted`.
-fn names(code: &[(String, String)], wanted: &[&str]) -> bool {
-    for (_, code) in code {
-        for word in identifiers(code) {
-            if wanted.contains(&word) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-/// Whether `code` answers `changed`: declares a field `changed: bool` or
-/// names the key `"changed"`. A binding or a parameter so named is none.
-fn answers_changed(code: &str) -> bool {
-    code.contains("\"changed\"")
-        || code.lines().any(|line| {
-            let line = line.trim_start();
-            let field = line
-                .strip_prefix("pub ")
-                .or_else(|| line.strip_prefix("pub(crate) "))
-                .unwrap_or(line);
-            field.starts_with("changed: bool")
-        })
 }
 
 /// A drift for each source of the tool, its tests' aside, that parses JSON
@@ -1300,7 +1269,7 @@ mod tests {
         assert_eq!(drifts.len(), 1, "{drifts:?}");
         assert_eq!(
             drifts[0].finding,
-            "crates/tool-core/src/lib.rs answers `changed`, and no source of the tool builds an `undo` or an `irreversible`"
+            "`changed` is answered in crates/tool-core/src/lib.rs, and no source of the tool builds an `undo` or an `irreversible`"
         );
         assert!(drifts[0].fix.contains("`agent-cli help state`"));
         assert_eq!(drifts[0].files, ["crates/tool-core/src/lib.rs"]);
@@ -1313,8 +1282,8 @@ mod tests {
         assert_eq!(
             found,
             [
-                "crates/tool-core/src/lib.rs, crates/tool/src/main.rs answer `changed`, and no source of the tool builds an `undo` or an `irreversible`",
-                "crates/tool-core/src/lib.rs, crates/tool/src/main.rs answer `changed`, and no command takes `--dry-run`",
+                "`changed` is answered in crates/tool-core/src/lib.rs, crates/tool/src/main.rs, and no source of the tool builds an `undo` or an `irreversible`",
+                "`changed` is answered in crates/tool-core/src/lib.rs, crates/tool/src/main.rs, and no command takes `--dry-run`",
             ]
         );
         // An `undo` answered, or `irreversible` saying why there is none.
