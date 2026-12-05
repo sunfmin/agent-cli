@@ -26,7 +26,7 @@ pub mod record;
 
 /// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
 /// raised whenever a template changes what a new tool gets.
-pub const VERSION: u32 = 15;
+pub const VERSION: u32 = 16;
 
 /// The longest name a tool may have.
 pub const MAX_NAME: usize = 40;

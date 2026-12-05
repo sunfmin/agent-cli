@@ -23,6 +23,10 @@ sh tests/manifests.sh
 # What verify.sh does with the toolchain, with a stand-in brew and cargo-flux.
 sh tests/verify.sh
 
+# What release.sh builds and checks, the all-in-one build, and the binary it
+# refuses, with a stand-in cargo, rustup and lipo.
+sh tests/release.sh
+
 # The Postgres agent-cli-runtime's `postgres` tests start clusters of: the
 # major version tests/postgres.sh names, or it refuses naming the install.
 sh tests/postgres.sh >/dev/null
