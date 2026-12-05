@@ -1441,6 +1441,17 @@ mod tests {
                 format!("fn main() {{\n    {bound}\n    json!({{ \"changed\": changed }});\n}}\n");
             assert_eq!(writing("", &source, None).len(), 2, "{bound}");
         }
+        // A local whose name holds `_` is a local too.
+        let files = "fn tick() {\n    let changed_files = now.changed_from(&files);\n    json!({ \"changed\": changed_files });\n}\n";
+        assert!(writing("", files, None).is_empty());
+        // A value that is no bare name, though a pattern binds its words, is
+        // not shown to be anything; nor is a local typed `bool` elsewhere.
+        for source in [
+            "fn main() {\n    let Some(changed) = seen.get(k) else { return };\n    json!({ \"changed\": Some(changed) });\n}\n",
+            "fn moved(flag: bool) {}\nfn main() {\n    let flag = seen.get(k);\n    json!({ \"changed\": flag });\n}\n",
+        ] {
+            assert_eq!(writing("", source, None).len(), 2, "{source}");
+        }
     }
 
     /// What `new` writes, on every store and with every capability, keeps
