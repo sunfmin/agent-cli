@@ -242,3 +242,59 @@ fn a_field_added_to_the_request_is_in_the_document_and_nothing_else() {
     assert_eq!(after["info"]["version"], "1.2.3");
     assert_eq!(after["paths"]["/add"]["post"]["summary"], "Adds one.");
 }
+
+/// An answer whose fields are any JSON: `schemars` gives each the boolean
+/// schema `true`.
+#[derive(JsonSchema)]
+#[allow(dead_code)]
+struct Exported {
+    version: Value,
+    tables: Vec<Value>,
+}
+
+/// Each boolean schema found under a `properties` or an `items` of
+/// `schema`, by its path.
+fn boolean_schemas(schema: &Value, path: &str, found: &mut Vec<String>) {
+    match schema {
+        Value::Object(map) => {
+            for (key, value) in map {
+                let here = format!("{path}/{key}");
+                let schemas: Vec<(String, &Value)> = match (key.as_str(), value) {
+                    ("properties", Value::Object(properties)) => properties
+                        .iter()
+                        .map(|(name, property)| (format!("{here}/{name}"), property))
+                        .collect(),
+                    ("items", item) => vec![(here.clone(), item)],
+                    _ => Vec::new(),
+                };
+                for (at, schema) in &schemas {
+                    if schema.is_boolean() {
+                        found.push(at.clone());
+                    }
+                }
+                boolean_schemas(value, &here, found);
+            }
+        }
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                boolean_schemas(item, &format!("{path}/{index}"), found);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn no_property_or_item_is_a_boolean_schema_a_client_generator_refuses() {
+    let document = Api::new(&tool(), &[]).openapi::<before::Request, Exported>(&[]);
+    let mut found = Vec::new();
+    boolean_schemas(&document, "", &mut found);
+    assert!(found.is_empty(), "boolean schemas at {found:?}");
+    let fields = &document["components"]["schemas"]["Exported"]["properties"];
+    assert_eq!(fields["version"], serde_json::json!({}));
+    assert_eq!(fields["tables"]["items"], serde_json::json!({}));
+    let (schemas, index) = oas_schema();
+    if let Err(error) = schemas.validate(&document, index) {
+        panic!("not an OpenAPI 3.1 document: {error:#}");
+    }
+}

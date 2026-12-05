@@ -24,7 +24,11 @@ use std::{
 };
 
 use clap::{ArgMatches, Command};
-use schemars::{JsonSchema, generate::SchemaSettings};
+use schemars::{
+    JsonSchema, Schema,
+    generate::SchemaSettings,
+    transform::{Transform, transform_subschemas},
+};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use signal_hook::consts::SIGTERM;
@@ -131,11 +135,16 @@ impl Api {
     /// input; its events, then the `A` as the last line. A command with a
     /// file parameter takes `multipart/form-data`: the `Q` as the part
     /// `request`, each file the part its parameter names.
+    /// A schema `schemars` derives as the boolean `true` (a field of any
+    /// JSON) is written `{}`, the same schema: a client generator
+    /// (swift-openapi-generator) refuses the document for a boolean one.
     pub fn openapi<Q: JsonSchema, A: JsonSchema>(&self, own: &[Entry]) -> Value {
-        let settings = SchemaSettings::draft2020_12().with(|settings| {
-            settings.definitions_path = "/components/schemas".into();
-            settings.meta_schema = None;
-        });
+        let settings = SchemaSettings::draft2020_12()
+            .with(|settings| {
+                settings.definitions_path = "/components/schemas".into();
+                settings.meta_schema = None;
+            })
+            .with_transform(AnyAsEmpty);
         let mut generator = settings.into_generator();
         let request = generator.subschema_for::<Q>();
         let answer = generator.subschema_for::<A>();
@@ -829,4 +838,18 @@ fn refusal_schema(own: &[Entry]) -> Value {
         schema.extend(codes);
     }
     refusal
+}
+
+/// Writes each boolean schema `true` as `{}`, the schema it means, which a
+/// client generator reads where it refuses a boolean.
+#[derive(Clone)]
+struct AnyAsEmpty;
+
+impl Transform for AnyAsEmpty {
+    fn transform(&mut self, schema: &mut Schema) {
+        if schema.as_bool() == Some(true) {
+            *schema = Schema::default();
+        }
+        transform_subschemas(self, schema);
+    }
 }
