@@ -246,6 +246,35 @@ fn refused(answer: Answer) -> String {
 }
 
 #[test]
+fn a_body_is_the_whole_request_as_serde_writes_it_and_the_path_only_routes() {
+    let dir = tempdir("wire");
+    let url = serve(sqlite(&dir));
+    let raw = |path: &str, body: serde_json::Value, access: Option<&str>| {
+        let bearer = access.map(|access| format!("Bearer {access}"));
+        let headers: Vec<(&str, &str)> = bearer
+            .iter()
+            .map(|bearer| ("Authorization", bearer.as_str()))
+            .collect();
+        call_with::<_, Answer>(&url, path, &body, &headers).unwrap()
+    };
+    let login = serde_json::json!({"command": "login", "user": "ada"});
+    let first = issued(raw("/login", login, None));
+    // A nested command's tags, the `Request`'s and `SessionCommand`'s, in one object.
+    let body =
+        serde_json::json!({"command": "session", "verb": "refresh", "refresh": first.refresh});
+    let second = issued(raw("/session/refresh", body, None));
+    assert_eq!(second.user, "ada");
+    // The body, not the path, says which command runs; the path says whether
+    // its caller is authenticated: `whoami` sent to the open `/login` runs as
+    // anyone, its token unread.
+    let whoami = serde_json::json!({"command": "whoami"});
+    match raw("/login", whoami, Some(&second.access)) {
+        Answer::Who { who } => assert_eq!(who, None),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
 fn two_servers_sharing_one_store_verify_and_refresh_each_other_s_sessions() {
     let cluster = cluster::start("sessions");
     let url = cluster.url();
