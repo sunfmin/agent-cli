@@ -15,4 +15,4 @@ An operator's answers go into the context of the AI on their computer (the owner
 
 ## Consequences
 
-A mark on a field that is not text makes the masked answer unreadable as its type: it is refused `unredactable` and nothing is sent. Requests are not masked: the audit keeps a request whole, and a request carries no secret ([operators](../../crates/agent-cli-rules/src/help/operators.md)).
+A mark on a field that is not text makes the masked answer unreadable as its type: it is refused `unredactable` and nothing is sent. Requests are not masked: the audit keeps a request whole, and a request carries no secret ([operators](../../crates/agent-cli-rules/src/help/operators.md)). An answer's secret, such as an issued credential's token, is marked `x-secret` the same way: the caller is answered it whole, once, and the audit keeps it `[redacted]`, since anyone who reads the audit could otherwise act with it.
