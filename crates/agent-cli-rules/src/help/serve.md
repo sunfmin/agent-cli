@@ -2,7 +2,7 @@
 
 - The builds are cargo features of the binary crate. A client build is `--no-default-features --features remote`, with no `rusqlite` and no `handle` crate in it.
 - The body is the `Request` as serde writes it; a group's command is the runtime's `SessionCommand` or `JobCommand`. A caller of an open path is `anyone()`; `handle` decides from `call.identity`, and `call.path` is the path.
-- `tiny_http` serves and `ureq` calls: no `tokio`. A request is served by `std::thread`.
+- The runtime serves, each connection on a `std::thread` of its own, and `ureq` calls: no `tokio`.
 - `help openapi`'s schemas are derived by `schemars`.
 
 ### A tool made by hand

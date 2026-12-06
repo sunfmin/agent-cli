@@ -14,7 +14,7 @@ use std::{
     collections::hash_map::RandomState,
     hash::{BuildHasher, Hasher},
     io::Write,
-    net::{IpAddr, Ipv4Addr, SocketAddr},
+    net::{IpAddr, SocketAddr, TcpListener, TcpStream},
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -35,8 +35,10 @@ use signal_hook::consts::SIGTERM;
 
 mod bodies;
 mod guarded;
+mod http;
 
 pub use guarded::Scheme;
+pub(crate) use http::Request;
 
 #[cfg(feature = "stream")]
 use crate::stream::Events;
@@ -429,7 +431,7 @@ impl Authenticator for Loopback {
 }
 
 /// A request's headers, as an [`Authenticator`] reads them.
-pub struct Headers<'a>(&'a [tiny_http::Header]);
+pub struct Headers<'a>(&'a [(String, String)]);
 
 impl Headers<'_> {
     /// The value of the header `name`, its case ignored.
@@ -437,8 +439,8 @@ impl Headers<'_> {
         let header = self
             .0
             .iter()
-            .find(|header| header.field.as_str().as_str().eq_ignore_ascii_case(name))?;
-        Some(header.value.as_str())
+            .find(|(field, _)| field.eq_ignore_ascii_case(name))?;
+        Some(header.1.as_str())
     }
 
     /// Every value of the header `name`, its case ignored, joined by
@@ -447,8 +449,8 @@ impl Headers<'_> {
         let values: Vec<&str> = self
             .0
             .iter()
-            .filter(|header| header.field.as_str().as_str().eq_ignore_ascii_case(name))
-            .map(|header| header.value.as_str())
+            .filter(|(field, _)| field.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
             .collect();
         (!values.is_empty()).then(|| values.join(","))
     }
@@ -491,7 +493,7 @@ type Ready = dyn Fn() -> Result<(), Refusal> + Send + Sync;
 
 /// A tool's server, listening, `Au` its authenticator.
 pub struct Server<Au = Loopback> {
-    http: tiny_http::Server,
+    listener: TcpListener,
     auth: Arc<Au>,
     trusted: Vec<Network>,
     ready: Arc<Ready>,
@@ -549,12 +551,12 @@ impl<Au: Authenticator> Server<Au> {
     /// Listens on `listen_on`, guarded by `auth` or loopback.
     fn listening(listen_on: &str, guarded: bool, auth: Au) -> Result<Server<Au>, Refusal> {
         let address = listen(listen_on, guarded)?;
-        let http = tiny_http::Server::http(address).map_err(|error| Refusal::ListenFailed {
+        let listener = TcpListener::bind(address).map_err(|error| Refusal::ListenFailed {
             listen: listen_on.to_owned(),
             message: error.to_string(),
         })?;
         Ok(Server {
-            http,
+            listener,
             auth: Arc::new(auth),
             trusted: Vec::new(),
             ready: Arc::new(|| Ok(())),
@@ -597,10 +599,9 @@ impl<Au: Authenticator> Server<Au> {
 
     /// The address it listens on, its port chosen.
     pub fn address(&self) -> SocketAddr {
-        self.http
-            .server_addr()
-            .to_ip()
-            .expect("bound to an IP address")
+        self.listener
+            .local_addr()
+            .expect("a bound listener has an address")
     }
 
     /// Answers as [`Server::run`] does, `handle` taking the [`Call`], the
@@ -640,7 +641,7 @@ impl<Au: Authenticator> Server<Au> {
         let api = api.clone();
         self.each(move |auth, mut request, seen| {
             let id = &seen.request_id;
-            let stream = route(request.method().as_str(), request.url(), &api.paths()).is_ok()
+            let stream = route(request.method(), request.url(), &api.paths()).is_ok()
                 && api.is_stream(request.url());
             if !stream {
                 let quiet = |call: &Call<Au::Identity>, query| {
@@ -666,15 +667,16 @@ impl<Au: Authenticator> Server<Au> {
         });
     }
 
-    /// Answers each request with `serve`, on a thread of its own, which
-    /// answers the status it answered; the load balancer's paths it
-    /// answers itself. Returns once it is sent SIGTERM and has drained.
+    /// Answers each connection on a thread of its own, each of its
+    /// requests with `serve`, which answers the status it answered; the
+    /// load balancer's paths it answers itself. Returns once it is sent
+    /// SIGTERM and has drained.
     fn each<F>(self, serve: F)
     where
-        F: Fn(&Au, tiny_http::Request, &Call<()>) -> u16 + Send + Sync + 'static,
+        F: Fn(&Au, Request<'_>, &Call<()>) -> u16 + Send + Sync + 'static,
     {
         let Server {
-            http,
+            listener,
             auth,
             trusted,
             ready,
@@ -685,33 +687,36 @@ impl<Au: Authenticator> Server<Au> {
         // Without the handler SIGTERM still ends the process, at once.
         let handler = signal_hook::flag::register(SIGTERM, Arc::clone(&draining)).ok();
         let answering = Arc::new(AtomicUsize::new(0));
+        let woken = wake_on(&listener, &draining);
         while !draining.load(Ordering::SeqCst) {
-            let request = match http.recv_timeout(POLL) {
-                Ok(Some(request)) => request,
-                Ok(None) => continue,
-                Err(_) => break,
+            let Ok((stream, peer)) = listener.accept() else {
+                // Out of descriptors, say: a moment for one to be freed.
+                thread::sleep(POLL);
+                continue;
             };
-            let answered = Answering::one(&answering);
             let (serve, auth, trusted) = (Arc::clone(&serve), Arc::clone(&auth), trusted.clone());
             let (ready, draining) = (Arc::clone(&ready), Arc::clone(&draining));
+            let answering = Arc::clone(&answering);
             thread::spawn(move || {
-                let _answered = answered;
-                let since = Instant::now();
-                let seen = seen(&request, &trusted);
-                if let Some(probe) = probe(&request, &draining, &*ready) {
-                    let (status, body) = probe;
-                    respond_with(request, status, body, &seen.request_id);
-                    return;
-                }
-                let (method, path) = (request.method().to_string(), request.url().to_owned());
-                let status = serve(&auth, request, &seen);
-                log(&seen, &method, &path, status, since);
+                http::connection(&stream, peer, &draining, POLL, |request| {
+                    let _answered = Answering::one(&answering);
+                    let since = Instant::now();
+                    let seen = seen(&request, &trusted);
+                    if let Some((status, body)) = probe(&request, &draining, &*ready) {
+                        return respond_with(request, status, body, &seen.request_id);
+                    }
+                    let (method, path) = (request.method().to_owned(), request.url().to_owned());
+                    let status = serve(&auth, request, &seen);
+                    log(&seen, &method, &path, status, since);
+                });
             });
         }
-        // Draining, whatever ended the loop: `/readyz` says so.
+        // Draining: `/readyz` says so, and each connection waiting for its
+        // next request ends.
         draining.store(true, Ordering::SeqCst);
         // Dropped, it closes its listener: a new connection is refused.
-        drop(http);
+        drop(listener);
+        let _ = woken.join();
         if let Some(handler) = handler {
             signal_hook::low_level::unregister(handler);
         }
@@ -720,6 +725,27 @@ impl<Au: Authenticator> Server<Au> {
             thread::sleep(Duration::from_millis(10));
         }
     }
+}
+
+/// A thread that, once `draining` is set, connects to `listener` once, so
+/// that its `accept` returns and its server sees it is draining.
+fn wake_on(listener: &TcpListener, draining: &Arc<AtomicBool>) -> thread::JoinHandle<()> {
+    let mut address = listener
+        .local_addr()
+        .expect("a bound listener has an address");
+    if address.ip().is_unspecified() {
+        address.set_ip(match address {
+            SocketAddr::V4(_) => IpAddr::from([127, 0, 0, 1]),
+            SocketAddr::V6(_) => IpAddr::from(std::net::Ipv6Addr::LOCALHOST),
+        });
+    }
+    let draining = Arc::clone(draining);
+    thread::spawn(move || {
+        while !draining.load(Ordering::SeqCst) {
+            thread::sleep(POLL);
+        }
+        let _ = TcpStream::connect_timeout(&address, POLL);
+    })
 }
 
 /// One request being answered, counted while it lives.
@@ -753,11 +779,9 @@ impl Call<()> {
 
 /// What the server reads of `request` before its command: its client, its
 /// peer unless that is one of `trusted`, and its id.
-fn seen(request: &tiny_http::Request, trusted: &[Network]) -> Call<()> {
+fn seen(request: &Request<'_>, trusted: &[Network]) -> Call<()> {
     let headers = Headers(request.headers());
-    let peer = request
-        .remote_addr()
-        .map_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED), SocketAddr::ip);
+    let peer = request.peer().ip();
     let forwarded = headers.all(FORWARDED_FOR);
     let request_id = agent_cli_runtime_pure::request_id(headers.get(REQUEST_ID))
         .map_or_else(fresh_id, str::to_owned);
@@ -777,12 +801,8 @@ fn fresh_id() -> String {
 
 /// The answer to a load balancer's `GET` of [`HEALTHZ`] or [`READYZ`], its
 /// status and body; none for any other request.
-fn probe(
-    request: &tiny_http::Request,
-    draining: &AtomicBool,
-    ready: &Ready,
-) -> Option<(u16, String)> {
-    if request.method() != &tiny_http::Method::Get {
+fn probe(request: &Request<'_>, draining: &AtomicBool, ready: &Ready) -> Option<(u16, String)> {
+    if request.method() != "GET" {
         return None;
     }
     let readiness = match request.url() {
@@ -821,10 +841,7 @@ fn log(seen: &Call<()>, method: &str, path: &str, status: u16, since: Instant) {
 }
 
 /// Who sends `request`: anyone, to an open command, or whom `auth` answers.
-fn caller<Au: Authenticator>(
-    auth: &Au,
-    request: &tiny_http::Request,
-) -> Result<Au::Identity, Refusal> {
+fn caller<Au: Authenticator>(auth: &Au, request: &Request<'_>) -> Result<Au::Identity, Refusal> {
     if auth.open().contains(&request.url()) {
         return Ok(auth.anyone());
     }
@@ -834,7 +851,7 @@ fn caller<Au: Authenticator>(
 /// Answers `request` with `answered`, as JSON, under its status, its id
 /// `request_id`: the status.
 pub(crate) fn respond<A: Serialize + Outcome>(
-    request: tiny_http::Request,
+    request: Request<'_>,
     answered: Result<A, Refusal>,
     request_id: &str,
 ) -> u16 {
@@ -851,38 +868,29 @@ pub(crate) fn respond<A: Serialize + Outcome>(
 
 /// Answers `request` with the JSON `body` under `status`, its id
 /// `request_id`.
-fn respond_with(request: tiny_http::Request, status: u16, body: String, request_id: &str) {
-    let response = tiny_http::Response::from_string(body)
-        .with_status_code(status)
-        .with_header(header("Content-Type", JSON))
-        .with_header(header(REQUEST_ID, request_id));
-    // A client that left has no one to answer.
-    let _ = request.respond(response);
-}
-
-/// The header `name: value`, both ASCII: a request id is kept only so.
-pub(crate) fn header(name: &str, value: &str) -> tiny_http::Header {
-    tiny_http::Header::from_bytes(name, value).expect("a header of ASCII")
+fn respond_with(request: Request<'_>, status: u16, body: String, request_id: &str) {
+    let headers = [("Content-Type", JSON), (REQUEST_ID, request_id)];
+    request.respond(status, &headers, body.as_bytes());
 }
 
 /// The answer to `request`, or why it is refused: its body is read only
 /// once its path and its caller are known, a chunk at a time, no further
 /// than its limit.
 fn served<Au: Authenticator, Q: DeserializeOwned, A>(
-    request: &mut tiny_http::Request,
+    request: &mut Request<'_>,
     api: &Api,
     auth: &Au,
     seen: &Call<()>,
     handle: &dyn Fn(&Call<Au::Identity>, Q) -> A,
 ) -> Result<A, Refusal> {
-    route(request.method().as_str(), request.url(), &api.paths())?;
+    route(request.method(), request.url(), &api.paths())?;
     let call = seen.of(caller(auth, request)?);
     let content_type = Headers(request.headers())
         .get("Content-Type")
         .map(str::to_owned);
     let (length, files) = (request.body_length(), api.parts(request.url()));
     let (json, parts) = multipart::read(
-        request.as_reader(),
+        request.body(),
         content_type.as_deref(),
         length,
         &files,

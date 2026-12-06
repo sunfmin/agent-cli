@@ -237,7 +237,7 @@ The workspace is one cargo workspace in Rust, and each package a crate: the pure
 
 - A reader fed a chunk at a time never calls `read_to_end` on stdin.
 - The answer is written with `writeln!` on `stdout().lock()`, a broken pipe a quiet end: `println!` panics, exit 101, when the reader closes early.
-- The dependencies are `clap` (derive, env), `agent-help`, `anyhow`, `serde`, `serde_json`, and, for a tool that chose a capability, `agent-cli-runtime` with that capability's feature, which brings `rusqlite`, `tiny_http` and `ureq`. A small format's reader is owned rather than taken from a crate Flux cannot check.
+- The dependencies are `clap` (derive, env), `agent-help`, `anyhow`, `serde`, `serde_json`, and, for a tool that chose a capability, `agent-cli-runtime` with that capability's feature, which brings `rusqlite` and `ureq`. A small format's reader is owned rather than taken from a crate Flux cannot check.
 - The module that runs another CLI needs no trait: a trait or generic with one filler is indirection.
 
 ### `agent-cli help flux`
@@ -625,7 +625,7 @@ A tool scaled out runs as many `serve` processes behind a load balancer, each st
 
 - The builds are cargo features of the binary crate. A client build is `--no-default-features --features remote`, with no `rusqlite` and no `handle` crate in it.
 - The body is the `Request` as serde writes it; a group's command is the runtime's `SessionCommand` or `JobCommand`. A caller of an open path is `anyone()`; `handle` decides from `call.identity`, and `call.path` is the path.
-- `tiny_http` serves and `ureq` calls: no `tokio`. A request is served by `std::thread`.
+- The runtime serves, each connection on a `std::thread` of its own, and `ureq` calls: no `tokio`.
 - `help openapi`'s schemas are derived by `schemars`.
 
 ##### A tool made by hand
