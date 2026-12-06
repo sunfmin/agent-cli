@@ -399,13 +399,7 @@ fn get(process: &Process, id: i64) -> Result<Answer, Refusal> {
     // {{/db}}
     // {{#postgres}}
     // One snapshot for both reads: read committed would give each its own.
-    let mut transaction = store
-        .client()
-        .build_transaction()
-        .isolation_level(postgres::IsolationLevel::RepeatableRead)
-        .read_only(true)
-        .start()
-        .map_err(failed)?;
+    let mut transaction = store.snapshot()?;
     let text = text(&mut transaction, id)?;
     // {{/postgres}}
     let cursor = transaction.cursor()?;

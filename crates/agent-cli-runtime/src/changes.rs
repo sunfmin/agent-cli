@@ -15,14 +15,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::Outcome;
+#[cfg(feature = "postgres")]
+pub(crate) use store::POSTGRES_STEPS;
+#[cfg(feature = "db")]
+pub(crate) use store::SQLITE_STEPS;
 #[cfg(any(feature = "db", feature = "postgres"))]
 pub(crate) use store::VERSION;
 #[cfg(any(feature = "db", feature = "postgres"))]
 pub use store::{Changes, Edit, Log};
-#[cfg(feature = "postgres")]
-pub(crate) use store::{POSTGRES_STEPS, pg_cursor};
-#[cfg(feature = "db")]
-pub(crate) use store::{SQLITE_STEPS, sqlite_cursor};
 
 /// `<name> changes`, and its `Request`: the tool mounts it as
 /// `Changes(ChangesCommand)` and hands it to [`Changes::answer`], a stream
@@ -330,7 +330,7 @@ mod store {
         };
         let changes = sql.changes(
             "SELECT seq, at, kind, id, from_json, to_json FROM changes \
-             WHERE seq > $1 AND ($2 IS NULL OR kind = $2) ORDER BY seq LIMIT $3",
+             WHERE seq > $1 AND (CAST($2 AS TEXT) IS NULL OR kind = $2) ORDER BY seq LIMIT $3",
             &[
                 Param::Int(since),
                 Param::Maybe(kind),
@@ -491,13 +491,7 @@ mod store {
                 }
                 #[cfg(feature = "postgres")]
                 Open::Postgres(store) => {
-                    let mut transaction = store
-                        .client()
-                        .build_transaction()
-                        .isolation_level(postgres::IsolationLevel::RepeatableRead)
-                        .read_only(true)
-                        .start()
-                        .map_err(failed)?;
+                    let mut transaction = store.snapshot()?;
                     page(&mut Pg(&mut transaction), since, kind, limit)
                 }
             }
@@ -510,19 +504,18 @@ mod store {
 
     #[cfg(feature = "db")]
     impl Lite<'_> {
-        /// `params` as rusqlite binds them, and `sql` with its `$n`
-        /// written `?n`.
-        fn bound(sql: &str, params: &[Param<'_>]) -> (String, Vec<rusqlite::types::Value>) {
+        /// `params` as rusqlite binds them, by position: SQLite numbers each
+        /// `$n` by its first place, the same as `n` in every statement here.
+        fn bound(params: &[Param<'_>]) -> Vec<rusqlite::types::Value> {
             use rusqlite::types::Value as V;
-            let values = params
+            params
                 .iter()
                 .map(|param| match param {
                     Param::Int(int) => V::Integer(*int),
                     Param::Text(text) => V::Text((*text).to_owned()),
                     Param::Maybe(maybe) => maybe.map_or(V::Null, |text| V::Text(text.to_owned())),
                 })
-                .collect();
-            (sql.replace('$', "?"), values)
+                .collect()
         }
     }
 
@@ -531,38 +524,38 @@ mod store {
         const POSTGRES: bool = false;
 
         fn run(&mut self, sql: &str, params: &[Param<'_>]) -> Result<(), Refusal> {
-            let (sql, values) = Lite::bound(sql, params);
+            let values = Lite::bound(params);
             self.0
-                .execute(&sql, rusqlite::params_from_iter(values))
+                .execute(sql, rusqlite::params_from_iter(values))
                 .map(|_| ())
                 .map_err(failed)
         }
 
         fn int(&mut self, sql: &str, params: &[Param<'_>]) -> Result<Option<i64>, Refusal> {
-            let (sql, values) = Lite::bound(sql, params);
+            let values = Lite::bound(params);
             use rusqlite::OptionalExtension;
             let row = self
                 .0
-                .query_row(&sql, rusqlite::params_from_iter(values), |row| row.get(0))
+                .query_row(sql, rusqlite::params_from_iter(values), |row| row.get(0))
                 .optional()
                 .map_err(failed)?;
             Ok(row.flatten())
         }
 
         fn text(&mut self, sql: &str, params: &[Param<'_>]) -> Result<Option<String>, Refusal> {
-            let (sql, values) = Lite::bound(sql, params);
+            let values = Lite::bound(params);
             use rusqlite::OptionalExtension;
             let row = self
                 .0
-                .query_row(&sql, rusqlite::params_from_iter(values), |row| row.get(0))
+                .query_row(sql, rusqlite::params_from_iter(values), |row| row.get(0))
                 .optional()
                 .map_err(failed)?;
             Ok(row.flatten())
         }
 
         fn changes(&mut self, sql: &str, params: &[Param<'_>]) -> Result<Vec<Change>, Refusal> {
-            let (sql, values) = Lite::bound(sql, params);
-            let mut statement = self.0.prepare(&sql).map_err(failed)?;
+            let values = Lite::bound(params);
+            let mut statement = self.0.prepare(sql).map_err(failed)?;
             let rows = statement
                 .query_map(rusqlite::params_from_iter(values), |row| {
                     Ok((
@@ -627,10 +620,7 @@ mod store {
         }
 
         fn changes(&mut self, sql: &str, params: &[Param<'_>]) -> Result<Vec<Change>, Refusal> {
-            // A parameter Postgres would otherwise infer from `$2 IS NULL`
-            // alone, untyped.
-            let sql = sql.replace("$2 IS NULL", "$2::text IS NULL");
-            let rows = self.0.query(&sql, &pg_bound(params)).map_err(failed)?;
+            let rows = self.0.query(sql, &pg_bound(params)).map_err(failed)?;
             rows.iter()
                 .map(|row| {
                     let read = (|| {
@@ -694,19 +684,6 @@ mod store {
                 }
             )*
         };
-    }
-
-    /// The cursor of the SQLite store `connection` is, read as [`Log::cursor`]
-    /// reads it: what its export answers.
-    #[cfg(feature = "db")]
-    pub(crate) fn sqlite_cursor(connection: &rusqlite::Connection) -> Result<String, Refusal> {
-        last(&mut Lite(connection)).map(cursor_of)
-    }
-
-    /// The same of a Postgres store.
-    #[cfg(feature = "postgres")]
-    pub(crate) fn pg_cursor(client: &mut impl postgres::GenericClient) -> Result<String, Refusal> {
-        last(&mut Pg(client)).map(cursor_of)
     }
 
     #[cfg(feature = "db")]

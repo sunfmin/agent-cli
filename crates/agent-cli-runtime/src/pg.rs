@@ -103,13 +103,7 @@ impl Store {
     /// with the cursor of its changes. An integer or a float is a number, a boolean a boolean,
     /// `bytea` its bytes in lowercase hex, and any other type its text.
     pub fn export(&mut self) -> Result<Value, Refusal> {
-        let mut transaction = self
-            .client
-            .build_transaction()
-            .isolation_level(postgres::IsolationLevel::RepeatableRead)
-            .read_only(true)
-            .start()
-            .map_err(failed)?;
+        let mut transaction = self.snapshot()?;
         let version = version(&mut transaction)?;
         let names = transaction
             .query(
@@ -124,8 +118,19 @@ impl Store {
             let rows = rows(&mut transaction, &name)?;
             tables.insert(name, Value::Array(rows));
         }
-        let cursor = crate::changes::pg_cursor(&mut transaction)?;
+        let cursor = crate::changes::Log::cursor(&mut transaction)?;
         Ok(serde_json::json!({ "version": version, "tables": tables, "cursor": cursor }))
+    }
+
+    /// A read-only `REPEATABLE READ` transaction: one snapshot for every
+    /// statement of a read, its data and its cursor alike.
+    pub fn snapshot(&mut self) -> Result<postgres::Transaction<'_>, Refusal> {
+        self.client
+            .build_transaction()
+            .isolation_level(postgres::IsolationLevel::RepeatableRead)
+            .read_only(true)
+            .start()
+            .map_err(failed)
     }
 }
 

@@ -100,20 +100,13 @@ impl Store {
     /// transaction with the cursor of its changes (`changes --since` it
     /// answers what came after). A blob is its bytes in lowercase hex.
     pub fn export(&self) -> Result<Value, Refusal> {
-        self.connection.execute_batch("BEGIN").map_err(failed)?;
-        let export = self.exported();
-        let end = if export.is_ok() { "COMMIT" } else { "ROLLBACK" };
-        self.connection.execute_batch(end).map_err(failed)?;
-        export
-    }
-
-    fn exported(&self) -> Result<Value, Refusal> {
+        let mut transaction = self.connection.unchecked_transaction().map_err(failed)?;
         let version = version(&self.connection)?;
         let mut tables = Map::new();
         for name in self.tables()? {
             tables.insert(name.clone(), Value::Array(self.rows(&name)?));
         }
-        let cursor = crate::changes::sqlite_cursor(&self.connection)?;
+        let cursor = crate::changes::Log::cursor(&mut transaction)?;
         Ok(serde_json::json!({ "version": version, "tables": tables, "cursor": cursor }))
     }
 
