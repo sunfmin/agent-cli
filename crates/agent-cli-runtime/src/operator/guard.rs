@@ -16,7 +16,9 @@ use serde_json::Value;
 use super::{
     AI_MODEL_HEADER, AI_SESSION_HEADER, Audit, Credentials, Held, ISSUED_IRREVERSIBLE, Issued,
     Mode, Operated, Operator, OperatorCommand, Planned, REVEAL_HEADER, REVOKED_IRREVERSIBLE, Reply,
-    Revoked, Row, TOKEN_HEADER, ai_model, ai_session, redact,
+    Revoked, Row, TOKEN_HEADER, ai_model, ai_session,
+    personal::audited,
+    redact,
     sql::{Param, Place, Sql, rows},
 };
 use crate::{
@@ -307,8 +309,9 @@ impl Operators {
     /// to reveal them: a role that may is answered them whole, and one that
     /// may not is refused `reveal_forbidden`. Every call of a write, and
     /// every call that asked to reveal, answered or refused, is appended to
-    /// the audit with its answer masked; one that cannot be is logged, one
-    /// JSON line on stderr.
+    /// the audit with its answer masked, its secrets (those `A` marks
+    /// [`crate::SECRET`], an issued credential's token among them) too; one
+    /// that cannot be is logged, one JSON line on stderr.
     pub fn dispatch<Q, A, H>(&self, by: &Operator, command: &str, mut request: Q, handle: H) -> A
     where
         Q: Operated + Serialize + Clone,
@@ -368,7 +371,9 @@ impl Operators {
         let mut masked = whole.clone();
         redact::<A>(&mut masked);
         if needs.audited() || by.reveal {
-            self.append(by, command, &json, &masked, plan.as_deref(), revealed);
+            let mut kept = masked.clone();
+            audited::<A>(&mut kept);
+            self.append(by, command, &json, &kept, plan.as_deref(), revealed);
         }
         if revealed || masked == whole {
             return answer;
@@ -461,7 +466,7 @@ impl Operators {
     }
 
     /// Appends a call to the audit: `by` called `command` with `request`,
-    /// answered `answer`, its personal fields masked, of the plan `plan`,
+    /// answered `answer`, its personal fields and secrets masked, of the plan `plan`,
     /// and whether it was `revealed` whole.
     fn append(
         &self,

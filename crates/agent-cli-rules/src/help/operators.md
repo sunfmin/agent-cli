@@ -20,7 +20,7 @@ The capability needs a store, `db` or `postgres`, and `serve`: `agent-cli new --
 - Every call of a write, and every call that asks to reveal its personal fields (below), answered or refused, is one row of `operator_audit`: `{at, who, role, ai_session, command, request, answer, plan, revealed}`, the request's JSON without its `--confirm`, the answer's first 1024 bytes with its personal fields masked, the plan it answered or ran, and whether the answer was given whole. A read that does not reveal is not audited.
 - The table refuses every update and delete (a trigger on each store, truncate too on Postgres): it is only ever appended to. A row that cannot be written is logged instead, one JSON line on stderr.
 - `operator audit [--operator <name>] [--limit 100]` answers it, newest first.
-- A request carries no secret: its audit row keeps it whole.
+- A request carries no secret: its audit row keeps it whole. An answer's secret, a credential its caller is answered once, is marked in its schema, `#[schemars(extend("x-secret" = true))]`, and its audit row keeps it `[redacted]`: `operator issue`'s `token` is so marked.
 
 ## Irreversible commands: plan, then confirm
 
@@ -31,7 +31,8 @@ The capability needs a store, `db` or `postgres`, and `serve`: `agent-cli new --
 
 ## The client
 
-- The client sends `operator::headers(name)` with every call (`serve::call_with`): `X-Operator-Token` from `<NAME>_OPERATOR_TOKEN`, else that field of the tool's optokens profile (`optokens get <name> --field <NAME>_OPERATOR_TOKEN`), and `X-AI-Session` from `<NAME>_AI_SESSION`, the id of the AI session that runs it, which its audit row keeps.
+- The client sends `operator::headers(name)` with every call (`serve::call_with`): `X-Operator-Token` from `<NAME>_OPERATOR_TOKEN`, else that field of the optokens profile named after the tool (`optokens get <name> --field <NAME>_OPERATOR_TOKEN`), and `X-AI-Session` from `<NAME>_AI_SESSION`, the id of the AI session that runs it, which its audit row keeps.
+- A tool whose secrets are in its project's profile, named otherwise (one profile per repo, the tool a binary in it), sends `operator::headers_from(name, profile)` in place of `headers(name)`: the same headers, the credential read from `optokens get <profile> --field <NAME>_OPERATOR_TOKEN`. The variable keeps the tool's name.
 - A client build takes the runtime's `operator-command` feature: the command, its answers and `headers`, with no store.
 
 ## Personal fields

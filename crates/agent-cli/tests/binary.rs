@@ -1845,3 +1845,37 @@ fn a_write_that_answers_no_undo_is_drift_and_next_answers_it_as_a_task() {
     );
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// `help serve`'s section for a tool made by hand names the binary's
+/// features and its refusal to build with no transport as the skeleton's
+/// binary declares them, so the two cannot drift apart.
+#[test]
+fn help_serve_names_the_skeleton_s_features_for_a_tool_made_by_hand() {
+    let (help, code) = run(&["help", "serve"]);
+    assert_eq!(code, 0);
+    assert!(help.contains("## A tool made by hand"), "{help}");
+    let templates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../agent-cli-skeleton/templates");
+    let manifest = fs::read_to_string(templates.join("binary/Cargo.toml.tmpl")).expect("read");
+    let features = manifest
+        .split("[features]")
+        .nth(1)
+        .and_then(|rest| rest.split("\n[").next())
+        .expect("the binary has features");
+    for line in features.lines().filter(|line| line.contains(" = [")) {
+        let line = line.replace("{{name}}", "<name>");
+        assert!(help.contains(&line), "help serve lacks `{line}`:\n{help}");
+    }
+    let lib = fs::read_to_string(templates.join("binary/src/lib.rs")).expect("read");
+    let refusal = "compile_error!(\"no transport: build with the feature `local` or `remote`\")";
+    assert!(
+        lib.contains(refusal),
+        "the skeleton no longer says {refusal}"
+    );
+    assert!(
+        help.contains(refusal),
+        "help serve lacks {refusal}:\n{help}"
+    );
+    let local = "Api::new(&Cli::command(), &[\"help\", \"serve\"])";
+    assert!(lib.contains(local), "the skeleton no longer says {local}");
+    assert!(help.contains(local), "help serve lacks {local}:\n{help}");
+}

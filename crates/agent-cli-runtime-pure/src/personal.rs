@@ -9,6 +9,11 @@ use crate::{Refusal, permits};
 /// the kind of what it holds: `#[schemars(extend("x-personal" = "phone"))]`.
 pub const PERSONAL: &str = "x-personal";
 
+/// The keyword of a field's JSON Schema that marks it a secret, its value
+/// `true`: a credential its caller is answered once, which the audit keeps
+/// [`REDACTED`], `#[schemars(extend("x-secret" = true))]`.
+pub const SECRET: &str = "x-secret";
+
 /// What a personal value of a kind with no mask of its own, free text
 /// among them, shows in its place.
 pub const REDACTED: &str = "[redacted]";

@@ -664,6 +664,40 @@ fn personal_fields_are_masked_unless_a_role_that_may_reveals_them_and_each_revea
 }
 
 #[test]
+fn an_issued_credential_is_answered_once_and_its_audit_row_keeps_no_token() {
+    let dir = tempdir("issue-audit");
+    let operators = sqlite(&dir);
+    let tool = Tool::new(operators.clone());
+    let issue = Request::Operator(OperatorCommand::Issue {
+        operator: "rui".to_owned(),
+        role: "reader".to_owned(),
+        days: 1,
+    });
+    // The caller is answered the token whole, and it admits.
+    let answer = tool.run(&by("ada", "admin"), "/operator/issue", issue);
+    let Answer::Operator(Reply::Issued(issued)) = answer else {
+        panic!("{answer:?}");
+    };
+    assert!(issued.token.starts_with("op_"), "{}", issued.token);
+    assert_eq!(operators.verify(&issued.token).unwrap().0, "rui");
+    // The audit row of the issue keeps the call, never the token.
+    let rows = operators.audit(None, 10).unwrap().rows;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].command, "/operator/issue");
+    assert!(
+        !rows[0].answer.contains(&issued.token),
+        "{}",
+        rows[0].answer
+    );
+    assert!(
+        rows[0].answer.contains(r#""token":"[redacted]""#),
+        "{}",
+        rows[0].answer
+    );
+    assert!(rows[0].answer.contains(r#""operator":"rui""#));
+}
+
+#[test]
 fn a_client_driven_by_a_model_the_server_does_not_list_is_refused() {
     let dir = tempdir("models");
     let operators = sqlite(&dir).admitting_models(&["deepseek-v3", "qwen-max"]);
