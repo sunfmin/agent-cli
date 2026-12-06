@@ -1,0 +1,33 @@
+{
+  "tree": "5dfcfcfcf1933de2d7f0d188179cca033fc31f20+d1fba762150c532c",
+  "picker": "codex:01a24a0c-c049-7a33-9a86-e748f4d829be:default",
+  "author": "claude-code:98b4cee4-3bb0-555f-aa97-972ae71ffd9e:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:726:44: delete ! in text_lines",
+        "why": "The new capability tests check whether schema support appears, so they could miss a wrongly included line in a nested stream section.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:624:64: replace == with != in keeps",
+        "why": "A file can be wrongly kept or omitted while the generated core file still satisfies the schema assertion.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-help/src/shared.rs:181:5: replace env_name -> String with \"xyzzy\".into()",
+        "why": "The store tests pass explicit paths or URLs, which can leave the tool-specific environment variable fallback untested.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/agent-cli-skeleton/src/lib.rs:953: only_a_tool_with_serve_has_schemars"
+    ]
+  },
+  "added_lines": 163
+}
