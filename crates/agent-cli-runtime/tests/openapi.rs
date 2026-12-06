@@ -45,6 +45,14 @@ fn oas_schema() -> (boon::Schemas, boon::SchemaIndex) {
     (schemas, index)
 }
 
+/// Panics, saying why, unless `document` is an OpenAPI 3.1 document.
+fn assert_openapi(document: &Value) {
+    let (schemas, index) = oas_schema();
+    if let Err(error) = schemas.validate(document, index) {
+        panic!("not an OpenAPI 3.1 document: {error:#}");
+    }
+}
+
 #[test]
 fn notes_openapi_is_an_openapi_3_1_document_and_a_broken_one_is_not() {
     let (schemas, index) = oas_schema();
@@ -112,9 +120,8 @@ fn each_operation_takes_its_command_s_request_and_answers_the_answer_or_a_refusa
         (&json!("job"), &json!("show"))
     );
     // No two operations take the same body.
-    let mut bodies: Vec<String> = document["paths"]
-        .as_object()
-        .unwrap()
+    let paths = document["paths"].as_object().unwrap();
+    let bodies: std::collections::HashSet<&str> = paths
         .values()
         .map(|path| {
             let content = path["post"]["requestBody"]["content"].as_object().unwrap();
@@ -123,13 +130,10 @@ fn each_operation_takes_its_command_s_request_and_answers_the_answer_or_a_refusa
             let reference = schema
                 .get("$ref")
                 .unwrap_or(&schema["properties"]["request"]["$ref"]);
-            reference.as_str().unwrap().to_owned()
+            reference.as_str().unwrap()
         })
         .collect();
-    let count = bodies.len();
-    bodies.sort();
-    bodies.dedup();
-    assert_eq!(bodies.len(), count, "{bodies:?}");
+    assert_eq!(bodies.len(), paths.len(), "{bodies:?}");
     let request = &document["components"]["schemas"]["Request"]["oneOf"][0];
     assert_eq!(request["properties"]["command"]["const"], "note_add");
     assert_eq!(request["properties"]["text"]["type"], "string");
@@ -267,10 +271,7 @@ fn a_field_added_to_the_request_is_in_the_document_and_nothing_else() {
     let fields = &after["components"]["schemas"]["Answer"]["properties"];
     assert_eq!(fields["phone"]["x-personal"], "phone");
     assert!(fields["id"].get("x-personal").is_none());
-    let (schemas, index) = oas_schema();
-    if let Err(error) = schemas.validate(&after, index) {
-        panic!("not an OpenAPI 3.1 document: {error:#}");
-    }
+    assert_openapi(&after);
     assert_eq!(after["info"]["title"], "tool");
     assert_eq!(after["info"]["version"], "1.2.3");
     assert_eq!(after["paths"]["/add"]["post"]["summary"], "Adds one.");
@@ -326,10 +327,7 @@ fn no_property_or_item_is_a_boolean_schema_a_client_generator_refuses() {
     let fields = &document["components"]["schemas"]["Exported"]["properties"];
     assert_eq!(fields["version"], serde_json::json!({}));
     assert_eq!(fields["tables"]["items"], serde_json::json!({}));
-    let (schemas, index) = oas_schema();
-    if let Err(error) = schemas.validate(&document, index) {
-        panic!("not an OpenAPI 3.1 document: {error:#}");
-    }
+    assert_openapi(&document);
 }
 
 /// A write's answer: its `undo` beside `changed`, and no other field.
@@ -578,10 +576,7 @@ fn each_operation_s_body_is_its_own_command_s_part_of_the_request() {
     assert!(valid_at(&document, bz, &sent));
     // The `Request` stays, the union of them; the document is still OpenAPI.
     assert!(schemas["Request"]["oneOf"].is_array());
-    let (oas, index) = oas_schema();
-    if let Err(error) = oas.validate(&document, index) {
-        panic!("not an OpenAPI 3.1 document: {error:#}");
-    }
+    assert_openapi(&document);
 }
 
 #[test]
