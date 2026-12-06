@@ -295,3 +295,70 @@ fn a_cluster_left_by_a_dead_process_is_stopped_by_the_next_start() {
     let _next = cluster::start("next");
     assert!(!left.exists(), "{} is still there", left.display());
 }
+
+/// A cluster whose postmaster was killed outright leaves its System V
+/// shared-memory segment, one of the 32 a macOS host allows: the next start
+/// removes it, and leaves a live cluster's.
+#[test]
+fn a_killed_postmasters_segment_is_removed_by_the_next_start() {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/postgres.sh");
+    let live = cluster::start("live");
+    // Its owner lives, so no other test's start stops it before it is killed.
+    let mut owner = Command::new("sleep").arg("60").spawn().unwrap();
+    let left = std::env::temp_dir().join(format!("acr-pg-{}-shm", owner.id()));
+    let _ = std::fs::remove_dir_all(&left);
+    let started = Command::new("sh")
+        .arg(&script)
+        .arg("start")
+        .arg(&left)
+        .output()
+        .unwrap();
+    assert!(started.status.success(), "{started:?}");
+    let (pid, leaked) = postmaster(&left);
+    let killed = Command::new("kill").args(["-KILL", &pid]).status().unwrap();
+    assert!(killed.success());
+    assert!(segments().contains_key(&leaked), "no segment {leaked} left");
+    // Its children leave when they see it gone; till then they hold it.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while segments()
+        .get(&leaked)
+        .is_some_and(|attached| *attached != 0)
+    {
+        assert!(std::time::Instant::now() < deadline, "{leaked} still held");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let _next = cluster::start("after");
+    let after = segments();
+    owner.kill().unwrap();
+    owner.wait().unwrap();
+    let _ = std::fs::remove_dir_all(&left);
+    assert!(!after.contains_key(&leaked), "{leaked} is still there");
+    let (_, kept) = postmaster(&live.dir);
+    assert!(
+        after.contains_key(&kept),
+        "the live cluster's {kept} is gone"
+    );
+}
+
+/// The pid of the postmaster of the cluster in `dir`, and the id of its
+/// shared-memory segment, from its `postmaster.pid`.
+fn postmaster(dir: &Path) -> (String, String) {
+    let pid = std::fs::read_to_string(dir.join("data/postmaster.pid")).unwrap();
+    let lines: Vec<&str> = pid.lines().collect();
+    let segment = lines[6].split_whitespace().nth(1).unwrap().to_owned();
+    (lines[0].to_owned(), segment)
+}
+
+/// Each System V shared-memory segment `ipcs -mo` lists, by id, with how
+/// many processes are attached to it.
+fn segments() -> std::collections::HashMap<String, u32> {
+    let listed = Command::new("ipcs").arg("-mo").output().unwrap();
+    String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|line| {
+            let columns: Vec<&str> = line.split_whitespace().collect();
+            (columns.first() == Some(&"m"))
+                .then(|| (columns[1].to_owned(), columns[6].parse().unwrap()))
+        })
+        .collect()
+}
