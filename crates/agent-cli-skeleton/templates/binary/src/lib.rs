@@ -373,12 +373,24 @@ fn api() -> agent_cli_runtime::serve::Api {
     agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve"])
     // {{/jobs}}
     // {{#jobs}}
+    // {{^stream}}
     agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve", "job/run"])
+    // {{/stream}}
+    // {{#stream}}
+    // {{#support}}
+    agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve", "job/run"])
+        .streams(&["/changes", "/count", "/job/follow"])
+    // {{/support}}
+    // {{^support}}
+    agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve", "job/run"]).streams(&[
+        "/changes",
+        "/count",
+        "/job/follow",
+    ])
+    // {{/support}}
+    // {{/stream}}
     // {{/jobs}}
     // {{#stream}}
-    // {{#jobs}}
-        .streams(&["/changes", "/count", "/job/follow"])
-    // {{/jobs}}
     // {{^jobs}}
         .streams(&["/changes", "/count"])
     // {{/jobs}}
