@@ -1,0 +1,29 @@
+{
+  "tip": "0694ba1063509c19fe27b46ff0c8a03725eec979",
+  "from": "f0348118a3a142c5f7174f280298209f05037db3",
+  "pool": 79,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:1363:17: replace && with || in tasks",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:698:40: replace && with || in unhandled",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:722:26: replace && with || in unhandled",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:681:25: replace || with && in unhandled",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/pg.rs:81:21: replace == with != in Store::export",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

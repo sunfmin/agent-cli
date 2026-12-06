@@ -1843,6 +1843,26 @@ mod tests {
         assert!(handle_drift(&departed).is_empty());
     }
 
+    /// Only a type named exactly `Request` and deriving `Deserialize` is
+    /// the typed `Request`.
+    #[test]
+    fn a_typed_request_is_named_request_and_derives_deserialize() {
+        use super::typed_request;
+        let derive = "#[derive(Deserialize)]\n";
+        assert!(typed_request(&format!("{derive}pub enum Request {{}}")));
+        assert!(typed_request(&format!("{derive}pub struct Request;")));
+        // A longer name is another type.
+        for longer in ["RequestBuilder", "Request_Internal", "Request2"] {
+            assert!(
+                !typed_request(&format!("{derive}pub struct {longer};")),
+                "{longer}"
+            );
+        }
+        // Named `Request` without `Deserialize`, it is untyped.
+        assert!(!typed_request("#[derive(Serialize)]\npub struct Request;"));
+        assert!(!typed_request("pub enum Request {}"));
+    }
+
     /// What `new` writes, with each set of capabilities, keeps the rule.
     #[test]
     fn the_skeleton_s_request_and_handle_keep_the_handle_rule() {
