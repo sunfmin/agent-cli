@@ -2,8 +2,7 @@ A tool is one workspace: pure packages decide, one effect package acts, a thin b
 
 - **Pure packages**, as many as the domain has parts. No I/O. Clock, environment and randomness arrive as arguments. None is published.
 - **One effect package**, a library holding `handle(Request) -> Answer` ([handle](help:handle)). It reads the world, asks the pure packages what to do, and does it.
-- **One binary package**: parse, `Request`, the transport, `Answer`, print, exit code; its build options choose the build ([serve](help:serve)). Its entry point is one line calling `main(args) -> ExitCode`.
-- A workspace that keeps not these is drift, `crates` ([alignment](help:alignment)): a binary package with no effect package apart from it holds the effect code, so `handle` and what reads and changes the world move into `<name>-service`, as `agent-cli new` names it.
+- **One binary package**: parse, `Request`, the transport, `Answer`, print, exit code; its build options choose the build ([serve](help:serve)). Its entry point is one line calling `main(args) -> ExitCode`. A workspace split otherwise is drift, `crates` ([alignment](help:alignment)).
 
 ## Pure and effect
 

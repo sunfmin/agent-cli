@@ -313,12 +313,26 @@ fn binary(tree: &impl Tree) -> Option<String> {
         .iter()
         .find_map(|(_, text)| named(text, "[[bin]]"))
         .or_else(|| {
-            manifests.iter().find_map(|(path, text)| {
-                let dir = path.strip_suffix("Cargo.toml").unwrap_or_default();
-                tree.read(&format!("{dir}src/main.rs"))
-                    .and_then(|_| package(text))
-            })
+            mains(tree, &manifests)
+                .into_iter()
+                .find_map(|(_, text, _)| package(text))
         })
+}
+
+/// Each crate of `manifests` that has a `src/main.rs`: its directory, as
+/// its manifest's path less `Cargo.toml`, its manifest and its `main.rs`.
+fn mains<'a>(
+    tree: &impl Tree,
+    manifests: &'a [(String, String)],
+) -> Vec<(&'a str, &'a str, String)> {
+    manifests
+        .iter()
+        .filter_map(|(path, text)| {
+            let dir = path.strip_suffix("Cargo.toml").unwrap_or_default();
+            let main = tree.read(&format!("{dir}src/main.rs"))?;
+            Some((dir, text.as_str(), main))
+        })
+        .collect()
 }
 
 /// How a line of a pure crate opens a refinement: an attribute that states
@@ -573,24 +587,26 @@ fn crates(tree: &impl Tree, manifests: &[(String, String)], name: &str) -> Vec<D
         "" => String::from("."),
         dir => String::from(dir),
     };
-    let (mut binaries, mut effects) = (Vec::new(), Vec::new());
-    for (path, manifest) in manifests {
-        let Some(krate) = package(manifest) else {
-            continue;
-        };
-        if manifest.contains("[package.metadata.flux]") {
-            continue;
-        }
-        let dir = path.strip_suffix("Cargo.toml").unwrap_or_default();
-        if let Some(main) = tree.read(&format!("{dir}src/main.rs")) {
-            binaries.push((dir, krate, manifest, main));
-        } else if tree.read(&format!("{dir}src/lib.rs")).is_some() {
-            effects.push((at(dir), krate));
-        }
-    }
-    let Some((dir, binary, manifest, _)) = binaries.first() else {
+    let pure = |manifest: &str| manifest.contains("[package.metadata.flux]");
+    let binaries = mains(tree, manifests);
+    let binaries: Vec<_> = binaries
+        .iter()
+        .filter(|(_, manifest, _)| !pure(manifest))
+        .collect();
+    let Some((dir, manifest, _)) = binaries.first() else {
         return Vec::new();
     };
+    let binary = package(manifest).unwrap_or_else(|| at(dir));
+    let (dirs, effects): (Vec<String>, Vec<String>) = manifests
+        .iter()
+        .filter(|(_, manifest)| !pure(manifest))
+        .filter_map(|(path, manifest)| {
+            let dir = path.strip_suffix("Cargo.toml").unwrap_or_default();
+            let lib = |file: &str| tree.read(&format!("{dir}src/{file}")).is_some();
+            let krate = package(manifest).filter(|_| lib("lib.rs") && !lib("main.rs"))?;
+            Some((at(dir), krate))
+        })
+        .unzip();
     let fix = |what: &str| {
         format!(
             "{what}, as `agent-cli help crates` says; or declare a `[[departure]]` from `{}`",
@@ -615,21 +631,20 @@ fn crates(tree: &impl Tree, manifests: &[(String, String)], name: &str) -> Vec<D
         }
         [_] => {}
         many => {
-            let names: Vec<&str> = many.iter().map(|(_, krate)| krate.as_str()).collect();
-            let dirs: Vec<&str> = many.iter().map(|(dir, _)| dir.as_str()).collect();
+            let dirs: Vec<&str> = dirs.iter().map(String::as_str).collect();
             drifts.push(Drift::new(
                 Rule::Crates,
                 format!(
                     "{} effect library crates, {}: `handle` has no one crate",
                     many.len(),
-                    names.join(", ")
+                    many.join(", ")
                 ),
                 fix("keep one effect library crate holding `handle`, and fold the others into it or into the pure crates"),
                 &dirs,
             ));
         }
     }
-    for (dir, _, _, main) in &binaries {
+    for (dir, _, main) in binaries {
         let code = lexed::blanked(&lexed::blanked(main, Piece::Comment), Piece::Literal);
         let words = identifiers(&code);
         let fns = words.iter().filter(|word| **word == "fn").count();
@@ -1422,11 +1437,8 @@ mod tests {
             "crates/usales/src/main.rs",
             "fn main() -> std::process::ExitCode {\n    usales::cli::main(std::env::args_os())\n}\n",
         ),
-        ("crates/usales/src/lib.rs", "pub mod cli;\npub mod crm;\n"),
-        (
-            "crates/usales/src/crm.rs",
-            "pub fn open() { postgres::Client::connect(url); }\n",
-        ),
+        ("crates/usales/src/lib.rs", ""),
+        ("crates/usales/src/crm.rs", ""),
     ];
 
     fn crates_drift(files: &[(&str, &str)]) -> Vec<super::Drift> {
@@ -1456,14 +1468,19 @@ mod tests {
         );
         assert!(drifts[0].fix.contains("`agent-cli help crates`"));
         assert_eq!(drifts[0].files, ["crates/usales", "crates/usales-service"]);
-        // A `main.rs` that holds modules of its own holds more than a call.
-        let mut fat = ONE_CRATE.to_vec();
-        fat.push((
+        let mut split = ONE_CRATE.to_vec();
+        split.push((
             "crates/usales-service/Cargo.toml",
             "[package]\nname = \"usales-service\"\n",
         ));
-        fat.push(("crates/usales-service/src/lib.rs", "pub fn handle() {}\n"));
-        assert!(crates_drift(&fat).is_empty(), "{:?}", crates_drift(&fat));
+        split.push(("crates/usales-service/src/lib.rs", ""));
+        assert!(
+            crates_drift(&split).is_empty(),
+            "{:?}",
+            crates_drift(&split)
+        );
+        // A `main.rs` that holds modules of its own holds more than a call.
+        let mut fat = split.clone();
         fat.retain(|(path, _)| *path != "crates/usales/src/main.rs");
         fat.push((
             "crates/usales/src/main.rs",
@@ -1476,12 +1493,10 @@ mod tests {
             "crates/usales/src/main.rs does more than call into a library: it declares modules or more than `main`"
         );
         // Two effect library crates: which holds `handle` is not one place.
-        let mut two = ONE_CRATE.to_vec();
+        let mut two = split;
         two.extend([
-            ("crates/a/Cargo.toml", "[package]\nname = \"a\"\n"),
-            ("crates/a/src/lib.rs", "pub fn handle() {}\n"),
             ("crates/b/Cargo.toml", "[package]\nname = \"b\"\n"),
-            ("crates/b/src/lib.rs", "pub fn handle() {}\n"),
+            ("crates/b/src/lib.rs", ""),
         ]);
         let drifts = crates_drift(&two);
         assert_eq!(drifts.len(), 1, "{drifts:?}");
