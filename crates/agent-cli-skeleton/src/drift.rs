@@ -52,7 +52,7 @@ pub enum Rule {
     Release,
     /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()` or a local the source binds by `let` to no bool), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
-    /// A function of a tool with a store (`db` or `postgres` in `agent-cli.toml`, or a manifest taking `rusqlite` or `postgres`), its tests aside, commits a transaction (`.commit()`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`.
+    /// A tool with a store (`db` or `postgres` in `agent-cli.toml`, or a manifest taking `rusqlite` or `postgres`) mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`), or a function of it, its tests aside, commits a transaction (`.commit()`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`.
     Changes,
     /// A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
     Compose,
@@ -250,7 +250,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
     drifts.extend(unhandled(tree, &record, &manifests, &code));
     drifts.extend(state(&code));
     if stored(&record, &manifests) {
-        drifts.extend(unlogged(&code));
+        drifts.extend(unlogged(&code, &name));
     }
     drifts.extend(raw_stdin(&code));
     drifts.extend(remotes(&code));
@@ -811,15 +811,33 @@ fn reparses(code: &str) -> bool {
     })
 }
 
-/// A drift for each function of the tool's `code`, its string literals no
-/// call, that commits a transaction (`.commit()`) and appends no change
-/// (`.append(`): a write that changes the store leaves a gap in `changes`.
-/// A function is read from its `fn` to the next: one that appends for its
-/// caller, and a write that commits outside a transaction, are not seen.
-fn unlogged(code: &[(String, String)]) -> Vec<Drift> {
+/// The drift `changes` of the tool `name` with a store, its `code` read
+/// with its string literals no call: first, when no source mounts the
+/// `changes` command (names `ChangesCommand` or calls `Changes::answer`), that
+/// drift; then one for each function that commits a transaction
+/// (`.commit()`) and appends no change (`.append(`), a write that leaves a
+/// gap in `changes`, its fix pointing at the first when there is one, since
+/// the appends are read by no command until it is mounted. A function is
+/// read from its `fn` to the next: one that appends for its caller, and a
+/// write that commits outside a transaction, are not seen.
+fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
+    let code: Vec<(&String, String)> = code
+        .iter()
+        .map(|(path, code)| (path, lexed::blanked(code, Piece::Literal)))
+        .collect();
+    let mounted = code.iter().any(|(_, code)| {
+        let tight: String = code.split_whitespace().collect();
+        identifiers(code).contains(&"ChangesCommand") || tight.contains("Changes::answer")
+    });
     let mut drifts = Vec::new();
-    for (path, code) in code {
-        let code = lexed::blanked(code, Piece::Literal);
+    let mut writes = std::collections::BTreeSet::new();
+    let unmounted = format!("{UNMOUNTED} (`{name} changes`)");
+    let per_write = if mounted {
+        String::new()
+    } else {
+        format!("adopt the changes log as one task with the finding \"{unmounted}\": ")
+    };
+    for (path, code) in &code {
         // Each function runs from its `fn` to the next, the last to the end.
         let mut starts: Vec<usize> = code
             .match_indices("fn ")
@@ -841,19 +859,40 @@ fn unlogged(code: &[(String, String)]) -> Vec<Drift> {
             }
             let name = identifiers(body).get(1).copied().unwrap_or_default();
             let line = code[..start].matches('\n').count().saturating_add(1);
+            writes.insert(path.as_str());
             drifts.push(Drift::new(
                 Rule::Changes,
                 format!("{path}:{line}: `{name}` commits a transaction of the store and appends no change"),
                 format!(
-                    "append what the write changed before it commits, in its transaction: `transaction.append(&[changes::Edit::of::<T>(kind, id, from, to)?])?`, as `agent-cli help database` says; or declare a `[[departure]]` from `{}`",
+                    "{per_write}append what the write changed before it commits, in its transaction: `transaction.append(&[changes::Edit::of::<T>(kind, id, from, to)?])?`, as `agent-cli help database` says; or declare a `[[departure]]` from `{}`",
                     Rule::Changes.code()
                 ),
-                &[path],
+                &[path.as_str()],
             ));
         }
     }
+    if !mounted {
+        let files: Vec<&str> = writes.into_iter().collect();
+        let writes = drifts.len();
+        drifts.insert(
+            0,
+            Drift::new(
+                Rule::Changes,
+                unmounted,
+                format!(
+                    "mount `changes`, as `agent-cli help database` says: a `Changes(ChangesCommand)` command answered by `changes::Changes::answer`, as `agent-cli new` with `db` or `postgres` writes it; then append in each write ({writes} found here) with `transaction.append(&[changes::Edit::of::<T>(kind, id, from, to)?])?`, one task; or declare a `[[departure]]` from `{}`",
+                    Rule::Changes.code()
+                ),
+                &files,
+            ),
+        );
+    }
     drifts
 }
+
+/// The start of the finding of a tool with a store that mounts no
+/// `changes` command: `next` folds the store's other `changes` drift into it.
+const UNMOUNTED: &str = "the tool has a store and mounts no `changes` command";
 
 /// A drift for each source of the tool, its tests' aside, that parses JSON
 /// from stdin: in one statement, or from a binding it read from stdin, its
@@ -1313,17 +1352,28 @@ pub fn tasks(drifts: &[Drift]) -> Vec<Task> {
     let mut tasks: Vec<Task> = Vec::new();
     for drift in drifts {
         let code = drift.rule.code();
-        let merged = tasks
-            .iter_mut()
-            .find(|task| drift.rule == Rule::Skeleton && task.kind == kind(Rule::Skeleton));
+        // The skeleton's files are rewritten by one `upgrade`; a store's
+        // writes append into a `changes` not mounted yet as one adoption.
+        let merged = tasks.iter_mut().find(|task| {
+            task.kind == kind(drift.rule)
+                && (drift.rule == Rule::Skeleton
+                    || drift.rule == Rule::Changes
+                        && task.evidence.iter().any(|seen| seen.starts_with(UNMOUNTED)))
+        });
         match merged {
             Some(task) => {
-                task.files.extend(drift.files.iter().cloned());
+                for file in &drift.files {
+                    if !task.files.contains(file) {
+                        task.files.push(file.clone());
+                    }
+                }
                 task.evidence.push(drift.finding.clone());
-                task.summary = format!(
-                    "{} findings: the skeleton is older than {VERSION}",
-                    task.evidence.len()
-                );
+                if drift.rule == Rule::Skeleton {
+                    task.summary = format!(
+                        "{} findings: the skeleton is older than {VERSION}",
+                        task.evidence.len()
+                    );
+                }
             }
             None => tasks.push(Task {
                 kind: kind(drift.rule),
@@ -2151,11 +2201,15 @@ mod tests {
             .collect()
     }
 
+    /// A source that mounts the `changes` command.
+    const MOUNTED: &str = "pub enum Command {\n    Changes(ChangesCommand),\n}\n";
+
     #[test]
     fn a_write_of_a_tool_with_a_store_that_commits_without_appending_its_change_is_drift() {
         let writing = |main: &str, record: &str| {
             let mut files = HAND_MADE.to_vec();
             files.push(("crates/tool/src/main.rs", main));
+            files.push(("crates/tool/src/command.rs", MOUNTED));
             files.push(("agent-cli.toml", record));
             files.push(("docs/adr/0004-no-changes.md", "x"));
             unlogged(&tree(&files))
@@ -2208,19 +2262,70 @@ mod tests {
             "[dependencies]\nrusqlite = { version = \"0.37\" }\n",
         ));
         files.push(("crates/tool/src/main.rs", dropped));
+        files.push(("crates/tool/src/command.rs", MOUNTED));
         assert_eq!(unlogged(&tree(&files)).len(), 1);
         let departed = format!(
             "{stored}[[departure]]\nrule = \"changes\"\nadr = \"docs/adr/0004-no-changes.md\"\n"
         );
         assert!(writing(dropped, &departed).is_empty());
+        // A store with no `changes` command mounted: that drift first, each
+        // write's fix pointing at it, and `next` one task of them all.
+        let twice = format!("{dropped}{}", dropped.replace("fn add", "fn remove"));
+        let mounting = |mount: &str| {
+            let mut files = HAND_MADE.to_vec();
+            files.push(("crates/tool/src/main.rs", &twice));
+            files.push(("crates/tool/src/command.rs", mount));
+            files.push(("agent-cli.toml", stored));
+            doctor(&Written(&tree(&files)), &Pins::current(), &Lacking)
+                .into_iter()
+                .filter(|drift| drift.rule == Rule::Changes)
+                .collect::<Vec<_>>()
+        };
+        // Named only in a comment or a string, it is mounted by none.
+        let found = mounting("// Changes(ChangesCommand)\nconst N: &str = \"ChangesCommand\";\n");
+        assert_eq!(found.len(), 3, "{found:?}");
+        let first = "the tool has a store and mounts no `changes` command (`tool changes`)";
+        assert_eq!(found[0].finding, first);
+        assert!(
+            found[0]
+                .fix
+                .starts_with("mount `changes`, as `agent-cli help database` says")
+        );
+        assert!(found[0].fix.contains("(2 found here)"), "{}", found[0].fix);
+        assert_eq!(found[0].files, ["crates/tool/src/main.rs"]);
+        let pointing =
+            format!("adopt the changes log as one task with the finding \"{first}\": append");
+        assert!(
+            found[1..]
+                .iter()
+                .all(|write| write.fix.starts_with(&pointing)),
+            "{found:?}"
+        );
+        let next = tasks(&found);
+        assert_eq!(next.len(), 1, "{next:?}");
+        assert_eq!(
+            (next[0].summary.as_str(), next[0].evidence.len()),
+            (first, 3)
+        );
+        assert_eq!(next[0].files, ["crates/tool/src/main.rs"]);
+        // Mounted, by the command or its answer: each write its own task.
+        for mount in [
+            MOUNTED,
+            "fn run() {\n    changes::Changes :: answer(command, events)\n}\n",
+        ] {
+            let found = mounting(mount);
+            assert_eq!(found.len(), 2, "{found:?}");
+            assert!(found.iter().all(|write| write.fix.starts_with("append")));
+            assert_eq!(tasks(&found).len(), 2);
+        }
     }
 
     /// The skeleton's writes, on each store, append their changes; a sample
     /// that drops one call is drift naming its file and function.
     #[test]
     fn the_skeleton_s_writes_append_their_changes_and_one_that_drops_the_call_is_drift() {
-        for with in [["db", "jobs"], ["postgres", "jobs"]] {
-            let with = with.map(String::from);
+        for with in [&["db"][..], &["db", "jobs"], &["postgres", "jobs"]] {
+            let with: Vec<String> = with.iter().map(|w| String::from(*w)).collect();
             let made = plan(
                 "demo",
                 &with,
