@@ -597,16 +597,19 @@ fn crates(tree: &impl Tree, manifests: &[(String, String)], name: &str) -> Vec<D
         return Vec::new();
     };
     let binary = package(manifest).unwrap_or_else(|| at(dir));
-    let (dirs, effects): (Vec<String>, Vec<String>) = manifests
-        .iter()
-        .filter(|(_, manifest)| !pure(manifest))
-        .filter_map(|(path, manifest)| {
-            let dir = path.strip_suffix("Cargo.toml").unwrap_or_default();
-            let lib = |file: &str| tree.read(&format!("{dir}src/{file}")).is_some();
-            let krate = package(manifest).filter(|_| lib("lib.rs") && !lib("main.rs"))?;
-            Some((at(dir), krate))
-        })
-        .unzip();
+    let (mut dirs, mut effects) = (Vec::new(), Vec::new());
+    for (path, manifest) in manifests {
+        let dir = path.strip_suffix("Cargo.toml").unwrap_or_default();
+        let lib = |file: &str| tree.read(&format!("{dir}src/{file}")).is_some();
+        if let Some(krate) = package(manifest)
+            && !pure(manifest)
+            && lib("lib.rs")
+            && !lib("main.rs")
+        {
+            dirs.push(at(dir));
+            effects.push(krate);
+        }
+    }
     let fix = |what: &str| {
         format!(
             "{what}, as `agent-cli help crates` says; or declare a `[[departure]]` from `{}`",
