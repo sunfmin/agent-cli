@@ -1,0 +1,10 @@
+{
+  "tree": "3a8e696c748a9ec4445ac0e52dd29e37d8665ec0+0c5316b988b4800b",
+  "lines": 0,
+  "serves": "agent-cli#139",
+  "considered": "Reusing schemars' own variant schemas (they are inline in Request's oneOf with $ref/allOf to group enums, so a per-path schema has to merge them; no schemars API yields a variant by tag); rebuilding Request as a oneOf of the per-command refs (dropped: it would lose variants with no path, job run and local commands); the notes fixture alone for the test (it has no flattened verb beside group fields, the skeleton's shape).",
+  "reviewer": "codex:01a24bfe-aa31-7a72-88aa-17290b1b1b5e:default",
+  "author": "claude-code:b7209a98-c0d7-5f27-a255-b861c0de4392:opus",
+  "cut": "In crates/agent-cli-runtime/tests/openapi.rs, reuse the existing note and job fixture for flat and newtype requests, multipart, and NDJSON, then add one flattened verb and one unmatched path to that fixture so the separate Grouped CLI and Request fixtures can go. Reuse the existing OpenAPI validation and collect body references into a set to check uniqueness without sorting and deduplicating a vector.",
+  "answer": "Done: OpenAPI validation is one helper, assert_openapi, now used by every test that validated by hand; the uniqueness check is a HashSet. Kept the Grouped fixture: the issue's acceptance asks for a runtime test with a two-group tagged Request and POST /a/x's multipart request part, and adding a flattened group to notes would change the notes binary (its clap tree, handle and the 13-path count) that other suites run. The unmatched path reuses tool() with that fixture, no fixture of its own."
+}
