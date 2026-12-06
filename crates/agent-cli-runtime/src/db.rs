@@ -163,12 +163,7 @@ enum Kept {
     UserVersion,
     /// The row of `runtime_config` with this key: the runtime's.
     #[cfg_attr(
-        not(any(
-            feature = "jobs",
-            feature = "session",
-            feature = "operators",
-            feature = "support"
-        )),
+        not(any(feature = "jobs", feature = "session", feature = "operators")),
         allow(dead_code)
     )]
     Config(&'static str),

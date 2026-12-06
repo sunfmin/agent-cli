@@ -444,25 +444,10 @@ impl Refusal {
 /// status its server sent. A code this table does not know is a 500.
 pub fn status_of(code: &str) -> u16 {
     match code {
-        "no_store_path"
-        | "no_store_url"
-        | "bad_listen"
-        | "not_loopback"
-        | "bad_proxy"
-        | "bad_request"
-        | "bad_file"
-        | "bad_cap"
-        | "bad_lease"
-        | "bad_input"
-        | "unknown_kind"
-        | "unknown_version"
-        | "unknown_field"
-        | "unknown_role"
-        | "empty_text"
-        | "text_too_long"
-        | "too_many_screenshots"
-        | "not_an_image"
-        | "no_user" => 400,
+        "no_store_path" | "no_store_url" | "bad_listen" | "not_loopback" | "bad_proxy"
+        | "bad_request" | "bad_file" | "bad_cap" | "bad_lease" | "bad_input" | "unknown_kind"
+        | "unknown_version" | "unknown_field" | "unknown_role" => 400,
+        "empty_text" | "text_too_long" | "too_many_screenshots" | "not_an_image" | "no_user" => 400,
         "no_credential" | "bad_credential" | "credential_expired" | "refresh_reused" => 401,
         "forbidden" | "role_needed" | "reveal_forbidden" | "model_not_allowed" => 403,
         "too_large" => 413,

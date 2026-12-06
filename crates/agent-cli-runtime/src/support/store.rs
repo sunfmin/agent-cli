@@ -234,11 +234,6 @@ impl Support {
         let text = text_of(self.limits, "feedback", text)?;
         let shots: Vec<Attaching<'_>> = screenshots.iter().map(attaching).collect();
         admits_files(self.limits, &shots, diagnostics.map(attaching))?;
-        let files: Vec<(Attached, &File)> = screenshots
-            .iter()
-            .map(|file| (Attached::Screenshot, file))
-            .chain(diagnostics.map(|file| (Attached::Diagnostics, file)))
-            .collect();
         let ticket = self.transaction(|store| {
             let ticket = one(rows(
                 store,
@@ -252,7 +247,10 @@ impl Support {
                 ],
                 |row| row.int(0),
             )?)?;
-            for (kind, file) in &files {
+            let screenshots = screenshots.iter().map(|file| (Attached::Screenshot, file));
+            for (kind, file) in
+                screenshots.chain(diagnostics.map(|file| (Attached::Diagnostics, file)))
+            {
                 store.write(
                     "INSERT INTO support_attachment (ticket, kind, name, content_type, bytes) \
                      VALUES ($1, $2, $3, $4, $5)",
@@ -269,7 +267,7 @@ impl Support {
         })?;
         Ok(Submitted {
             submitted: ticket,
-            attachments: u64::try_from(files.len()).unwrap_or(u64::MAX),
+            attachments: shots.len() as u64 + u64::from(diagnostics.is_some()),
             changed: true,
             undo: Undo::Irreversible,
             irreversible: FEEDBACK_IRREVERSIBLE.to_owned(),

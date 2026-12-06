@@ -60,32 +60,28 @@ pub const SUPPORT: support::Limits = support::LIMITS;
 /// The store's schema, as its migration steps: step `n` takes it from
 /// version `n - 1` to `n`. Only ever appended: a store past a step never
 /// runs it again.
-// {{^support}}
-// {{#db}}
-pub const STEPS: &[&str] =
-    &["CREATE TABLE entry (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE)"];
-// {{/db}}
-// {{#postgres}}
-pub const STEPS: &[&str] =
-    &["CREATE TABLE entry (id bigint PRIMARY KEY, text text NOT NULL UNIQUE)"];
-// {{/postgres}}
-// {{/support}}
-// {{#support}}
-// The second, `push`, is the queue of support's replies to push, which the
-// service's `Push` writes in each reply's transaction.
 // {{#db}}
 pub const STEPS: &[&str] = &[
+    // The pattern's table.
     "CREATE TABLE entry (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE)",
+    // {{#support}}
+    // The queue of support's replies to push, which the service's `Push`
+    // writes in each reply's transaction.
     "CREATE TABLE push (id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, message INTEGER NOT NULL, text TEXT NOT NULL)",
+    // {{/support}}
 ];
 // {{/db}}
 // {{#postgres}}
 pub const STEPS: &[&str] = &[
+    // The pattern's table.
     "CREATE TABLE entry (id bigint PRIMARY KEY, text text NOT NULL UNIQUE)",
+    // {{#support}}
+    // The queue of support's replies to push, which the service's `Push`
+    // writes in each reply's transaction.
     "CREATE TABLE push (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, user_id text NOT NULL, message bigint NOT NULL, text text NOT NULL)",
+    // {{/support}}
 ];
 // {{/postgres}}
-// {{/support}}
 // {{/db|postgres}}
 
 /// A command, as data: what the binary parsed, and the body of its HTTP call.
