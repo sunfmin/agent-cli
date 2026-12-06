@@ -570,13 +570,16 @@ fn unlogged(code: &[(String, String)]) -> Vec<Drift> {
             .collect();
         starts.push(code.len());
         for pair in starts.windows(2) {
-            let body = &code[pair[0]..pair[1]];
+            let &[start, end] = pair else {
+                continue;
+            };
+            let body = &code[start..end];
             let tight: String = body.split_whitespace().collect();
             if !tight.contains(".commit()") || tight.contains(".append(") {
                 continue;
             }
             let name = identifiers(body).get(1).copied().unwrap_or_default();
-            let line = code[..pair[0]].matches('\n').count().saturating_add(1);
+            let line = code[..start].matches('\n').count().saturating_add(1);
             drifts.push(Drift::new(
                 Rule::Changes,
                 format!("{path}:{line}: `{name}` commits a transaction of the store and appends no change"),
