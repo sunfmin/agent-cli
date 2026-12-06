@@ -1,12 +1,13 @@
-//! Masking an answer's personal fields: the fields its type marks
-//! [`PERSONAL`] in its JSON Schema, found by walking that schema beside the
-//! answer's JSON. The marks are the type's, the same ones `help openapi`
-//! shows; what each kind shows of itself is the pure crate's [`mask`].
+//! Masking an answer's personal fields, and in its audit row its secrets:
+//! the fields its type marks [`PERSONAL`] or [`SECRET`] in its JSON Schema,
+//! found by walking that schema beside the answer's JSON. The marks are the
+//! type's, the same ones `help openapi` shows; what each kind shows of
+//! itself is the pure crate's [`mask`].
 
 use schemars::{JsonSchema, generate::SchemaSettings};
 use serde_json::{Map, Value};
 
-use crate::{PERSONAL, mask};
+use crate::{PERSONAL, SECRET, mask};
 
 /// How many schemas a walk follows (`$ref`, `anyOf`, `oneOf`, `allOf`)
 /// without going one level into the value: past it, a schema that refers
@@ -19,28 +20,53 @@ const HOPS: u8 = 32;
 /// command's plan, the runtime's [`super::Planned`], holds an answer of `A`
 /// as its `plan`, which is masked the same way.
 pub fn redact<A: JsonSchema>(value: &mut Value) {
+    masking::<A>(value, false);
+}
+
+/// Masks `value`, an answer of type `A` as JSON, as its audit row keeps
+/// it: each personal field as [`redact`] does, and each value the schema
+/// marks [`SECRET`] (a credential its caller is answered once) as
+/// `[redacted]`.
+pub(crate) fn audited<A: JsonSchema>(value: &mut Value) {
+    masking::<A>(value, true);
+}
+
+/// Masks the personal fields of `value`, an answer of type `A` as JSON,
+/// and its secrets too when `secrets`.
+fn masking<A: JsonSchema>(value: &mut Value, secrets: bool) {
     let settings = SchemaSettings::draft2020_12();
     let root = settings.into_generator().into_root_schema_for::<A>();
     let root = root.as_value();
     let defs = root.get("$defs").and_then(Value::as_object);
-    walk(value, root, defs, 0);
+    walk(value, root, defs, secrets, 0);
     if let Some(plan) = value
         .as_object_mut()
         .filter(|answer| answer.contains_key("plan_id"))
         .and_then(|answer| answer.get_mut("plan"))
     {
-        walk(plan, root, defs, 0);
+        walk(plan, root, defs, secrets, 0);
     }
 }
 
-/// Masks what `schema` marks personal in `value`, `defs` the schemas its
-/// `$ref`s name, having followed `hops` schemas at this level of the value.
-fn walk(value: &mut Value, schema: &Value, defs: Option<&Map<String, Value>>, hops: u8) {
+/// Masks what `schema` marks personal in `value`, and what it marks secret
+/// when `secrets`, `defs` the schemas its `$ref`s name, having followed
+/// `hops` schemas at this level of the value.
+fn walk(
+    value: &mut Value,
+    schema: &Value,
+    defs: Option<&Map<String, Value>>,
+    secrets: bool,
+    hops: u8,
+) {
     let Some(schema) = schema.as_object() else {
         return;
     };
     if let Some(kind) = schema.get(PERSONAL).and_then(Value::as_str) {
         masked(value, kind);
+        return;
+    }
+    if secrets && schema.get(SECRET) == Some(&Value::Bool(true)) {
+        masked(value, SECRET);
         return;
     }
     if hops < HOPS {
@@ -54,7 +80,7 @@ fn walk(value: &mut Value, schema: &Value, defs: Option<&Map<String, Value>>, ho
             .filter_map(|key| schema.get(key).and_then(Value::as_array))
             .flatten();
         for followed in named.into_iter().chain(branches) {
-            walk(value, followed, defs, hops.saturating_add(1));
+            walk(value, followed, defs, secrets, hops.saturating_add(1));
         }
     }
     match value {
@@ -63,14 +89,14 @@ fn walk(value: &mut Value, schema: &Value, defs: Option<&Map<String, Value>>, ho
             let others = schema.get("additionalProperties");
             for (name, field) in fields {
                 if let Some(of) = properties.and_then(|known| known.get(name)).or(others) {
-                    walk(field, of, defs, 0);
+                    walk(field, of, defs, secrets, 0);
                 }
             }
         }
         Value::Array(items) => {
             if let Some(of) = schema.get("items") {
                 for item in items {
-                    walk(item, of, defs, 0);
+                    walk(item, of, defs, secrets, 0);
                 }
             }
         }

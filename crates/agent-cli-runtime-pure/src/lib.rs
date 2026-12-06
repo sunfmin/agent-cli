@@ -26,7 +26,7 @@ pub use operator::{
     admits_operator, confirms, known_role, permits, summary_len,
 };
 mod personal;
-pub use personal::{PERSONAL, REDACTED, mask, model_allowed, models, reveals};
+pub use personal::{PERSONAL, REDACTED, SECRET, mask, model_allowed, models, reveals};
 mod session;
 pub use session::{
     ACCESS_MS, Held, KEY_MIN, REFRESH_MS, Refresh, SESSION_OPEN, admits, expiry, is_key_id,

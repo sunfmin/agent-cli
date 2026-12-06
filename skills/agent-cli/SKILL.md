@@ -636,7 +636,7 @@ The capability needs a store, `db` or `postgres`, and `serve`: `agent-cli new --
 - Every call of a write, and every call that asks to reveal its personal fields (below), answered or refused, is one row of `operator_audit`: `{at, who, role, ai_session, command, request, answer, plan, revealed}`, the request's JSON without its `--confirm`, the answer's first 1024 bytes with its personal fields masked, the plan it answered or ran, and whether the answer was given whole. A read that does not reveal is not audited.
 - The table refuses every update and delete (a trigger on each store, truncate too on Postgres): it is only ever appended to. A row that cannot be written is logged instead, one JSON line on stderr.
 - `operator audit [--operator <name>] [--limit 100]` answers it, newest first.
-- A request carries no secret: its audit row keeps it whole.
+- A request carries no secret: its audit row keeps it whole. An answer's secret, a credential its caller is answered once, is marked in its schema, `#[schemars(extend("x-secret" = true))]`, and its audit row keeps it `[redacted]`: `operator issue`'s `token` is so marked.
 
 #### Irreversible commands: plan, then confirm
 

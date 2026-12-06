@@ -227,7 +227,9 @@ pub struct Issued {
     pub operator: String,
     /// Their role.
     pub role: String,
-    /// The credential, sent as `X-Operator-Token: <token>`; shown once.
+    /// The credential, sent as `X-Operator-Token: <token>`; shown once: the
+    /// audit keeps it `[redacted]`.
+    #[schemars(extend("x-secret" = true))]
     pub token: String,
     /// When it stops admitting, in milliseconds since the epoch.
     pub expires: i64,
@@ -295,8 +297,8 @@ pub struct Row {
     pub command: String,
     /// The request, as JSON, its `--confirm` left out.
     pub request: String,
-    /// The answer, as JSON, its personal fields masked, its first 1024
-    /// bytes.
+    /// The answer, as JSON, its personal fields and secrets masked, its
+    /// first 1024 bytes.
     pub answer: String,
     /// The plan it answered, or ran.
     pub plan: Option<String>,
