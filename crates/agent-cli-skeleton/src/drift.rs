@@ -5,7 +5,7 @@
 //! its repository alone.
 
 use crate::{
-    Finding, Pins, Tree, VERSION,
+    Finding, History, Lacking, Pins, Tree, VERSION,
     align::{self, Kind, Surveyed},
     generated,
     lexed::{self, Piece},
@@ -130,7 +130,7 @@ impl Drift {
 /// Every drift of the repository `tree`, by the rules' order, but each rule
 /// a valid `[[departure]]` declares: its skeleton compared with what `new`
 /// writes pinned to `pins`.
-pub fn doctor(tree: &impl Tree, pins: &Pins) -> Vec<Drift> {
+pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drift> {
     let text = tree.read(record::PATH);
     let record = text.as_deref().map(record::parse).unwrap_or(Record {
         release: true,
@@ -156,7 +156,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins) -> Vec<Drift> {
         ));
     }
     let departed = departures(tree, &record, &mut drifts);
-    let generated = skeleton(tree, &record, &manifest, pins, &mut drifts);
+    let generated = skeleton(tree, &record, &manifest, pins, history, &mut drifts);
     drifts.extend(self::pins(tree, &generated, pins));
     let gate = tree.read("gate.sh");
     if gate.is_none() {
@@ -879,6 +879,7 @@ fn skeleton(
     record: &Record,
     manifest: &str,
     pins: &Pins,
+    history: &impl History,
     drifts: &mut Vec<Drift>,
 ) -> Vec<String> {
     let mut generated = Vec::new();
@@ -901,7 +902,7 @@ fn skeleton(
     };
     // Whether the tool is current is its files' to say, not the record's
     // number: a raise that writes nothing different for it is no drift.
-    let surveyed = align::survey(tree, &tool, &tool.chosen, pins);
+    let surveyed = align::survey(tree, &tool, &tool.chosen, pins, history);
     drifts.extend(workspace(tree, &surveyed));
     drifts.extend(dropped(tree, &tool, &surveyed));
     for surveyed in surveyed {
@@ -1136,7 +1137,7 @@ fn entries(manifest: &str, section: impl Fn(&str) -> bool) -> Vec<(&str, &str)> 
 /// What a tool `new` writes still lacks: the drift of the files it plans,
 /// pinned to `pins`.
 pub(crate) fn of_new(tree: &impl Tree, pins: &Pins) -> Vec<Finding> {
-    doctor(tree, pins)
+    doctor(tree, pins, &Lacking)
         .into_iter()
         .map(|drift| Finding {
             diff: None,
@@ -1198,7 +1199,7 @@ fn kind(rule: Rule) -> String {
 #[cfg(test)]
 mod tests {
     use super::{Rule, doctor, tasks};
-    use crate::{File, Home, Pins, Target, Written, plan};
+    use crate::{File, Home, Lacking, Pins, Target, Written, plan};
 
     /// A repository of `files`, each `(path, contents)`.
     fn tree(files: &[(&str, &str)]) -> Vec<File> {
@@ -1214,7 +1215,7 @@ mod tests {
     }
 
     fn rules(files: &[File]) -> Vec<&'static str> {
-        doctor(&Written(files), &Pins::current())
+        doctor(&Written(files), &Pins::current(), &Lacking)
             .iter()
             .map(|drift| drift.rule.code())
             .collect()
@@ -1232,7 +1233,7 @@ mod tests {
             rules(&tree(&HAND_MADE)),
             ["record", "flux", "fit", "fit", "help", "skill", "release"]
         );
-        let drifts = doctor(&Written(&tree(&HAND_MADE)), &Pins::current());
+        let drifts = doctor(&Written(&tree(&HAND_MADE)), &Pins::current(), &Lacking);
         assert_eq!(drifts[5].files, ["skills/tool/SKILL.md"]);
         let mut flux_only = HAND_MADE.to_vec();
         flux_only.push(("crates/tool-core/Cargo.toml", "[package.metadata.flux]\n"));
@@ -1250,7 +1251,7 @@ mod tests {
         ));
         files.push(("agent-cli.toml", "name = \"tool\"\nwith = []\n"));
         files.push(("crates/tool-core/src/lib.rs", REFINED));
-        let drifts = doctor(&Written(&tree(&files)), &Pins::current());
+        let drifts = doctor(&Written(&tree(&files)), &Pins::current(), &Lacking);
         assert_eq!(
             drifts
                 .iter()
@@ -1267,7 +1268,7 @@ mod tests {
     #[test]
     fn a_tool_made_by_hand_is_named_by_its_binary_not_its_pure_crate() {
         let named = |files: &[(&str, &str)]| {
-            let drifts = doctor(&Written(&tree(files)), &Pins::current());
+            let drifts = doctor(&Written(&tree(files)), &Pins::current(), &Lacking);
             let fix = |rule| {
                 drifts
                     .iter()
@@ -1314,7 +1315,7 @@ mod tests {
                 toolchain: toolchain.map(String::from),
                 ..Pins::current()
             };
-            doctor(&Written(&tree(&files)), &pins)
+            doctor(&Written(&tree(&files)), &pins, &Lacking)
                 .into_iter()
                 .filter(|drift| drift.rule == Rule::Nightly)
                 .collect::<Vec<_>>()
@@ -1364,7 +1365,7 @@ mod tests {
             // A crate Flux does not check decides nothing of this rule.
             files.push(("crates/todo/Cargo.toml", "[package]\nname = \"todo\"\n"));
             files.push(("crates/todo/src/main.rs", "pub fn run() {}\n"));
-            doctor(&Written(&tree(&files)), &Pins::current())
+            doctor(&Written(&tree(&files)), &Pins::current(), &Lacking)
                 .into_iter()
                 .filter(|drift| drift.rule == Rule::Refinement)
                 .collect::<Vec<_>>()
@@ -1556,7 +1557,7 @@ mod tests {
             if let Some(record) = record {
                 files.push(("agent-cli.toml", record));
             }
-            doctor(&Written(&tree(&files)), &Pins::current())
+            doctor(&Written(&tree(&files)), &Pins::current(), &Lacking)
                 .into_iter()
                 .filter(|drift| drift.rule == Rule::Compose)
                 .collect::<Vec<_>>()
@@ -1632,7 +1633,7 @@ mod tests {
             if let Some(record) = record {
                 files.push(("agent-cli.toml", record));
             }
-            doctor(&Written(&tree(&files)), &Pins::current())
+            doctor(&Written(&tree(&files)), &Pins::current(), &Lacking)
                 .into_iter()
                 .filter(|drift| drift.rule == Rule::RemoteShell)
                 .collect::<Vec<_>>()
@@ -1683,7 +1684,7 @@ mod tests {
             if let Some(record) = record {
                 files.push(("agent-cli.toml", record));
             }
-            doctor(&Written(&tree(&files)), &Pins::current())
+            doctor(&Written(&tree(&files)), &Pins::current(), &Lacking)
                 .into_iter()
                 .filter(|drift| drift.rule == Rule::State)
                 .collect::<Vec<_>>()
@@ -1788,7 +1789,7 @@ mod tests {
                 &Pins::current(),
             )
             .unwrap();
-            let drifts: Vec<_> = doctor(&Written(&made.files), &Pins::current())
+            let drifts: Vec<_> = doctor(&Written(&made.files), &Pins::current(), &Lacking)
                 .into_iter()
                 .filter(|drift| drift.rule == Rule::State)
                 .collect();
@@ -1803,7 +1804,7 @@ mod tests {
             "agent-cli.toml",
             "name = \"tool\"\nskeleton = 1\nwith = []\n",
         ));
-        let drifts = doctor(&Written(&tree(&files)), &Pins::current());
+        let drifts = doctor(&Written(&tree(&files)), &Pins::current(), &Lacking);
         let tasks = tasks(&drifts);
         let kinds: Vec<&str> = tasks.iter().map(|task| task.kind.as_str()).collect();
         assert_eq!(
@@ -1861,7 +1862,7 @@ mod tests {
 
     /// The drift `changes` of `files`: each finding and its fix.
     fn unlogged(files: &[File]) -> Vec<(String, String)> {
-        doctor(&Written(files), &Pins::current())
+        doctor(&Written(files), &Pins::current(), &Lacking)
             .into_iter()
             .filter(|drift| drift.rule == Rule::Changes)
             .map(|drift| (drift.finding, drift.fix))

@@ -269,6 +269,16 @@ pub trait History {
     fn read(&self, commit: &str, path: &str) -> Option<String>;
 }
 
+/// A machine that holds none of agent-cli's history: no older skeleton's
+/// template is at hand.
+pub struct Lacking;
+
+impl History for Lacking {
+    fn read(&self, _: &str, _: &str) -> Option<String> {
+        None
+    }
+}
+
 /// What a tool's files are pinned to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pins {
