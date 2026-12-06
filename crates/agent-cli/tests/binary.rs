@@ -1854,3 +1854,83 @@ fn help_serve_names_the_skeleton_s_features_for_a_tool_made_by_hand() {
     assert!(lib.contains(local), "the skeleton no longer says {local}");
     assert!(help.contains(local), "help serve lacks {local}:\n{help}");
 }
+
+/// Writes `text` to `path` as a program anyone may run.
+#[cfg(unix)]
+fn program(path: &Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// The served gate runs its binary, the server and the commands that issue
+/// the tests' credentials, in a home of its own: a file the person running
+/// the gate has under their HOME, such as an installed LaunchAgent, is in
+/// none of their homes. The gate runs with stand-ins for cargo, the fits and
+/// verify.sh; the served binary is a stand-in that records its HOME.
+#[cfg(unix)]
+#[test]
+fn the_served_gate_runs_its_binary_in_a_home_of_its_own() {
+    let dir = scratch("served-home");
+    let home = scratch("served-home-home");
+    let seen = scratch("served-home-seen.log");
+    let at = dir.to_str().unwrap();
+    let (answer, code) = run_json(&[
+        "new",
+        "demo",
+        "--dir",
+        at,
+        "--no-release",
+        "--with",
+        "db,serve,session,operators",
+    ]);
+    assert_eq!(code, 0, "{answer}");
+    let marker = home.join("Library/LaunchAgents/demo.plist");
+    fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    fs::write(&marker, "installed").unwrap();
+    program(
+        &dir.join("verify.sh"),
+        "#!/bin/sh\n[ \"$1\" = --toolchain ] && echo stable\nexit 0\n",
+    );
+    let bin = home.join(".cargo/bin");
+    for fit in ["docfit", "truefit", "slimfit"] {
+        program(&bin.join(fit), "#!/bin/sh\nexit 0\n");
+    }
+    let served = "#!/bin/sh\n\
+        echo \"$1 $HOME $(ls -A \"$HOME\" | paste -sd, -)\" >>\"$SEEN\"\n\
+        case $1 in\n\
+        login) echo '{\"access\":\"a\"}' ;;\n\
+        operator) echo '{\"token\":\"t\"}' ;;\n\
+        serve) echo '{\"serving\":\"http://127.0.0.1:1\"}'; exec sleep 30 ;;\n\
+        esac\n";
+    let cargo = format!(
+        "#!/bin/sh\n\
+        [ \"$1\" = build ] || exit 0\n\
+        mkdir -p \"$CARGO_TARGET_DIR/debug\"\n\
+        cat >\"$CARGO_TARGET_DIR/debug/demo\" <<'SERVED'\n{served}SERVED\n\
+        chmod +x \"$CARGO_TARGET_DIR/debug/demo\"\n"
+    );
+    program(&bin.join("cargo"), &cargo);
+    let output = Command::new(dir.join("gate.sh"))
+        .env("HOME", &home)
+        .env("SEEN", &seen)
+        .env("CARGO_TARGET_DIR", home.join("target"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "the gate: {output:?}");
+    let seen = fs::read_to_string(&seen).unwrap();
+    let runs: Vec<&str> = seen.lines().collect();
+    assert_eq!(runs.len(), 3, "login, operator issue, serve: {seen}");
+    for run in runs {
+        let (command, rest) = run.split_once(' ').unwrap();
+        let (their_home, holds) = rest.split_once(' ').unwrap_or((rest, ""));
+        assert!(
+            Path::new(their_home) != home && holds.is_empty(),
+            "{command} ran in {their_home}, holding {holds:?}, not an empty home of its own"
+        );
+    }
+    for scratch in [&dir, &home] {
+        fs::remove_dir_all(scratch).unwrap();
+    }
+}

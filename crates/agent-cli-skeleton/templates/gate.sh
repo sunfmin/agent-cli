@@ -97,6 +97,10 @@ trap 'test -z "$server" || { kill "$server" && wait "$server"; } 2>/dev/null || 
 # {{/postgres}}
 cargo build --quiet -p {{name}} --no-default-features --features serve
 cp "${CARGO_TARGET_DIR:-target}/debug/{{name}}" "$served/{{name}}"
+# Each run of the served binary has a home of its own, made empty here, never
+# the HOME of whoever runs the gate: nothing installed for them reaches its
+# answers.
+mkdir "$served/home"
 # {{^postgres}}
 store="$served/store.db"
 # {{/postgres}}
@@ -108,7 +112,7 @@ store=$(sh tests/postgres.sh start "$served/pg")
 # a session the operator issues in this process, on the server's store.
 {{env}}SESSION_KEYS="gate=$(openssl rand -base64 32)"
 export {{env}}SESSION_KEYS
-{{env}}TOKEN=$("$served/{{name}}" login --user gate --db "$store" | sed -n 's/.*"access":"\([^"]*\)".*/\1/p')
+{{env}}TOKEN=$(HOME="$served/home" "$served/{{name}}" login --user gate --db "$store" | sed -n 's/.*"access":"\([^"]*\)".*/\1/p')
 if [ -z "${{env}}TOKEN" ]; then
     echo "gate: {{name}} login issued no session" >&2
     exit 1
@@ -118,14 +122,14 @@ export {{env}}TOKEN
 # {{#operators}}
 # An operator's credential, the role `admin`, issued in this process on the
 # server's store: the tests are sent with it.
-{{env}}OPERATOR_TOKEN=$("$served/{{name}}" operator issue --operator gate --role admin --db "$store" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+{{env}}OPERATOR_TOKEN=$(HOME="$served/home" "$served/{{name}}" operator issue --operator gate --role admin --db "$store" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
 if [ -z "${{env}}OPERATOR_TOKEN" ]; then
     echo "gate: {{name}} operator issue issued no credential" >&2
     exit 1
 fi
 export {{env}}OPERATOR_TOKEN
 # {{/operators}}
-"$served/{{name}}" serve --listen 127.0.0.1:0 --db "$store" >"$served/serving" &
+HOME="$served/home" "$served/{{name}}" serve --listen 127.0.0.1:0 --db "$store" >"$served/serving" &
 server=$!
 for _ in $(seq 100); do
     grep -q serving "$served/serving" && break
