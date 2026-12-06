@@ -1,0 +1,10 @@
+{
+  "tree": "6e4125518ca603e9306f10290464b53effc5bb8d+d1fba762150c532c",
+  "lines": 55,
+  "serves": "agent-cli#114",
+  "considered": "Reusing state()'s whole-tool scan (too coarse: one append would hide a write that drops it), lexed::blanked and identifiers (reused), a runtime type in place of a source check (refused: Store hands out its driver's connection)",
+  "reviewer": "codex:01a24a95-4d68-7081-a7f5-6b73f9dafd5c:default",
+  "author": "claude-code:0ff60d71-c9b6-529d-9ebc-5ec1ef60b3aa:opus",
+  "cut": "In crates/agent-cli-skeleton/src/drift.rs, fold the one-use functions helper into unlogged, append the source length to the function offsets, and scan adjacent offsets with windows(2) to drop the intermediate Vec of tuples and compute names and line numbers only for findings. In crates/agent-cli-rules/src/help/database.md and its mirror in skills/agent-cli/SKILL.md, keep the link to the changes rule and leave the connection-type rationale in crates/agent-cli-rules/src/help/alignment.md.",
+  "answer": "Made both: functions() folded into unlogged with windows(2) over the offsets, name and line computed only for a finding; database.md keeps only the link to the rule, the rationale stays in alignment.md"
+}
