@@ -1,0 +1,33 @@
+{
+  "tip": "aa1ac7c0b393b4a31fd2518acc945dd337997373",
+  "from": "185d1cc082f49f829062752c78d69f373f960332",
+  "pool": 10,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:578:16: delete ! in unlogged",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:568:43: replace == with != in unlogged",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:548:9: replace || with && in stored",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:131:5: replace doctor -> Vec<Drift> with vec![]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:559:5: replace unlogged -> Vec<Drift> with vec![Default::default()]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:537:5: replace stored -> bool with true",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
