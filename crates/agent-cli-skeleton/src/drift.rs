@@ -36,6 +36,8 @@ pub enum Rule {
     Flux,
     /// A pure crate (`[package.metadata.flux]`) refines none of the tool's own decisions: every `#[flux_rs::sig]`, `spec`, `refined_by` and `invariant` in it is the skeleton's, so Flux proves no bound, count, transition or refusal of the tool's.
     Refinement,
+    /// The workspace departs from its crates, pure ones, one effect library crate (a `src/lib.rs` with no `src/main.rs`, not `[package.metadata.flux]`) holding `handle`, and one binary crate whose `src/main.rs` only calls into a library: a binary crate with no effect library crate apart from it, so it holds the effect code; more than one effect library crate; or a `src/main.rs` that declares a module or a function beside `main`. Read from the manifests and `src/`, without a build.
+    Crates,
     /// `gate.sh` does not run one of the fits, slimfit, truefit and docfit; in a subdirectory of an existing repository (`in_repo = true` in `agent-cli.toml`), truefit, since slimfit and docfit run from the repository's root.
     Fit,
     /// No manifest depends on agent-help: the help is not the manual.
@@ -71,7 +73,7 @@ impl Rule {
 }
 
 /// Every rule, in the order `doctor` answers them.
-const RULES: [Rule; 20] = [
+const RULES: [Rule; 21] = [
     Rule::Record,
     Rule::Skeleton,
     Rule::Edited,
@@ -82,6 +84,7 @@ const RULES: [Rule; 20] = [
     Rule::Nightly,
     Rule::Flux,
     Rule::Refinement,
+    Rule::Crates,
     Rule::Fit,
     Rule::Help,
     Rule::Readme,
@@ -182,6 +185,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins) -> Vec<Drift> {
         ));
     }
     drifts.extend(unrefined(tree, &manifests));
+    drifts.extend(crates(tree, &manifests, &name));
     for fit in FITS
         .into_iter()
         .filter(|fit| !(record.in_repo && AT_ROOT.contains(fit)))
@@ -534,20 +538,112 @@ fn bound_to_no_bool(code: &str, name: &str) -> bool {
 /// Whether the tool has a store: `agent-cli.toml` records `db` or
 /// `postgres`, or a manifest takes `rusqlite` or `postgres`, a driver.
 fn stored(record: &Record, manifests: &[(String, String)]) -> bool {
-    let driver = |line: &str| {
-        let line = line.trim_start();
-        ["rusqlite", "postgres"].iter().any(|driver| {
-            line.strip_prefix(driver)
-                .is_some_and(|rest| rest.trim_start().starts_with(['=', '.']))
-        })
-    };
     record
         .with
         .iter()
         .any(|with| matches!(with.as_str(), "db" | "postgres"))
         || manifests
             .iter()
-            .any(|(_, manifest)| manifest.lines().any(driver))
+            .any(|(_, manifest)| !drivers(manifest).is_empty())
+}
+
+/// The store drivers, `rusqlite` and `postgres`, that `manifest` takes.
+fn drivers(manifest: &str) -> Vec<&'static str> {
+    ["rusqlite", "postgres"]
+        .into_iter()
+        .filter(|driver| {
+            manifest.lines().any(|line| {
+                line.trim_start()
+                    .strip_prefix(driver)
+                    .is_some_and(|rest| rest.trim_start().starts_with(['=', '.']))
+            })
+        })
+        .collect()
+}
+
+/// The drift of a workspace of `manifests` that keeps not the crates `agent-cli
+/// help crates` asks: a binary crate (`src/main.rs`) with no effect library
+/// crate (`src/lib.rs`, no `src/main.rs`, not pure) apart from it, so the
+/// binary crate holds the effect code; more than one effect library crate;
+/// and each `src/main.rs` that declares a module or a function beside `main`,
+/// more than a call into a library. A tool with no binary crate is left to
+/// the other rules. `name` is the tool's, which the crate to add takes.
+fn crates(tree: &impl Tree, manifests: &[(String, String)], name: &str) -> Vec<Drift> {
+    let at = |dir: &str| match dir.trim_end_matches('/') {
+        "" => String::from("."),
+        dir => String::from(dir),
+    };
+    let (mut binaries, mut effects) = (Vec::new(), Vec::new());
+    for (path, manifest) in manifests {
+        let Some(krate) = package(manifest) else {
+            continue;
+        };
+        if manifest.contains("[package.metadata.flux]") {
+            continue;
+        }
+        let dir = path.strip_suffix("Cargo.toml").unwrap_or_default();
+        if let Some(main) = tree.read(&format!("{dir}src/main.rs")) {
+            binaries.push((dir, krate, manifest, main));
+        } else if tree.read(&format!("{dir}src/lib.rs")).is_some() {
+            effects.push((at(dir), krate));
+        }
+    }
+    let Some((dir, binary, manifest, _)) = binaries.first() else {
+        return Vec::new();
+    };
+    let fix = |what: &str| {
+        format!(
+            "{what}, as `agent-cli help crates` says; or declare a `[[departure]]` from `{}`",
+            Rule::Crates.code()
+        )
+    };
+    let mut drifts = Vec::new();
+    match effects.as_slice() {
+        [] => {
+            let service = format!("crates/{name}-service");
+            let taken = drivers(manifest);
+            let deps = match taken.as_slice() {
+                [] => String::new(),
+                _ => format!(", with its dependencies on {}", taken.join(", ")),
+            };
+            drifts.push(Drift::new(
+                Rule::Crates,
+                format!("{binary}, the binary crate, holds the effect code: no library crate apart from it and the pure ones holds `handle`"),
+                fix(&format!("add {service}, as `agent-cli new` names it, the one effect library crate, holding `handle(Request) -> Answer`; move into it what of {binary} reads and changes the world (opens the store, runs programs){deps}, and leave {binary} the parse, the `Request`, the transport and the print of the `Answer`")),
+                &[&at(dir), &service],
+            ));
+        }
+        [_] => {}
+        many => {
+            let names: Vec<&str> = many.iter().map(|(_, krate)| krate.as_str()).collect();
+            let dirs: Vec<&str> = many.iter().map(|(dir, _)| dir.as_str()).collect();
+            drifts.push(Drift::new(
+                Rule::Crates,
+                format!(
+                    "{} effect library crates, {}: `handle` has no one crate",
+                    many.len(),
+                    names.join(", ")
+                ),
+                fix("keep one effect library crate holding `handle`, and fold the others into it or into the pure crates"),
+                &dirs,
+            ));
+        }
+    }
+    for (dir, _, _, main) in &binaries {
+        let code = lexed::blanked(&lexed::blanked(main, Piece::Comment), Piece::Literal);
+        let words = identifiers(&code);
+        let fns = words.iter().filter(|word| **word == "fn").count();
+        if words.contains(&"mod") || fns != 1 {
+            let path = format!("{dir}src/main.rs");
+            drifts.push(Drift::new(
+                Rule::Crates,
+                format!("{path} does more than call into a library: it declares modules or more than `main`"),
+                fix("make it the one line `fn main() -> ExitCode { <crate>::main(std::env::args_os()) }`, and move the rest into the binary crate's library or the effect crate"),
+                &[&path],
+            ));
+        }
+    }
+    drifts
 }
 
 /// A drift for each function of the tool's `code`, its string literals no
@@ -1303,6 +1399,128 @@ mod tests {
             ),
             ["flux", "fit", "fit", "help", "skill", "departure"]
         );
+    }
+
+    /// The crates of a tool whose binary crate also holds its effect code,
+    /// as one made by hand: a pure core, and one crate with a one-line
+    /// `main.rs`, its library opening the store.
+    const ONE_CRATE: [(&str, &str); 7] = [
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"crates/usales-core\", \"crates/usales\"]\n",
+        ),
+        (
+            "crates/usales-core/Cargo.toml",
+            "[package]\nname = \"usales-core\"\n[package.metadata.flux]\n",
+        ),
+        ("crates/usales-core/src/lib.rs", "pub fn decide() {}\n"),
+        (
+            "crates/usales/Cargo.toml",
+            "[package]\nname = \"usales\"\n\n[[bin]]\nname = \"usales\"\npath = \"src/main.rs\"\n\n[dependencies]\npostgres = { workspace = true, optional = true }\nrusqlite = { workspace = true, optional = true }\n",
+        ),
+        (
+            "crates/usales/src/main.rs",
+            "fn main() -> std::process::ExitCode {\n    usales::cli::main(std::env::args_os())\n}\n",
+        ),
+        ("crates/usales/src/lib.rs", "pub mod cli;\npub mod crm;\n"),
+        (
+            "crates/usales/src/crm.rs",
+            "pub fn open() { postgres::Client::connect(url); }\n",
+        ),
+    ];
+
+    fn crates_drift(files: &[(&str, &str)]) -> Vec<super::Drift> {
+        doctor(&Written(&tree(files)), &Pins::current())
+            .into_iter()
+            .filter(|drift| drift.rule == Rule::Crates)
+            .collect()
+    }
+
+    #[test]
+    fn a_binary_crate_that_holds_the_effect_code_is_drift_unless_departed() {
+        let drifts = crates_drift(&ONE_CRATE);
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        assert_eq!(
+            drifts[0].finding,
+            "usales, the binary crate, holds the effect code: no library crate apart from it and the pure ones holds `handle`"
+        );
+        assert!(
+            drifts[0].fix.contains("crates/usales-service"),
+            "{}",
+            drifts[0].fix
+        );
+        assert!(
+            drifts[0].fix.contains("rusqlite, postgres"),
+            "{}",
+            drifts[0].fix
+        );
+        assert!(drifts[0].fix.contains("`agent-cli help crates`"));
+        assert_eq!(drifts[0].files, ["crates/usales", "crates/usales-service"]);
+        // A `main.rs` that holds modules of its own holds more than a call.
+        let mut fat = ONE_CRATE.to_vec();
+        fat.push((
+            "crates/usales-service/Cargo.toml",
+            "[package]\nname = \"usales-service\"\n",
+        ));
+        fat.push(("crates/usales-service/src/lib.rs", "pub fn handle() {}\n"));
+        assert!(crates_drift(&fat).is_empty(), "{:?}", crates_drift(&fat));
+        fat.retain(|(path, _)| *path != "crates/usales/src/main.rs");
+        fat.push((
+            "crates/usales/src/main.rs",
+            "mod crm;\nfn main() {\n    crm::open();\n}\n",
+        ));
+        let drifts = crates_drift(&fat);
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        assert_eq!(
+            drifts[0].finding,
+            "crates/usales/src/main.rs does more than call into a library: it declares modules or more than `main`"
+        );
+        // Two effect library crates: which holds `handle` is not one place.
+        let mut two = ONE_CRATE.to_vec();
+        two.extend([
+            ("crates/a/Cargo.toml", "[package]\nname = \"a\"\n"),
+            ("crates/a/src/lib.rs", "pub fn handle() {}\n"),
+            ("crates/b/Cargo.toml", "[package]\nname = \"b\"\n"),
+            ("crates/b/src/lib.rs", "pub fn handle() {}\n"),
+        ]);
+        let drifts = crates_drift(&two);
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        assert!(
+            drifts[0].finding.contains("2 effect library crates"),
+            "{}",
+            drifts[0].finding
+        );
+        // Declared with its decision, it is no drift.
+        let mut departed = ONE_CRATE.to_vec();
+        departed.push((
+            "agent-cli.toml",
+            "name = \"usales\"\nrelease = false\n[[departure]]\nrule = \"crates\"\nadr = \"docs/adr/0001-one-crate.md\"\n",
+        ));
+        departed.push(("docs/adr/0001-one-crate.md", "x"));
+        assert!(crates_drift(&departed).is_empty());
+    }
+
+    /// What `new` writes, with every capability or none, keeps the rule.
+    #[test]
+    fn the_skeleton_s_three_crates_keep_the_crates_rule() {
+        for with in [&[][..], &["db", "serve", "jobs", "stream", "support"]] {
+            let with: Vec<String> = with.iter().map(|it| String::from(*it)).collect();
+            let made = crate::plan(
+                "demo",
+                &with,
+                true,
+                "demo",
+                crate::Target::Missing,
+                &crate::Home::Own,
+                &Pins::current(),
+            )
+            .unwrap();
+            let drifts: Vec<_> = doctor(&Written(&made.files), &Pins::current())
+                .into_iter()
+                .filter(|drift| drift.rule == Rule::Crates)
+                .collect();
+            assert!(drifts.is_empty(), "{with:?}: {drifts:?}");
+        }
     }
 
     #[test]
