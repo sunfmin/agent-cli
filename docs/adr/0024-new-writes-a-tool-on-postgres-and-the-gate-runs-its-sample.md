@@ -8,6 +8,12 @@ A tool's `--db` on Postgres is a connection string, so its help is agent-help's 
 
 `tests/postgres.sh` is the one home of the throwaway cluster: the Postgres it runs, the line that installs it, and how a cluster is started and stopped. The runtime's tests, a tool's tests (through the runtime's `cluster::Cluster`) and a tool's gate (for its server) all run it; `new --with postgres` writes it into the tool, as it writes `verify.sh`, and `upgrade` keeps it current. A file kept only by a choice is so a file of the skeleton `add` writes whole.
 
+A tool can take the runtime's `cluster` without choosing `postgres`, its tests running against a database of another's: hoist did, with a hand copy of the script that missed a fix to it after its pin moved, and `doctor` said nothing.
+
+So the script is kept, too, for a tool any of whose manifests takes agent-cli-runtime's `cluster`: `upgrade` writes it headed, and `doctor` finds it missing, stale, or unheaded. Unheaded it is still the skeleton's, a copy of agent-cli's, since no choice of the tool's gave it to edit.
+
+The other way, `cluster::Cluster` carrying the script itself, was not taken: the gate of a tool with `postgres` runs the script for its server, so the file stays, and the tool would then have two copies.
+
 ## Considered Options
 
 - **A section `db` that `postgres` keeps too, with sections for SQLite only**: fewer marker lines, but a section's names would no longer say which choice keeps it.

@@ -48,6 +48,11 @@ enum Mode {
     /// The skeleton's, not executable, written only for a tool that keeps
     /// the sections of the name.
     Kept(&'static str),
+    /// Executable, written for a tool whose tests start a throwaway
+    /// Postgres cluster: one with `postgres`, or whose manifest takes
+    /// agent-cli-runtime's `cluster` without it, for which, unheaded, it is
+    /// a copy of agent-cli's, never the tool's own.
+    Cluster,
     /// A seed written only for a tool that is a repository of its own:
     /// one written into an existing repository has that repository's.
     Own,
@@ -134,9 +139,9 @@ const TEMPLATES: [(&str, &str, &str, Mode); 22] = templates![
         Only("release")
     ),
     // This repo's own, not a template: it finds, starts and stops the
-    // throwaway Postgres cluster the tests and the gate run on. Kept only
-    // by a tool with `postgres`.
-    ("tests/postgres.sh", "tests/postgres.sh", Only("postgres")),
+    // throwaway Postgres cluster the tests and the gate run on, the one
+    // agent-cli-runtime's `cluster` starts.
+    ("tests/postgres.sh", "tests/postgres.sh", Cluster),
     // How many of the tests that start a cluster nextest runs at once.
     (
         ".config/nextest.toml",
@@ -337,6 +342,8 @@ pub enum Home {
 struct Shape {
     release: bool,
     in_repo: bool,
+    /// Whether a manifest of the tool takes agent-cli-runtime's `cluster`.
+    cluster: bool,
 }
 
 /// What the effect crate found where the tool is to go.
@@ -452,6 +459,7 @@ pub fn plan(
     let shape = Shape {
         release: release && *home == Home::Own,
         in_repo: *home != Home::Own,
+        cluster: false,
     };
     match tool {
         Some(tool) if faults.is_empty() => {
@@ -541,7 +549,7 @@ fn files(tool: &Name, chosen: &[Capability], shape: Shape, pins: &Pins) -> Vec<F
         files.push(File {
             path,
             contents: sections(&template, &on),
-            executable: matches!(mode, Mode::Executable | Mode::Only(_)),
+            executable: matches!(mode, Mode::Executable | Mode::Only(_) | Mode::Cluster),
             seed: matches!(mode, Mode::Seed | Mode::Own),
         });
     }
@@ -563,6 +571,7 @@ fn filled(
     for (path, _, template, mode) in TEMPLATES {
         let kept = match mode {
             Mode::Only(name) | Mode::Kept(name) => on(name),
+            Mode::Cluster => on(POSTGRES) || shape.cluster,
             Mode::Own => !shape.in_repo,
             Mode::Skeleton | Mode::Executable | Mode::Seed => true,
         };
@@ -659,6 +668,30 @@ fn sections_diff(
     }
     None
 }
+
+/// The files kept for a tool choosing `chosen`, of `shape`, only by the
+/// cluster its manifest takes: no choice of its wrote them, so a copy of one
+/// is agent-cli's, never the tool's own.
+fn by_manifest(chosen: &[Capability], shape: Shape) -> Vec<&'static str> {
+    let mut kept = Vec::new();
+    if !shape.cluster {
+        return kept;
+    }
+    for (capability, _) in chosen {
+        if *capability == POSTGRES {
+            return kept;
+        }
+    }
+    for (at, _, _, mode) in TEMPLATES {
+        if mode == Mode::Cluster {
+            kept.push(at);
+        }
+    }
+    kept
+}
+
+/// The capability whose tests start a throwaway Postgres cluster.
+const POSTGRES: &str = "postgres";
 
 /// The name of the section a released tool keeps.
 const RELEASE: &str = "release";
@@ -983,6 +1016,7 @@ mod tests {
             let shape = Shape {
                 release: false,
                 in_repo: false,
+                cluster: false,
             };
             let files = files(&tool, &chosen, shape, &pins);
             for file in files
@@ -1079,7 +1113,11 @@ mod tests {
                     continue;
                 }
                 for (release, in_repo) in [(true, false), (false, false), (false, true)] {
-                    let shape = Shape { release, in_repo };
+                    let shape = Shape {
+                        release,
+                        in_repo,
+                        cluster: false,
+                    };
                     let before = files(&tool, &then, shape, &pins);
                     let after = files(&tool, &now, shape, &pins);
                     for old in before.iter().filter(|old| !old.seed) {
@@ -1099,6 +1137,7 @@ mod tests {
         let released = Shape {
             release: true,
             in_repo: false,
+            cluster: false,
         };
         let serve = [CAPABILITIES[2]];
         let db_serve = [CAPABILITIES[0], CAPABILITIES[2]];

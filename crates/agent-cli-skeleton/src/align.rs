@@ -7,7 +7,7 @@
 
 use crate::{
     Capability, Fault, File, Finding, History, Name, Pins, Plan, Refusal, Shape, Tree, VERSION,
-    capabilities, diff, drift, files, generated,
+    by_manifest, capabilities, diff, drift, files, generated,
     generated::State,
     headed,
     record::{self, Record},
@@ -29,6 +29,9 @@ pub enum Kind {
     Stale,
     /// Headed as the skeleton's, but edited.
     Edited,
+    /// Unheaded, where only what the tool's manifest takes keeps the file:
+    /// a copy of agent-cli's made by hand, never the tool's own.
+    Copied,
     /// The tool's own.
     Own,
 }
@@ -46,6 +49,8 @@ pub(crate) struct Tool {
     pub(crate) name: String,
     pub(crate) record: Record,
     pub(crate) chosen: Vec<Capability>,
+    /// Whether a manifest of it takes agent-cli-runtime's `cluster`.
+    pub(crate) cluster: bool,
 }
 
 impl Tool {
@@ -59,13 +64,14 @@ impl Tool {
         Shape {
             release: self.record.release,
             in_repo: self.record.in_repo,
+            cluster: self.cluster,
         }
     }
 }
 
-/// The tool `record` describes, its workspace's Cargo.toml `manifest`, or
-/// every fault.
-pub(crate) fn tool(record: Record, manifest: &str) -> Result<Tool, Vec<Fault>> {
+/// The tool `record` describes in `tree`, or every fault.
+pub(crate) fn tool(record: Record, tree: &impl Tree) -> Result<Tool, Vec<Fault>> {
+    let manifest = tree.read("Cargo.toml").unwrap_or_default();
     let mut faults = Vec::new();
     match record.skeleton {
         None => faults.push(Fault {
@@ -91,7 +97,7 @@ pub(crate) fn tool(record: Record, manifest: &str) -> Result<Tool, Vec<Fault>> {
     let name = record
         .name
         .as_deref()
-        .or_else(|| first_member(manifest))
+        .or_else(|| first_member(&manifest))
         .and_then(Name::parse)
         .map(|name| String::from(name.0));
     if name.is_none() {
@@ -109,6 +115,9 @@ pub(crate) fn tool(record: Record, manifest: &str) -> Result<Tool, Vec<Fault>> {
             name,
             record,
             chosen,
+            cluster: drift::manifests(tree)
+                .iter()
+                .any(|(_, manifest)| drift::clustered(manifest)),
         }),
         _ => Err(faults),
     }
@@ -136,6 +145,7 @@ pub(crate) fn survey(
     let manifest = tree.read("Cargo.toml").unwrap_or_default();
     let then = files(&tool.name(), &tool.chosen, tool.shape(), &pinned(&manifest));
     let unheaded = tool.record.skeleton.unwrap_or(VERSION) < HEADED_SINCE;
+    let copied = by_manifest(&tool.chosen, tool.shape());
     let mut surveyed = Vec::new();
     for file in current {
         if file.seed {
@@ -159,7 +169,9 @@ pub(crate) fn survey(
                 // still, as a pin set by hand leaves it; so is one whose rest
                 // is what the tool's older skeleton wrote at those pins.
                 if !headed {
-                    if unheaded && then {
+                    if copied.contains(&file.path.as_str()) {
+                        Kind::Copied
+                    } else if unheaded && then {
                         Kind::Stale
                     } else {
                         Kind::Own
@@ -253,7 +265,7 @@ pub fn align(
     let text = tree.read(record::PATH);
     let record = text.as_deref().map(record::parse).unwrap_or_default();
     let manifest = tree.read("Cargo.toml").unwrap_or_default();
-    let tool = tool(record, &manifest)?;
+    let tool = tool(record, tree)?;
     let mut with = tool.record.with.clone();
     with.extend(add.map(String::from));
     let mut faults = Vec::new();
@@ -293,7 +305,7 @@ pub fn align(
         }
         match kind {
             Kind::Current => {}
-            Kind::Missing | Kind::Stale => plan.files.push(file),
+            Kind::Missing | Kind::Stale | Kind::Copied => plan.files.push(file),
             Kind::Edited | Kind::Own => {
                 // What the older skeleton wrote there, where `history` has
                 // its template.
@@ -822,6 +834,7 @@ mod tests {
         let shape = crate::Shape {
             release: true,
             in_repo: false,
+            cluster: false,
         };
         let workflow = crate::written_at(
             &crate::Name("demo"),
