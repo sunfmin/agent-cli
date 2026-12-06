@@ -647,7 +647,8 @@ The capability needs a store, `db` or `postgres`, and `serve`: `agent-cli new --
 
 #### The client
 
-- The client sends `operator::headers(name)` with every call (`serve::call_with`): `X-Operator-Token` from `<NAME>_OPERATOR_TOKEN`, else that field of the tool's optokens profile (`optokens get <name> --field <NAME>_OPERATOR_TOKEN`), and `X-AI-Session` from `<NAME>_AI_SESSION`, the id of the AI session that runs it, which its audit row keeps.
+- The client sends `operator::headers(name)` with every call (`serve::call_with`): `X-Operator-Token` from `<NAME>_OPERATOR_TOKEN`, else that field of the optokens profile named after the tool (`optokens get <name> --field <NAME>_OPERATOR_TOKEN`), and `X-AI-Session` from `<NAME>_AI_SESSION`, the id of the AI session that runs it, which its audit row keeps.
+- A tool whose secrets are in its project's profile, named otherwise (one profile per repo, the tool a binary in it), sends `operator::headers_from(name, profile)` in place of `headers(name)`: the same headers, the credential read from `optokens get <profile> --field <NAME>_OPERATOR_TOKEN`. The variable keeps the tool's name.
 - A client build takes the runtime's `operator-command` feature: the command, its answers and `headers`, with no store.
 
 #### Personal fields

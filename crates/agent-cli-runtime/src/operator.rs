@@ -358,15 +358,23 @@ impl Outcome for Reply {
 }
 
 /// The headers a client of tool `name` sends a server whose tool has
+/// operators, its credential read from the optokens profile named after the
+/// tool: `headers_from(name, name)`.
+pub fn headers(name: &str) -> Vec<(&'static str, String)> {
+    headers_from(name, name)
+}
+
+/// The headers a client of tool `name` sends a server whose tool has
 /// operators: the operator's credential, from `<NAME>_OPERATOR_TOKEN`, else
-/// the field of that name in the tool's optokens profile (`optokens get
-/// <name> --field <NAME>_OPERATOR_TOKEN`), and the AI session's id, from
+/// the field of that name in the optokens profile `profile` (`optokens get
+/// <profile> --field <NAME>_OPERATOR_TOKEN`), the project's where it is not
+/// named after the tool, and the AI session's id, from
 /// `<NAME>_AI_SESSION`, and the AI model that drives it, from
 /// `<NAME>_AI_MODEL`, which a server that lists the models it admits
 /// checks. Each is left out when nothing gives it.
-pub fn headers(name: &str) -> Vec<(&'static str, String)> {
+pub fn headers_from(name: &str, profile: &str) -> Vec<(&'static str, String)> {
     let var = env_name(name, "OPERATOR_TOKEN");
-    let token = given(name, "OPERATOR_TOKEN").or_else(|| optokens(name, &var));
+    let token = given(name, "OPERATOR_TOKEN").or_else(|| optokens(profile, &var));
     let session = ai_session(name);
     let model = ai_model(name);
     let mut headers = Vec::new();
