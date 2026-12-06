@@ -1661,6 +1661,13 @@ mod tests {
             "    transaction.append(&[Edit::of(\"entry\", id, None, Some(&entry))?])?;\n    transaction\n",
         );
         assert!(writing(&appended, stored).is_empty());
+        // An identifier that ends in `fn` starts no function: the commit
+        // after it is still in the function that appended.
+        let named = appended.replace(
+            "    transaction\n",
+            "    let undo_fn = 1;\n    let undofn = 2;\n    transaction\n",
+        );
+        assert!(writing(&named, stored).is_empty());
         // Each function is read alone: one that appends hides no other.
         let both = format!("{appended}{}", dropped.replace("fn add", "fn remove"));
         let found = writing(&both, stored);
