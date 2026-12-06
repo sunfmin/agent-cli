@@ -669,44 +669,45 @@ fn crates(tree: &impl Tree, manifests: &[(String, String)], name: &str) -> Vec<D
 }
 
 /// The one drift of `Rule::Handle`, naming each part of `code` that departs.
-fn unhandled(
-    tree: &impl Tree,
+fn unhandled<T: Tree>(
+    tree: &T,
     record: &Record,
     manifests: &[(String, String)],
     code: &[(String, String)],
 ) -> Option<Drift> {
     let pure = |manifest: &str| manifest.contains("[package.metadata.flux]");
-    if mains(tree, manifests)
-        .iter()
-        .all(|(_, manifest, _)| pure(manifest))
-    {
+    let mut binary = false;
+    for (_, manifest, _) in mains(tree, manifests) {
+        binary = binary || !pure(manifest);
+    }
+    if !binary {
         return None;
     }
-    let dirs: Vec<String> = manifests
-        .iter()
-        .filter(|(_, manifest)| pure(manifest))
-        .map(|(path, _)| format!("{}src", path.strip_suffix("Cargo.toml").unwrap_or_default()))
-        .collect();
+    let mut dirs = Vec::new();
+    for (path, manifest) in manifests {
+        if pure(manifest) {
+            let dir = path.strip_suffix("Cargo.toml").unwrap_or_default();
+            dirs.push(format!("{dir}src"));
+        }
+    }
     let in_pure = |path: &str| dirs.iter().any(|dir| path.starts_with(&format!("{dir}/")));
     let with = |capability: &str| record.with.iter().any(|with| with == capability);
-    let code: Vec<(&str, String)> = code
-        .iter()
-        .map(|(path, text)| (path.as_str(), lexed::blanked(text, Piece::Literal)))
-        .collect();
+    let (mut typed, mut handled, mut blanked) = (false, false, Vec::new());
+    for (path, text) in code {
+        let code = lexed::blanked(text, Piece::Literal);
+        typed = typed || in_pure(path) && typed_request(&code);
+        handled = handled || !in_pure(path) && handles_request(&code);
+        blanked.push((path.as_str(), code));
+    }
+    let code = blanked;
     let (mut parts, mut files) = (Vec::new(), Vec::new());
-    if !code
-        .iter()
-        .any(|(path, code)| in_pure(path) && typed_request(code))
-    {
+    if !typed {
         parts.push(String::from(
             "no pure crate defines a `Request` with serde derives",
         ));
         files.extend(dirs.iter().map(String::as_str));
     }
-    if !code
-        .iter()
-        .any(|(path, code)| !in_pure(path) && handles_request(code))
-    {
+    if !handled {
         parts.push(String::from("no `fn handle(` takes the `Request`"));
     }
     let mut operated = false;
@@ -728,11 +729,14 @@ fn unhandled(
                 "{path} builds a command line from a request for clap to parse again"
             ));
         }
-        let impls = code
-            .split("Operated for ")
-            .skip(1)
-            .filter(|_| with("operators"));
-        for named in impls.filter_map(|after| after.split_whitespace().next()) {
+        for after in code.split("Operated for ").skip(1) {
+            let Some(named) = after
+                .split_whitespace()
+                .next()
+                .filter(|_| with("operators"))
+            else {
+                continue;
+            };
             operated = true;
             if !(in_pure(path) && named.rsplit("::").next() == Some("Request")) {
                 parts.push(format!(
