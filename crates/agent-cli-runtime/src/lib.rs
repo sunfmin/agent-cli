@@ -146,6 +146,24 @@ pub(crate) fn store_failed(error: impl std::fmt::Display) -> Refusal {
     }
 }
 
+/// The key of `runtime_config` that holds the version of its guard's steps
+/// (each store's `KEPT_STEPS`): what refuses a tool's delete of the rows the
+/// runtime keeps its versions in.
+#[cfg(any(feature = "db", feature = "postgres"))]
+pub(crate) const KEPT_VERSION: &str = "runtime_config.version";
+
+/// The tables `steps` make: the name after each `CREATE TABLE`, as the
+/// runtime's steps write it. A store derives the runtime's tables from its
+/// steps by it, so no list of them is kept by hand.
+#[cfg(any(feature = "db", feature = "postgres"))]
+pub(crate) fn made<'a>(steps: &[&'a str]) -> Vec<&'a str> {
+    steps
+        .iter()
+        .flat_map(|step| step.split("CREATE TABLE ").skip(1))
+        .filter_map(|rest| rest.split([' ', '(', '\n']).next())
+        .collect()
+}
+
 /// `bytes` in lowercase hex: a blob's value in a store's export.
 #[cfg(any(feature = "db", feature = "postgres"))]
 pub(crate) fn hex(bytes: &[u8]) -> String {

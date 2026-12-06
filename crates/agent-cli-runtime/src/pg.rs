@@ -32,46 +32,17 @@ impl Store {
     /// that open it at once wait their turn and run each step once, and a
     /// kill leaves it at one version or the next. A store already at the
     /// last step's version is not written; one past it is refused,
-    /// `store_newer`. Steps are only ever appended. The runtime's table
-    /// `changes` is migrated after the tool's, its version kept in the table
-    /// `runtime_config`. With `jobs`, the
-    /// runtime's own steps, its job tables, are migrated the same way after
-    /// the tool's, their version kept in the table `runtime_config`; with
-    /// `session`, its session tables, and with `operators`, its operator
-    /// tables, likewise.
+    /// `store_newer`. Steps are only ever appended. The runtime's own steps
+    /// ([`RUNTIME`]) are migrated after the tool's, each list's version kept
+    /// in the table `runtime_config`; a delete or truncate of its rows, or of
+    /// `store_version`'s, is refused.
     pub fn open(name: &str, db: Option<&Path>, steps: &[&str]) -> Result<Store, Refusal> {
         let url = Store::url(name, db)?;
         let mut client = Client::connect(&url, NoTls).map_err(failed)?;
         migrate(&mut client, steps, Kept::StoreVersion)?;
-        migrate(
-            &mut client,
-            crate::changes::POSTGRES_STEPS,
-            Kept::Config(crate::changes::VERSION),
-        )?;
-        #[cfg(feature = "jobs")]
-        migrate(
-            &mut client,
-            crate::jobs::POSTGRES_STEPS,
-            Kept::Config(crate::jobs::VERSION),
-        )?;
-        #[cfg(feature = "session")]
-        migrate(
-            &mut client,
-            crate::session::STEPS,
-            Kept::Config(crate::session::VERSION),
-        )?;
-        #[cfg(feature = "operators")]
-        migrate(
-            &mut client,
-            crate::operator::POSTGRES_STEPS,
-            Kept::Config(crate::operator::VERSION),
-        )?;
-        #[cfg(feature = "support")]
-        migrate(
-            &mut client,
-            crate::support::POSTGRES_STEPS,
-            Kept::Config(crate::support::VERSION),
-        )?;
+        for (steps, key) in RUNTIME {
+            migrate(&mut client, steps, Kept::Config(key))?;
+        }
         Ok(Store { client })
     }
 
@@ -105,21 +76,41 @@ impl Store {
     pub fn export(&mut self) -> Result<Value, Refusal> {
         let mut transaction = self.snapshot()?;
         let version = version(&mut transaction)?;
-        let names = transaction
-            .query(
-                "SELECT tablename::text FROM pg_tables \
-                 WHERE schemaname = current_schema() AND tablename <> $1 ORDER BY tablename",
-                &[&VERSION_TABLE],
-            )
-            .map_err(failed)?;
         let mut tables = Map::new();
-        for name in names {
-            let name: String = name.get(0);
+        for name in every_table(&mut transaction)? {
+            if name == VERSION_TABLE {
+                continue;
+            }
             let rows = rows(&mut transaction, &name)?;
             tables.insert(name, Value::Array(rows));
         }
         let cursor = crate::changes::Log::cursor(&mut transaction)?;
         Ok(serde_json::json!({ "version": version, "tables": tables, "cursor": cursor }))
+    }
+
+    /// The name of every table the tool's own steps made, by name: the
+    /// tables of its schema but [`Store::runtime_tables`]. A tool's "delete
+    /// all the user's data" deletes the rows of these, and of `changes`
+    /// alone of the runtime's (`agent-cli help database`, "The runtime's
+    /// tables").
+    pub fn tables(&mut self) -> Result<Vec<String>, Refusal> {
+        let runtime = runtime_tables();
+        Ok(every_table(&mut self.client)?
+            .into_iter()
+            .filter(|name| !runtime.contains(&name.as_str()))
+            .collect())
+    }
+
+    /// The name of every table of the runtime's the store holds, by name:
+    /// `runtime_config`, `store_version`, and those its steps for this
+    /// build's features make (`changes`, and the tables of jobs, sessions,
+    /// operators and support).
+    pub fn runtime_tables(&mut self) -> Result<Vec<String>, Refusal> {
+        let runtime = runtime_tables();
+        Ok(every_table(&mut self.client)?
+            .into_iter()
+            .filter(|name| runtime.contains(&name.as_str()))
+            .collect())
     }
 
     /// A read-only `REPEATABLE READ` transaction: one snapshot for every
@@ -132,6 +123,56 @@ impl Store {
             .start()
             .map_err(failed)
     }
+}
+
+/// The runtime's own steps, each list and the key of `runtime_config` that
+/// keeps its version, migrated in this order after the tool's: the one home
+/// of which tables are the runtime's.
+const RUNTIME: &[(&[&str], &str)] = &[
+    (KEPT_STEPS, crate::KEPT_VERSION),
+    (crate::changes::POSTGRES_STEPS, crate::changes::VERSION),
+    #[cfg(feature = "jobs")]
+    (crate::jobs::POSTGRES_STEPS, crate::jobs::VERSION),
+    #[cfg(feature = "session")]
+    (crate::session::STEPS, crate::session::VERSION),
+    #[cfg(feature = "operators")]
+    (crate::operator::POSTGRES_STEPS, crate::operator::VERSION),
+    #[cfg(feature = "support")]
+    (crate::support::POSTGRES_STEPS, crate::support::VERSION),
+];
+
+/// The guard of the tables of the store's versions, `runtime_config` and
+/// `store_version`: a delete or truncate of their rows is refused, since a
+/// store whose versions were deleted would migrate its tables again over
+/// the ones it holds. The runtime itself only inserts and updates them.
+const KEPT_STEPS: &[&str] = &["CREATE FUNCTION runtime_kept() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+        RAISE EXCEPTION '% is the runtime''s: a tool never deletes its rows (agent-cli help database)', TG_TABLE_NAME;
+    END $$;
+    CREATE TRIGGER runtime_config_kept BEFORE DELETE OR TRUNCATE ON runtime_config
+        FOR EACH STATEMENT EXECUTE FUNCTION runtime_kept();
+    CREATE TRIGGER store_version_kept BEFORE DELETE OR TRUNCATE ON store_version
+        FOR EACH STATEMENT EXECUTE FUNCTION runtime_kept();"];
+
+/// The names of the runtime's tables, whether the store holds them or not.
+fn runtime_tables() -> Vec<&'static str> {
+    let mut names = vec!["runtime_config", VERSION_TABLE];
+    for (steps, _) in RUNTIME {
+        names.extend(crate::made(steps));
+    }
+    names
+}
+
+/// The name of every table of the store's schema, by name.
+fn every_table(client: &mut impl GenericClient) -> Result<Vec<String>, Refusal> {
+    let names = client
+        .query(
+            "SELECT tablename::text FROM pg_tables \
+             WHERE schemaname = current_schema() ORDER BY tablename",
+            &[],
+        )
+        .map_err(failed)?;
+    Ok(names.iter().map(|row| row.get(0)).collect())
 }
 
 /// Runs the steps the store has not, one transaction each, each taking the

@@ -28,6 +28,17 @@ A store keeps what its writes changed, and anyone reads it from a cursor on: a c
 - A tool whose store is an append-only log keeps no table `changes`: its log is its changes, each event one change, `{cursor, at, kind, id, event, data}`, the event's type and data in place of `from` and `to`, its cursor the log's position. A log never pruned never answers `cursor_expired`. Every change has `cursor`, `at`, `kind` and `id`.
 - Only the store's changes are recorded: files and other CLIs are the world, not the tool's ([state](help:state)). The runtime's own tables, of jobs, sessions, operators and support, append none: a job has `job follow`, and an operator's write its row of the audit.
 
+## The runtime's tables
+
+A store holds the runtime's tables beside the tool's: `runtime_config`, `changes`, and with `jobs`, `session`, `operators` or `support` that feature's tables; on Postgres `store_version` too. The store answers which tables are the tool's own and which the runtime's, derived from the runtime's migration steps, so a tool never names a table of the runtime's by hand nor lists the schema itself.
+
+A tool's "delete all the user's data" (a wipe) does, with each:
+
+- Its own tables, as the store answers them: deletes their rows.
+- `changes`: deletes its rows, since its `from` and `to` hold the user's data. Its cursor still only grows, so a follower's cursor stays valid.
+- `runtime_config`, and Postgres's `store_version`: never touches them. They hold the store's versions, not the user's data; a store with them deleted would migrate its tables again over the ones it holds. The runtime refuses a delete of their rows, or a truncate on Postgres: `runtime_config is the runtime's: a tool never deletes its rows`, failing the whole wipe's transaction.
+- The tables of jobs, sessions, operators and support: leaves them to their own commands ([jobs](help:jobs), [sessions](help:sessions), [operators](help:operators), [support](help:support)).
+
 ## Export
 
 The schema is declared in code, and a `db` command answers the whole store as JSON (`<name> db export`), so the database is never a file only this tool understands.
