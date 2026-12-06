@@ -15,7 +15,7 @@ use std::{
 };
 
 use agent_cli_runtime::{
-    Outcome, Refused,
+    File, Outcome, Refused,
     operator::{
         AI_MODEL_HEADER, AI_SESSION_HEADER, Confirm, Mode, Needs, Operated, Operator,
         OperatorCommand, Operators, REVEAL_HEADER, Reply, TOKEN_HEADER, headers,
@@ -37,6 +37,9 @@ enum Request {
     Note {
         text: String,
     },
+    Attach {
+        photo: File,
+    },
     Refund {
         order: String,
         #[serde(flatten)]
@@ -51,6 +54,7 @@ impl Operated for Request {
             Request::Show => Needs::read("reader"),
             Request::Customer => Needs::read("reader"),
             Request::Note { .. } => Needs::write("support"),
+            Request::Attach { .. } => Needs::write("support"),
             Request::Refund { .. } => Needs::irreversible("support"),
             Request::Operator(command) => command.needs(),
         }
@@ -139,6 +143,10 @@ impl Tool {
             Request::Customer => Answer::Customer(customer()),
             Request::Note { text } => Answer::Done {
                 done: text,
+                changed: true,
+            },
+            Request::Attach { photo } => Answer::Done {
+                done: photo.name,
                 changed: true,
             },
             Request::Refund { order, .. } => {
@@ -759,4 +767,30 @@ fn tempdir(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+#[test]
+fn a_write_that_carries_a_file_is_audited_naming_its_part_without_its_bytes() {
+    let dir = tempdir("file-audit");
+    let operators = sqlite(&dir);
+    let tool = Tool::new(operators.clone());
+    let attach = Request::Attach {
+        photo: File {
+            part: "photo".to_owned(),
+            name: "meal.jpg".to_owned(),
+            content_type: "image/jpeg".to_owned(),
+            bytes: b"\xff\xd8 secret bytes".to_vec(),
+        },
+    };
+    let answer = tool.run(&by("sam", "support"), "/attach", attach);
+    assert!(
+        matches!(answer, Answer::Done { changed: true, .. }),
+        "{answer:?}"
+    );
+    let rows = operators.audit(None, 10).unwrap().rows;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0].request,
+        r#"{"command":"attach","photo":{"part":"photo","name":"meal.jpg","content_type":"image/jpeg","bytes":15}}"#
+    );
 }

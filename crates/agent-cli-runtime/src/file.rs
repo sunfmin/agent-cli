@@ -7,13 +7,15 @@
 //! In the `Request`'s JSON a file is the name of the part that holds it:
 //! [`serve::call`](crate::serve::call) serializes it so, and takes the
 //! file's bytes as that part; a server reads the parts, then gives each to
-//! the file that names it as the `Request` is deserialized. A file
-//! serialized anywhere else is refused, never written without its bytes.
+//! the file that names it as the `Request` is deserialized. Serialized
+//! anywhere else, as for the audit of an operator's write, a file is
+//! `{part, name, content_type, bytes}`, `bytes` its length: what it is,
+//! without its bytes, which no server reads as a file.
 
 use std::{borrow::Cow, cell::RefCell};
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser::SerializeStruct};
 
 /// A file a command takes: its bytes, the name it had, and what it holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,7 +63,9 @@ pub(crate) fn receiving<T>(files: Vec<File>, deserialize: impl FnOnce() -> T) ->
 
 impl Serialize for File {
     /// The name of its part, the file itself collected to be sent as that
-    /// part; refused outside [`serve::call`](crate::serve::call).
+    /// part, inside [`serve::call`](crate::serve::call); outside it, what
+    /// it is without its bytes: `{part, name, content_type, bytes}`, `bytes`
+    /// their length.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let collected = SENDING.with(|sending| match sending.borrow_mut().as_mut() {
             Some(files) => {
@@ -70,13 +74,15 @@ impl Serialize for File {
             }
             None => false,
         });
-        if !collected {
-            return Err(ser::Error::custom(format!(
-                "the file {} is sent only as a part of a multipart body, by serve::call",
-                self.part
-            )));
+        if collected {
+            return serializer.serialize_str(&self.part);
         }
-        serializer.serialize_str(&self.part)
+        let mut shown = serializer.serialize_struct("File", 4)?;
+        shown.serialize_field("part", &self.part)?;
+        shown.serialize_field("name", &self.name)?;
+        shown.serialize_field("content_type", &self.content_type)?;
+        shown.serialize_field("bytes", &self.bytes.len())?;
+        shown.end()
     }
 }
 
