@@ -737,3 +737,88 @@ fn a_tool_with_sessions_and_operators_takes_either_credential_and_opens_a_refres
     );
     assert!(document["paths"]["/add"]["post"].get("x-role").is_none());
 }
+
+/// A tool whose every command has a required field of one shape a sample
+/// must fill: a boolean, a list, a field of several types, an object
+/// whose schema names its properties but no type.
+#[derive(clap::Parser)]
+struct Shaped {
+    #[command(subcommand)]
+    command: Shapes,
+}
+
+#[derive(clap::Subcommand)]
+enum Shapes {
+    /// Flags one.
+    Flag,
+    /// Tags one.
+    Tag,
+    /// Counts one.
+    Count,
+    /// Nests one.
+    Nest,
+}
+
+mod shaped {
+    use agent_cli_runtime::{
+        ROLES,
+        operator::{Needs, Operated},
+    };
+    use schemars::{Schema, SchemaGenerator, json_schema};
+
+    #[derive(schemars::JsonSchema, serde::Deserialize)]
+    #[serde(tag = "command", rename_all = "snake_case")]
+    #[allow(dead_code)]
+    pub enum Request {
+        Flag {
+            on: bool,
+        },
+        Tag {
+            tags: Vec<String>,
+        },
+        Count {
+            #[schemars(schema_with = "integer_or_string")]
+            n: i64,
+        },
+        Nest {
+            #[schemars(schema_with = "untyped_object")]
+            inner: Inner,
+        },
+    }
+
+    #[derive(serde::Deserialize)]
+    #[allow(dead_code)]
+    pub struct Inner {
+        a: i64,
+    }
+
+    fn integer_or_string(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "type": ["integer", "string"] })
+    }
+
+    fn untyped_object(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({ "properties": { "a": { "type": "integer" } }, "required": ["a"] })
+    }
+
+    impl Operated for Request {
+        fn needs(&self) -> Needs {
+            Needs::read(ROLES[0])
+        }
+
+        fn confirm(&mut self) -> Option<String> {
+            None
+        }
+    }
+}
+
+#[test]
+fn each_command_s_role_is_read_from_a_least_body_of_every_field_shape() {
+    use agent_cli_runtime::{operator::needs_of, serve::Scheme};
+    let api = Api::new(&<Shaped as clap::CommandFactory>::command(), &[])
+        .guarded(&[Scheme::Operator(needs_of::<shaped::Request>)], &[]);
+    let document = api.openapi::<shaped::Request, Answer>(&[]);
+    for path in ["/flag", "/tag", "/count", "/nest"] {
+        let operation = &document["paths"][path]["post"];
+        assert_eq!(operation["x-role"], "reader", "{path}: {operation}");
+    }
+}

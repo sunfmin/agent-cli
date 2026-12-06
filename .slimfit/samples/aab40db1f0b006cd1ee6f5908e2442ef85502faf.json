@@ -1,0 +1,29 @@
+{
+  "tip": "aab40db1f0b006cd1ee6f5908e2442ef85502faf",
+  "from": "b20ecc596e3476cdff6a50ffb4632a71bf2d98fb",
+  "pool": 31,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime/src/serve/guarded.rs:39:9: replace Scheme::open -> &'static[&'static str] with Vec::leak(vec![\"\"])",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/operator.rs:111:5: replace needs_of -> Option<Needs> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/serve/guarded.rs:27:9: replace Scheme::declared -> (&'static str, Value) with (\"xyzzy\", Default::default())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/serve/guarded.rs:139:5: replace described -> String with String::new()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/serve/guarded.rs:102:68: replace == with != in Security::secure",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

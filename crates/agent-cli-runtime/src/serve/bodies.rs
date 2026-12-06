@@ -155,13 +155,12 @@ pub(super) fn sample(variant: &Object, schemas: &Object) -> Option<Value> {
     least(&Value::Object(variant.clone()), schemas, DEPTH)
 }
 
-/// The least value of `schema`; none past `depth`.
+/// The least value of `schema`; none past `depth`, or for a schema that is
+/// no object (`help openapi` writes `true`, any value, as `{}`).
 fn least(schema: &Value, schemas: &Object, depth: usize) -> Option<Value> {
     let depth = depth.checked_sub(1)?;
-    let schema = match schema {
-        Value::Bool(true) => return Some(Value::Null),
-        Value::Object(schema) => schema,
-        _ => return None,
+    let Value::Object(schema) = schema else {
+        return None;
     };
     if let Some(value) = schema.get("const") {
         return Some(value.clone());
