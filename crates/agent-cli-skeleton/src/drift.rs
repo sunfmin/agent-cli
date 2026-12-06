@@ -38,6 +38,8 @@ pub enum Rule {
     Refinement,
     /// The workspace departs from its crates, pure ones, one effect library crate (a `src/lib.rs` with no `src/main.rs`, not `[package.metadata.flux]`) holding `handle`, and one binary crate whose `src/main.rs` only calls into a library: a binary crate with no effect library crate apart from it, so it holds the effect code; more than one effect library crate; or a `src/main.rs` that declares a module or a function beside `main`. Read from the manifests and `src/`, without a build.
     Crates,
+    /// The command is not data through one function: no pure crate (`[package.metadata.flux]`) defines a `Request` (`struct` or `enum`) with serde derives, or no `fn handle(` outside the pure crates takes it; with `serve` in `agent-cli.toml`, a `Request` wraps an untyped JSON map or value (`struct Request(Map<…>)`), or a source builds a command line from a request for clap to parse again (`try_get_matches_from` fed from one); with `operators`, an `impl Operated for` names a type other than a pure crate's `Request`, or there is none. Read from the sources, without a build; a tool with no binary crate is left to the other rules.
+    Handle,
     /// `gate.sh` does not run one of the fits, slimfit, truefit and docfit; in a subdirectory of an existing repository (`in_repo = true` in `agent-cli.toml`), truefit, since slimfit and docfit run from the repository's root.
     Fit,
     /// No manifest depends on agent-help: the help is not the manual.
@@ -73,7 +75,7 @@ impl Rule {
 }
 
 /// Every rule, in the order `doctor` answers them.
-const RULES: [Rule; 21] = [
+const RULES: [Rule; 22] = [
     Rule::Record,
     Rule::Skeleton,
     Rule::Edited,
@@ -85,6 +87,7 @@ const RULES: [Rule; 21] = [
     Rule::Flux,
     Rule::Refinement,
     Rule::Crates,
+    Rule::Handle,
     Rule::Fit,
     Rule::Help,
     Rule::Readme,
@@ -244,6 +247,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
         ));
     }
     let code = tool_code(tree);
+    drifts.extend(unhandled(tree, &record, &manifests, &code));
     drifts.extend(state(&code));
     if stored(&record, &manifests) {
         drifts.extend(unlogged(&code));
@@ -662,6 +666,160 @@ fn crates(tree: &impl Tree, manifests: &[(String, String)], name: &str) -> Vec<D
         }
     }
     drifts
+}
+
+/// The drift of a tool whose command is not data through one function, as
+/// `agent-cli help handle` asks, one drift whose finding names each part
+/// `code` departs in: no pure crate of `manifests` defining a `Request` with
+/// serde derives; no `fn handle(` outside them taking it; served (`serve` in
+/// `record`), a `Request` wrapping an untyped map or value, or a command line
+/// built from a request; operated (`operators`), an `impl Operated for` that
+/// names no pure crate's `Request`, or none. A tool with no binary crate is
+/// left to the other rules.
+fn unhandled(
+    tree: &impl Tree,
+    record: &Record,
+    manifests: &[(String, String)],
+    code: &[(String, String)],
+) -> Vec<Drift> {
+    let pure = |manifest: &str| manifest.contains("[package.metadata.flux]");
+    if mains(tree, manifests)
+        .iter()
+        .all(|(_, manifest, _)| pure(manifest))
+    {
+        return Vec::new();
+    }
+    let dirs: Vec<String> = manifests
+        .iter()
+        .filter(|(_, manifest)| pure(manifest))
+        .map(|(path, _)| format!("{}src", path.strip_suffix("Cargo.toml").unwrap_or_default()))
+        .collect();
+    let in_pure = |path: &str| dirs.iter().any(|dir| path.starts_with(&format!("{dir}/")));
+    let with = |capability: &str| record.with.iter().any(|with| with == capability);
+    let code: Vec<(&str, String)> = code
+        .iter()
+        .map(|(path, text)| (path.as_str(), lexed::blanked(text, Piece::Literal)))
+        .collect();
+    let (mut parts, mut files) = (Vec::new(), Vec::new());
+    if !code
+        .iter()
+        .any(|(path, code)| in_pure(path) && typed_request(code))
+    {
+        parts.push(String::from(
+            "no pure crate defines a `Request` with serde derives",
+        ));
+        files.extend(dirs.iter().cloned());
+    }
+    if !code
+        .iter()
+        .any(|(path, code)| !in_pure(path) && handles_request(code))
+    {
+        parts.push(String::from("no `fn handle(` takes the `Request`"));
+    }
+    let mut operated = false;
+    for (path, code) in &code {
+        let mut departs = false;
+        // A JSON object or value, which a parse must read again for its command.
+        let tight: String = code.split_whitespace().collect();
+        let untyped = tight.split("structRequest(").skip(1).any(|after| {
+            let after = after.trim_start_matches("serde_json::");
+            after.starts_with("Map<") || after.starts_with("Value)")
+        });
+        if with("serve") && untyped {
+            parts.push(format!(
+                "{path}: `Request` wraps an untyped JSON map or value"
+            ));
+            departs = true;
+        }
+        if with("serve") && reparses(code) {
+            parts.push(format!(
+                "{path} builds a command line from a request for clap to parse again"
+            ));
+            departs = true;
+        }
+        let impls = code
+            .split("Operated for ")
+            .skip(1)
+            .filter(|_| with("operators"));
+        for named in impls.filter_map(|after| after.split_whitespace().next()) {
+            operated = true;
+            if !(in_pure(path) && named.rsplit("::").next() == Some("Request")) {
+                parts.push(format!(
+                    "{path}: `impl Operated for {named}` names no pure crate's `Request`"
+                ));
+                departs = true;
+            }
+        }
+        if departs {
+            files.push(String::from(*path));
+        }
+    }
+    if with("operators") && !operated {
+        parts.push(String::from("no `impl Operated for` the `Request`"));
+    }
+    if parts.is_empty() {
+        return Vec::new();
+    }
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    vec![Drift::new(
+        Rule::Handle,
+        parts.join("; "),
+        format!(
+            "define `Request` and `Answer` as serde types in a pure crate, one variant per command, parsed by clap and sent as they are; run every command through `handle(Request) -> Answer` in the effect crate; with `operators`, implement `Operated` for that `Request` in its crate, as `agent-cli help handle` and `agent-cli help operators` say; or declare a `[[departure]]` from `{}`",
+            Rule::Handle.code()
+        ),
+        &files,
+    )]
+}
+
+/// Whether `code`, its literals blanked, defines a `struct` or `enum`
+/// `Request` whose attributes derive `Deserialize`.
+fn typed_request(code: &str) -> bool {
+    ["struct Request", "enum Request"].iter().any(|opens| {
+        code.match_indices(opens).any(|(at, _)| {
+            let after = code[at.saturating_add(opens.len())..].chars().next();
+            let attributes = code[..at].rsplit([';', '}']).next().unwrap_or_default();
+            !after.is_some_and(|c| c == '_' || c.is_alphanumeric())
+                && identifiers(attributes).contains(&"Deserialize")
+        })
+    })
+}
+
+/// Whether `code` declares a `fn handle(` one of whose parameters names
+/// `Request`.
+fn handles_request(code: &str) -> bool {
+    code.split("fn handle(").skip(1).any(|after| {
+        let parameters = after.split(')').next().unwrap_or_default();
+        identifiers(parameters).contains(&"Request")
+    })
+}
+
+/// Whether `code`, its literals blanked, feeds clap's
+/// `try_get_matches_from` from a request: a `request` or a `Request` in its
+/// argument, or a name bound by `let` from one. Each source is read alone.
+fn reparses(code: &str) -> bool {
+    let mut from_request = vec!["request", "Request"];
+    code.split([';', '{', '}']).any(|statement| {
+        let statement = statement.trim_start();
+        if let Some((bound, value)) = statement
+            .strip_prefix("let ")
+            .and_then(|binding| binding.split_once('='))
+            && identifiers(value)
+                .iter()
+                .any(|name| from_request.contains(name))
+        {
+            from_request.extend(identifiers(bound));
+        }
+        statement
+            .split("try_get_matches_from(")
+            .skip(1)
+            .any(|after| {
+                let argument = after.split(')').next().unwrap_or_default();
+                identifiers(argument)
+                    .iter()
+                    .any(|name| from_request.contains(name))
+            })
+    })
 }
 
 /// A drift for each function of the tool's `code`, its string literals no
@@ -1537,6 +1695,141 @@ mod tests {
             let drifts: Vec<_> = doctor(&Written(&made.files), &Pins::current(), &Lacking)
                 .into_iter()
                 .filter(|drift| drift.rule == Rule::Crates)
+                .collect();
+            assert!(drifts.is_empty(), "{with:?}: {drifts:?}");
+        }
+    }
+
+    /// A tool shaped as usales, made by hand and served: its `Request` an
+    /// untyped map in the binary crate, turned back into a command line
+    /// clap parses again, which `Operated` parses once more; no `handle`.
+    const MAP_REQUEST: [(&str, &str); 8] = [
+        (
+            "agent-cli.toml",
+            "name = \"usales\"\nwith = [\"postgres\", \"serve\", \"operators\"]\nrelease = false\n",
+        ),
+        (
+            "crates/usales-core/Cargo.toml",
+            "[package]\nname = \"usales-core\"\n[package.metadata.flux]\n",
+        ),
+        ("crates/usales-core/src/lib.rs", "pub fn decide() {}\n"),
+        ("crates/usales/Cargo.toml", "[package]\nname = \"usales\"\n"),
+        (
+            "crates/usales/src/main.rs",
+            "fn main() -> std::process::ExitCode {\n    usales::cli::main(std::env::args_os())\n}\n",
+        ),
+        ("crates/usales/src/lib.rs", "pub mod api;\npub mod cli;\n"),
+        (
+            "crates/usales/src/api.rs",
+            "/// A command as data.\n#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]\n#[serde(transparent)]\npub struct Request(Map<String, Value>);\n",
+        ),
+        (
+            "crates/usales/src/cli.rs",
+            "fn parse(request: &api::Request, tree: &clap::Command) -> Result<Command, Fault> {\n    let line = request.line(tree)?;\n    tree.clone()\n        .try_get_matches_from(line)\n        .map_err(bad)\n}\n\nimpl Operated for api::Request {\n    fn needs(&self) -> Needs {\n        parse(self, &tree()).map_or(Needs::read(ROLES[0]), |command| needs(&command))\n    }\n}\n\npub fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {\n    let matches = tree().try_get_matches_from(args);\n    todo!()\n}\n",
+        ),
+    ];
+
+    fn handle_drift(files: &[(&str, &str)]) -> Vec<super::Drift> {
+        doctor(&Written(&tree(files)), &Pins::current(), &Lacking)
+            .into_iter()
+            .filter(|drift| drift.rule == Rule::Handle)
+            .collect()
+    }
+
+    #[test]
+    fn a_request_untyped_or_outside_a_pure_crate_is_drift_unless_departed() {
+        let drifts = handle_drift(&MAP_REQUEST);
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        let finding = &drifts[0].finding;
+        for part in [
+            "no pure crate defines a `Request` with serde derives",
+            "no `fn handle(` takes the `Request`",
+            "crates/usales/src/api.rs: `Request` wraps an untyped JSON map or value",
+            "crates/usales/src/cli.rs builds a command line from a request",
+            "crates/usales/src/cli.rs: `impl Operated for api::Request` names no pure crate's `Request`",
+        ] {
+            assert!(finding.contains(part), "{part}: {finding}");
+        }
+        assert!(drifts[0].fix.contains("`agent-cli help handle`"));
+        assert_eq!(
+            drifts[0].files,
+            [
+                "crates/usales-core/src",
+                "crates/usales/src/api.rs",
+                "crates/usales/src/cli.rs"
+            ]
+        );
+        let task = &tasks(&drifts)[0];
+        assert_eq!(task.kind, "drift-handle");
+        assert!(
+            task.steps.contains("`agent-cli help handle`"),
+            "{}",
+            task.steps
+        );
+        // Unserved and unoperated, only the typed `Request` and `handle` are asked.
+        let mut plain = MAP_REQUEST.to_vec();
+        plain[0].1 = "name = \"usales\"\nwith = [\"postgres\"]\nrelease = false\n";
+        let drifts = handle_drift(&plain);
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        assert_eq!(
+            drifts[0].finding,
+            "no pure crate defines a `Request` with serde derives; no `fn handle(` takes the `Request`"
+        );
+        // Typed in the pure crate, taken by `handle`, operated there: none.
+        let mut typed: Vec<_> = MAP_REQUEST
+            .into_iter()
+            .filter(|(path, _)| !path.ends_with(".rs") || path.ends_with("main.rs"))
+            .collect();
+        typed.push((
+            "crates/usales-core/src/lib.rs",
+            "#[derive(Clone, Debug, Serialize, Deserialize)]\n#[serde(tag = \"command\")]\npub enum Request {\n    Doctor,\n}\n\nimpl Operated for Request {\n    fn needs(&self) -> Needs { todo!() }\n}\n",
+        ));
+        typed.push((
+            "crates/usales/src/lib.rs",
+            "pub fn handle(\n    process: &Process,\n    request: Request,\n    events: &mut Events<'_>,\n) -> Answer {\n    todo!()\n}\n",
+        ));
+        assert!(
+            handle_drift(&typed).is_empty(),
+            "{:?}",
+            handle_drift(&typed)
+        );
+        // Declared with its decision, it is no drift.
+        let mut departed = MAP_REQUEST.to_vec();
+        departed[0].1 = "name = \"usales\"\nwith = [\"postgres\", \"serve\", \"operators\"]\nrelease = false\n[[departure]]\nrule = \"handle\"\nadr = \"docs/adr/0001-map.md\"\n";
+        departed.push(("docs/adr/0001-map.md", "x"));
+        assert!(handle_drift(&departed).is_empty());
+    }
+
+    /// What `new` writes, with each set of capabilities, keeps the rule.
+    #[test]
+    fn the_skeleton_s_request_and_handle_keep_the_handle_rule() {
+        for with in [
+            &[][..],
+            &["db", "serve", "jobs", "stream", "support"],
+            &[
+                "postgres",
+                "serve",
+                "jobs",
+                "stream",
+                "session",
+                "operators",
+                "support",
+            ],
+        ] {
+            let with: Vec<String> = with.iter().map(|it| String::from(*it)).collect();
+            let made = crate::plan(
+                "demo",
+                &with,
+                true,
+                "demo",
+                crate::Target::Missing,
+                &crate::Home::Own,
+                &Pins::current(),
+            )
+            .unwrap();
+            let drifts: Vec<_> = doctor(&Written(&made.files), &Pins::current(), &Lacking)
+                .into_iter()
+                .filter(|drift| drift.rule == Rule::Handle)
                 .collect();
             assert!(drifts.is_empty(), "{with:?}: {drifts:?}");
         }
