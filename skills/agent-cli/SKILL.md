@@ -118,7 +118,7 @@ agent-cli upgrade [OPTIONS]
 
 Answers how a tool's repository has drifted from the current rules, each finding with its fix.
 
-It reads the repository at `<dir>`, `.` when not given, and writes nothing. A tool `agent-cli new` made is read from its `agent-cli.toml` and its skeleton's headers, one it made `--in-repo` (`in_repo = true`) as a subdirectory whose repository's root keeps its own factorium.toml, rolesmith.toml and the fits slimfit and docfit, none of them drift; one made by hand from its files: its `gate.sh`, its manifests, `verify.sh`, `README.md`, `skills/` and `packaging/`. Without `agent-cli.toml`, the name its `record` fix and its `skill` finding give is the tool's binary's: the first `[[bin]]`'s `name`, else the package that has `src/main.rs`, never a pure crate's (`[package.metadata.flux]`). Either way it reads the sources of each pure crate, for the refinements of the tool's own. A rule the tool keeps otherwise is no finding once `agent-cli.toml` declares it, `[[departure]]` with `rule = "<code>"` and `adr = "<the decision record's path>"`, a file of the repository ([alignment](help:alignment)).
+It reads the repository at `<dir>`, `.` when not given, and writes nothing. A tool `agent-cli new` made is read from its `agent-cli.toml` and its skeleton's headers, one it made `--in-repo` (`in_repo = true`) as a subdirectory whose repository's root keeps its own factorium.toml, rolesmith.toml and the fits slimfit and docfit, none of them drift; one made by hand from its files: its `gate.sh`, its manifests, `verify.sh`, `README.md`, `skills/` and `packaging/`. Without `agent-cli.toml`, the name its `record` fix and its `skill` finding give is the tool's binary's: the first `[[bin]]`'s `name`, else the package that has `src/main.rs`, never a pure crate's (`[package.metadata.flux]`). Either way it reads the sources of each pure crate, for the refinements of the tool's own, and whether each crate has `src/main.rs` or `src/lib.rs`, for how the tool splits into crates. A rule the tool keeps otherwise is no finding once `agent-cli.toml` declares it, `[[departure]]` with `rule = "<code>"` and `adr = "<the decision record's path>"`, a file of the repository ([alignment](help:alignment)).
 
 It answers `{"findings": [{"rule": "…", "finding": "…", "fix": "…", "files": ["…"]}], "counts": {"<rule>": n}}`, exit 0 whatever it finds, each rule one of:
 
@@ -132,6 +132,7 @@ It answers `{"findings": [{"rule": "…", "finding": "…", "fix": "…", "files
 - `nightly`: `gate.sh` sets `RUSTUP_TOOLCHAIN` to a nightly written in by hand, not the one the installed flux-toolchain names, which `./verify.sh --toolchain` prints: two nightlies in one gate, the hand's never moving.
 - `flux`: No crate enables Flux (`[package.metadata.flux]`), or there is no `verify.sh` to run it.
 - `refinement`: A pure crate (`[package.metadata.flux]`) refines none of the tool's own decisions: every `#[flux_rs::sig]`, `spec`, `refined_by` and `invariant` in it is the skeleton's, so Flux proves no bound, count, transition or refusal of the tool's.
+- `crates`: The workspace departs from its crates, pure ones, one effect library crate (a `src/lib.rs` with no `src/main.rs`, not `[package.metadata.flux]`) holding `handle`, and one binary crate whose `src/main.rs` only calls into a library: a binary crate with no effect library crate apart from it, so it holds the effect code; more than one effect library crate; or a `src/main.rs` that declares a module or a function beside `main`. Read from the manifests and `src/`, without a build.
 - `fit`: `gate.sh` does not run one of the fits, slimfit, truefit and docfit; in a subdirectory of an existing repository (`in_repo = true` in `agent-cli.toml`), truefit, since slimfit and docfit run from the repository's root.
 - `help`: No manifest depends on agent-help: the help is not the manual.
 - `readme`: There is no `README.md`.
@@ -231,7 +232,7 @@ Reach other systems through their own CLIs, one module per command, the only pla
 
 #### In Rust
 
-The workspace is one cargo workspace in Rust, and each package a crate: the pure crates, each `publish = false`, the effect crate and the binary crate, whose cargo features choose the build. `main.rs` is one line calling `main(args) -> ExitCode`.
+The workspace is one cargo workspace in Rust, and each package a crate: the pure crates, each `publish = false`, the effect crate and the binary crate, whose cargo features choose the build. `main.rs` is one line calling `main(args) -> ExitCode`. A workspace split otherwise is drift, `crates` ([alignment](help:alignment)).
 
 - A reader fed a chunk at a time never calls `read_to_end` on stdin.
 - The answer is written with `writeln!` on `stdout().lock()`, a broken pipe a quiet end: `println!` panics, exit 101, when the reader closes early.
@@ -892,6 +893,7 @@ A tool is kept aligned with these rules by agent-cli itself: it reads a tool's r
 
 #### In Rust
 
+- `doctor`'s `crates` reads how a tool splits into crates ([crates](help:crates)) from its manifests and each crate's `src/`, without a build: a binary crate (`src/main.rs`) with no effect library crate (a `src/lib.rs` with no `src/main.rs`, not `[package.metadata.flux]`) apart from it holds the effect code, and is drift whose fix names the crate to add, `<name>-service`, and what moves into it; so are two effect library crates, and a `src/main.rs` that declares a module or a function beside `main`. A tool made by hand is where this goes unseen otherwise, since `agent-cli upgrade` writes nothing for it.
 - `doctor`'s `state` reads `changed` as a field `changed: bool` or a key `"changed"` (the literal followed by `:`; a `"changed"` that is a match arm's value or pattern is no key). A key whose value the source shows to be a number (a numeric literal, a `.len()`, a `.count()`) is a count and no write's answer, and so is a local the source binds by `let` to no bool (`let changed = now.changed_from(&files)`, a list); a `let` typed `bool`, bound to `true`, `false`, a negation or a comparison is a bool, and so is a name typed `changed: bool` anywhere.
 - `doctor`'s `changes` holds a tool with a store, `db` or `postgres` in `agent-cli.toml`, or a manifest taking `rusqlite` or `postgres`: each function that commits a transaction (`.commit()`) must append in it (`.append(`). It reads each function from its `fn` to the next.
 - The root manifest is the tool's `Cargo.toml`, and a source uses a dependency by `<dep>::` or `use <dep>`. The pins `upgrade` writes are agent-help's and agent-cli-runtime's.

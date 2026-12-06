@@ -1,0 +1,10 @@
+{
+  "tree": "bc9e29b13acd9c17b85fd03d7254c03fc4efe483+4c2618d5d6ae317e",
+  "lines": 97,
+  "serves": "agent-cli#121",
+  "considered": "binary() (its src/main.rs lookup, now shared as mains()), stored()'s driver list (now drivers(), shared), unrefined()'s manifest walk, the existing departure and plan()-based skeleton tests (the new tests follow them)",
+  "reviewer": "codex:01a24c08-775c-7d43-a12b-66f053f30e3b:default",
+  "author": "claude-code:f6fd4d84-d218-5949-bfb4-4c29235daaf3:opus",
+  "cut": "In crates/agent-cli-skeleton/src/drift.rs, share the manifest-to-binary lookup with the existing tool-name fallback while preserving explicit [[bin]] precedence, let stored short-circuit on the first matching driver, and gather effect names and paths in one pass. In the same file’s tests, reuse the passing one-service fixture for the two-service case and drop the CRM source bodies the rule never reads. In crates/agent-cli-rules/src/help/common/crates.md, link to alignment from the existing package bullets and leave the drift cases and migration advice in alignment.md. Regenerate skills/agent-cli/SKILL.md from the shortened help.",
+  "answer": "Done: mains() is the one src/main.rs lookup, binary() keeps [[bin]] first and falls back to it; effect names and dirs gathered in one pass (unzip); the two-effect case reuses the one-service fixture; CRM bodies dropped; crates.md's drift bullet folded into one clause linking alignment; SKILL.md regenerated. Not done: stored() short-circuit: it already stops at the first manifest with a driver (.any), and drivers() is now the one home of the driver list the crates fix also names."
+}
