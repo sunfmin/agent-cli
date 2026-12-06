@@ -159,7 +159,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
         ));
     }
     let departed = departures(tree, &record, &mut drifts);
-    let generated = skeleton(tree, &record, &manifest, pins, history, &mut drifts);
+    let generated = skeleton(tree, &record, pins, history, &mut drifts);
     drifts.extend(self::pins(tree, &generated, pins));
     let gate = tree.read("gate.sh");
     if gate.is_none() {
@@ -577,6 +577,34 @@ fn drivers(manifest: &str) -> Vec<&'static str> {
             })
         })
         .collect()
+}
+
+/// Whether `manifest` takes agent-cli-runtime's feature `cluster`: in its
+/// inline table, over as many lines as it spans, or in a table of its own,
+/// `[dependencies.agent-cli-runtime]`.
+pub(crate) fn clustered(manifest: &str) -> bool {
+    let mut within = false;
+    let mut open = false;
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') && !open {
+            within = line.ends_with(".agent-cli-runtime]");
+            continue;
+        }
+        let entry = line
+            .strip_prefix("agent-cli-runtime")
+            .is_some_and(|rest| rest.trim_start().starts_with(['=', '.']));
+        if entry {
+            open = line.contains('{') && !line.contains('}');
+        } else if open {
+            open = !line.contains('}');
+        } else if !within {
+            continue;
+        }
+        if line.contains("\"cluster\"") && !line.starts_with('#') {
+            return true;
+        }
+    }
+    false
 }
 
 /// The drift of a workspace of `manifests` that keeps not the crates `agent-cli
@@ -1067,7 +1095,6 @@ fn departures(tree: &impl Tree, record: &Record, drifts: &mut Vec<Drift>) -> Vec
 fn skeleton(
     tree: &impl Tree,
     record: &Record,
-    manifest: &str,
     pins: &Pins,
     history: &impl History,
     drifts: &mut Vec<Drift>,
@@ -1076,7 +1103,7 @@ fn skeleton(
     if record.skeleton.is_none() {
         return generated;
     }
-    let tool = match align::tool(record.clone(), manifest) {
+    let tool = match align::tool(record.clone(), tree) {
         Ok(tool) => tool,
         Err(faults) => {
             for fault in faults {
@@ -1102,10 +1129,11 @@ fn skeleton(
         }
         match surveyed.kind {
             Kind::Current | Kind::Own => {}
-            Kind::Missing | Kind::Stale => drifts.push(Drift::new(
+            Kind::Missing | Kind::Stale | Kind::Copied => drifts.push(Drift::new(
                 Rule::Skeleton,
                 match surveyed.kind {
                     Kind::Missing => format!("{path} of the skeleton is missing"),
+                    Kind::Copied => format!("{path} is agent-cli's, copied without its header: nothing keeps it at the tool's pin"),
                     _ => format!("{path} is as an older skeleton wrote it"),
                 },
                 String::from("run `agent-cli upgrade`"),
@@ -1125,7 +1153,7 @@ fn skeleton(
 }
 
 /// The root manifest and each of `crates/`, by path.
-fn manifests(tree: &impl Tree) -> Vec<(String, String)> {
+pub(crate) fn manifests(tree: &impl Tree) -> Vec<(String, String)> {
     let mut paths = vec![String::from("Cargo.toml")];
     for krate in tree.entries("crates") {
         paths.push(format!("crates/{krate}/Cargo.toml"));
@@ -2130,6 +2158,108 @@ mod tests {
                 .filter(|drift| drift.rule == Rule::State)
                 .collect();
             assert!(drifts.is_empty(), "{with:?}: {drifts:?}");
+        }
+    }
+
+    /// A tool that chose no `postgres` but whose manifest takes
+    /// agent-cli-runtime's `cluster` runs `tests/postgres.sh` in its tests:
+    /// the skeleton's, so a hand copy, unheaded, that is not what the pinned
+    /// commit holds is drift naming it, and `upgrade` writes it headed.
+    #[test]
+    fn a_tool_taking_the_runtime_s_cluster_keeps_tests_postgres_sh_at_its_pin() {
+        let pins = Pins::current();
+        let made = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &pins,
+        )
+        .unwrap();
+        let ours = include_str!("../../../tests/postgres.sh");
+        let root = made.files.iter().find(|f| f.path == "Cargo.toml").unwrap();
+        let (_, body) = crate::generated::state(&root.contents);
+        let agent_help = format!(
+            "agent-help = {{ git = \"https://github.com/sunfmin/agent-cli\", rev = \"{}\" }}\n",
+            pins.agent_cli
+        );
+        assert!(body.contains(&agent_help));
+        // The tool's own root, taking the runtime for its tests' cluster
+        // alone, as a tool on a database of another's does.
+        let clustered = body.replace(
+            &agent_help,
+            &format!(
+                "{agent_help}agent-cli-runtime = {{ git = \"https://github.com/sunfmin/agent-cli\", rev = \"{}\", default-features = false, features = [\"cluster\"] }}\n",
+                pins.agent_cli
+            ),
+        );
+        let with = |root: &str, script: Option<&str>| {
+            let mut files: Vec<File> = made
+                .files
+                .iter()
+                .filter(|f| f.path != "Cargo.toml")
+                .cloned()
+                .collect();
+            files.extend(tree(&[("Cargo.toml", root)]));
+            files.extend(script.map(|script| tree(&[("tests/postgres.sh", script)]).remove(0)));
+            files
+        };
+        let on_script = |files: &[File]| -> Vec<super::Drift> {
+            doctor(&Written(files), &pins, &Lacking)
+                .into_iter()
+                .filter(|drift| drift.files.iter().any(|f| f == "tests/postgres.sh"))
+                .collect()
+        };
+        // A hand copy of an older script: drift, its fix `upgrade`.
+        let older = ours.replacen("\n", "\n# an older line\n", 1);
+        let copied = on_script(&with(&clustered, Some(&older)));
+        assert_eq!(copied.len(), 1, "{copied:?}");
+        assert_eq!(copied[0].rule, Rule::Skeleton);
+        assert!(copied[0].fix.contains("agent-cli upgrade"), "{copied:?}");
+        // A hand copy of the current one is still unheaded: nothing would keep
+        // it at the next pin, so it is drift too.
+        assert_eq!(on_script(&with(&clustered, Some(ours))).len(), 1);
+        // None: missing.
+        assert_eq!(on_script(&with(&clustered, None)).len(), 1);
+        // `upgrade` writes it headed, as the skeleton's; then doctor is quiet.
+        let tree_before = with(&clustered, Some(&older));
+        let upgraded = crate::align::align(&Written(&tree_before), None, &pins, &Lacking).unwrap();
+        let written = upgraded
+            .files
+            .iter()
+            .find(|f| f.path == "tests/postgres.sh")
+            .expect("upgrade writes tests/postgres.sh");
+        assert!(written.executable);
+        assert_eq!(
+            written.contents,
+            crate::generated::headed("tests/postgres.sh", ours)
+        );
+        assert!(on_script(&with(&clustered, Some(&written.contents))).is_empty());
+        // A tool that takes no cluster keeps no such file: its own, unread.
+        assert!(on_script(&with(&body, Some(&older))).is_empty());
+    }
+
+    /// The runtime's `cluster` is taken in an inline table, on one line or
+    /// several, or in a table of its own; a feature that names it, or
+    /// another dependency's, is not.
+    #[test]
+    fn a_manifest_takes_the_cluster_in_any_form_of_its_dependency() {
+        for taken in [
+            "[workspace.dependencies]\nagent-cli-runtime = { git = \"x\", features = [\"cluster\"] }\n",
+            "[dependencies]\nagent-cli-runtime = { workspace = true, features = [\n    \"db\",\n    \"cluster\",\n] }\n",
+            "[dev-dependencies.agent-cli-runtime]\nworkspace = true\nfeatures = [\"cluster\"]\n",
+        ] {
+            assert!(super::clustered(taken), "{taken}");
+        }
+        for not in [
+            "[dependencies]\nagent-cli-runtime.workspace = true\nother = { features = [\"cluster\"] }\n",
+            "[dev-dependencies.agent-cli-runtime]\nworkspace = true\n[dependencies.other]\nfeatures = [\"cluster\"]\n",
+            "[features]\nlocal = [\"agent-cli-runtime/cluster\"]\n",
+            "[dependencies]\nagent-cli-runtime = { workspace = true }\n# features = [\"cluster\"]\n",
+        ] {
+            assert!(!super::clustered(not), "{not}");
         }
     }
 
