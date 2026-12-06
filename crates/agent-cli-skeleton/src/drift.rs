@@ -991,18 +991,15 @@ fn runs(line: &str) -> Option<&'static str> {
 
 /// The code of each source of the tool's own crates, at `src/` or
 /// `crates/*/src/`, with its path: its comments blanked, its lines as
-/// written, and its tests aside, its test crates and its test module, by
-/// convention the file's last, which drive what they like.
+/// written, and its tests aside, which drive what they like: its test crates,
+/// and each item under `#[cfg(test)]`, its test module or a test-only
+/// helper, blanked so the code after it is still read.
 fn tool_code(tree: &impl Tree) -> Vec<(String, String)> {
     let krates = tree.entries("crates").into_iter();
     std::iter::once(String::from("src"))
         .chain(krates.map(|krate| format!("crates/{krate}/src")))
         .flat_map(|dir| sources(tree, dir))
-        .map(|(path, text)| {
-            let code = lexed::blanked(&text, Piece::Comment);
-            let code = code.split("#[cfg(test)]").next().unwrap_or_default();
-            (path, String::from(code))
-        })
+        .map(|(path, text)| (path, lexed::untested(&text)))
         .collect()
 }
 
@@ -2059,6 +2056,10 @@ mod tests {
         // module answer no `changed`.
         let reads = "// It answers `\"changed\": true`.\nfn main() {\n    let changed: bool = a != b;\n}\n#[cfg(test)]\nmod tests {\n    struct T { changed: bool }\n}\n";
         assert!(writing("", reads, None).is_empty());
+        // A key after a test-only item is still read.
+        let after = "#[cfg(test)]\nfn helper() { json!({\"changed\": true}); }\nfn main() {\n    json!({ \"changed\": true });\n}\n";
+        assert_eq!(writing("", after, None).len(), 2);
+        assert!(writing("", &after.replace("fn main", "#[cfg(test)]\nfn main"), None).is_empty());
         // A key `"changed"` whose value the source shows to be a number, a
         // count of commits that changed a file, is no write's answer.
         let counts = "fn main() {\n    json!({ \"share\": share, \"changed\": changes.len(), \"window\": 3 });\n    json!({\"changed\": 0});\n}\n";
@@ -2257,6 +2258,14 @@ mod tests {
         // A commit in a string, a comment or a test is none.
         let none = "// transaction.commit()\nfn sql() -> &'static str {\n    \".commit()\"\n}\n#[cfg(test)]\nmod tests {\n    fn t() { tx.commit(); }\n}\n";
         assert!(writing(none, stored).is_empty());
+        // A test-only item hides only itself: the write after it is read.
+        let helper = "#[cfg(test)]\nfn helper(tx: Transaction) {\n    tx.commit();\n}\nfn write(tx: Transaction) {\n    tx.commit();\n}\n";
+        let found = writing(helper, stored);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].0.starts_with("crates/tool/src/main.rs:5: `write`"),
+            "{found:?}"
+        );
         // A tool with no store commits no store's transaction; a manifest
         // that takes a driver gives it one.
         assert!(writing(dropped, "name = \"tool\"\nrelease = false\n").is_empty());
