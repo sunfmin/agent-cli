@@ -4,8 +4,9 @@
 //! answered, none left waiting for another to close.
 
 use std::{
-    io::{ErrorKind, Read, Write},
+    io::{Read, Write},
     net::TcpStream,
+    sync::Barrier,
     thread,
     time::{Duration, Instant},
 };
@@ -37,37 +38,41 @@ const CONNECTIONS: usize = 16;
 /// How long a connection may wait for its answer.
 const BOUND: Duration = Duration::from_secs(3);
 
-/// A server on a free port, just started, and its address.
+/// A server on a free port, just started and answering, and its address.
 fn started() -> String {
     let server = Server::bind("127.0.0.1:0").unwrap();
     let address = server.address().to_string();
     let api = Api::new(&Command::new("tool").subcommand(Command::new("ping")), &[]);
     thread::spawn(move || server.run(&api, |_: Value| Pong));
+    // One request on a connection it closes: the server is up, idle again.
+    let mut probe = TcpStream::connect(&address).unwrap();
+    probe
+        .write_all(b"GET /healthz HTTP/1.1\r\nHost: tool\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    probe.read_to_end(&mut Vec::new()).unwrap();
     address
 }
 
 /// Whether `connection`, sent one request, is answered its head within
 /// `BOUND`; it stays open.
 fn answered(mut connection: &TcpStream) -> bool {
-    connection
+    if connection
         .write_all(b"GET /healthz HTTP/1.1\r\nHost: tool\r\n\r\n")
-        .unwrap();
+        .is_err()
+    {
+        return false;
+    }
     let deadline = Instant::now() + BOUND;
     let mut read = Vec::new();
     let mut buffer = [0; 1024];
     while !read.windows(4).any(|end| end == b"\r\n\r\n") {
         let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        if left.is_zero() || connection.set_read_timeout(Some(left)).is_err() {
             return false;
         }
-        connection.set_read_timeout(Some(left)).unwrap();
         match connection.read(&mut buffer) {
-            Ok(0) => return false,
+            Ok(0) | Err(_) => return false,
             Ok(n) => read.extend_from_slice(&buffer[..n]),
-            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                return false;
-            }
-            Err(error) => panic!("reading an answer: {error}"),
         }
     }
     read.starts_with(b"HTTP/1.1 200")
@@ -75,20 +80,30 @@ fn answered(mut connection: &TcpStream) -> bool {
 
 #[test]
 fn every_kept_alive_connection_opened_at_once_is_answered_while_the_others_stay_open() {
-    for run in 0..8 {
+    for run in 0..20 {
         let address = started();
-        let connections: Vec<TcpStream> = (0..CONNECTIONS)
-            .map(|_| TcpStream::connect(&address).unwrap())
-            .collect();
-        let unanswered: Vec<usize> = connections
-            .iter()
-            .enumerate()
-            .filter(|(_, connection)| !answered(connection))
-            .map(|(index, _)| index)
-            .collect();
-        assert!(
-            unanswered.is_empty(),
-            "run {run}: connections {unanswered:?} of {CONNECTIONS} unanswered within {BOUND:?}"
+        let (open, done) = (Barrier::new(CONNECTIONS), Barrier::new(CONNECTIONS));
+        let answers: Vec<bool> = thread::scope(|scope| {
+            let threads: Vec<_> = (0..CONNECTIONS)
+                .map(|_| {
+                    let (address, open, done) = (&address, &open, &done);
+                    scope.spawn(move || {
+                        let connection = TcpStream::connect(address).unwrap();
+                        // Every first request sent at once.
+                        open.wait();
+                        let answered = answered(&connection);
+                        // Kept open until every connection is through.
+                        done.wait();
+                        answered
+                    })
+                })
+                .collect();
+            threads.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        let unanswered = answers.iter().filter(|answered| !**answered).count();
+        assert_eq!(
+            unanswered, 0,
+            "run {run}: {unanswered} of {CONNECTIONS} kept-alive connections unanswered within {BOUND:?}"
         );
     }
 }
