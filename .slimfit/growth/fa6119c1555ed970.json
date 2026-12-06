@@ -1,0 +1,10 @@
+{
+  "tree": "3c89d0ae1d3cad6e9fdbeb6f6027882b77481ffc+65fe6553efc6f4b5",
+  "lines": 75,
+  "serves": "agent-cli#123",
+  "considered": "reusing the existing release check in doctor (now one released() for missing script, modes and gate line) and the tests' tree/doctor helpers; Flux rejects filter/collect chains over closures here (projections.rs:402), so the mode list is a plain loop, while any() passes Flux",
+  "reviewer": "codex:01a24d1f-3426-7b53-83a9-454d18a8e635:default",
+  "author": "claude-code:dc74807c-6e38-5bbb-aaef-3ef5f3389df4:opus",
+  "cut": "In crates/agent-cli-skeleton/src/drift.rs, use Iterator::any for the three boolean accumulation loops in unanswered, arm, and unchecked, keeping the existing predicates, and reuse release_drift in the skeleton test so the second doctor/filter helper and its Drift import can go. Delete the config-only no-serve and release=false assertions because the adjacent fixtures already prove those behaviors with scripts that would produce findings if the exemptions failed.",
+  "answer": "Made all three: any() in unanswered, arm and unchecked (Flux ./verify.sh --gate green, 174 checked in agent-cli-skeleton); release_drift takes &[File] and the skeleton test uses it, the rules closure and Drift import gone; the two config-only assertions deleted"
+}
