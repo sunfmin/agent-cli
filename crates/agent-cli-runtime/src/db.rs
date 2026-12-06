@@ -85,12 +85,7 @@ impl Store {
     /// the user's data" deletes the rows of these, and of `changes` alone
     /// of the runtime's (`agent-cli help database`, "The runtime's tables").
     pub fn tables(&self) -> Result<Vec<String>, Refusal> {
-        let runtime = runtime_tables();
-        Ok(self
-            .every_table()?
-            .into_iter()
-            .filter(|name| !runtime.contains(&name.as_str()))
-            .collect())
+        Ok(crate::split(self.every_table()?, &["runtime_config"], RUNTIME).0)
     }
 
     /// The name of every table of the runtime's the store holds, by name:
@@ -98,12 +93,7 @@ impl Store {
     /// make (`changes`, and the tables of jobs, sessions, operators and
     /// support).
     pub fn runtime_tables(&self) -> Result<Vec<String>, Refusal> {
-        let runtime = runtime_tables();
-        Ok(self
-            .every_table()?
-            .into_iter()
-            .filter(|name| runtime.contains(&name.as_str()))
-            .collect())
+        Ok(crate::split(self.every_table()?, &["runtime_config"], RUNTIME).1)
     }
 
     /// The name of every table of the store, by name.
@@ -167,15 +157,6 @@ const KEPT_STEPS: &[&str] = &["CREATE TRIGGER runtime_config_kept BEFORE DELETE 
     BEGIN
         SELECT RAISE(ABORT, 'runtime_config is the runtime''s: a tool never deletes its rows (agent-cli help database)');
     END;"];
-
-/// The names of the runtime's tables, whether the store holds them or not.
-fn runtime_tables() -> Vec<&'static str> {
-    let mut names = vec!["runtime_config"];
-    for (steps, _) in RUNTIME {
-        names.extend(crate::made(steps));
-    }
-    names
-}
 
 /// Puts the store in WAL. SQLite answers a connection that changes the
 /// journal mode while another holds the file busy at once, without waiting

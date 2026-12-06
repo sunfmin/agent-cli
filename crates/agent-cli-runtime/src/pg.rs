@@ -94,11 +94,7 @@ impl Store {
     /// alone of the runtime's (`agent-cli help database`, "The runtime's
     /// tables").
     pub fn tables(&mut self) -> Result<Vec<String>, Refusal> {
-        let runtime = runtime_tables();
-        Ok(every_table(&mut self.client)?
-            .into_iter()
-            .filter(|name| !runtime.contains(&name.as_str()))
-            .collect())
+        Ok(crate::split(every_table(&mut self.client)?, KEPT_TABLES, RUNTIME).0)
     }
 
     /// The name of every table of the runtime's the store holds, by name:
@@ -106,11 +102,7 @@ impl Store {
     /// build's features make (`changes`, and the tables of jobs, sessions,
     /// operators and support).
     pub fn runtime_tables(&mut self) -> Result<Vec<String>, Refusal> {
-        let runtime = runtime_tables();
-        Ok(every_table(&mut self.client)?
-            .into_iter()
-            .filter(|name| runtime.contains(&name.as_str()))
-            .collect())
+        Ok(crate::split(every_table(&mut self.client)?, KEPT_TABLES, RUNTIME).1)
     }
 
     /// A read-only `REPEATABLE READ` transaction: one snapshot for every
@@ -154,14 +146,9 @@ const KEPT_STEPS: &[&str] = &["CREATE FUNCTION runtime_kept() RETURNS trigger LA
     CREATE TRIGGER store_version_kept BEFORE DELETE OR TRUNCATE ON store_version
         FOR EACH STATEMENT EXECUTE FUNCTION runtime_kept();"];
 
-/// The names of the runtime's tables, whether the store holds them or not.
-fn runtime_tables() -> Vec<&'static str> {
-    let mut names = vec!["runtime_config", VERSION_TABLE];
-    for (steps, _) in RUNTIME {
-        names.extend(crate::made(steps));
-    }
-    names
-}
+/// The tables of the store's versions, the runtime's though no step makes
+/// them.
+const KEPT_TABLES: &[&str] = &["runtime_config", VERSION_TABLE];
 
 /// The name of every table of the store's schema, by name.
 fn every_table(client: &mut impl GenericClient) -> Result<Vec<String>, Refusal> {

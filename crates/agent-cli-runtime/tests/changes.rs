@@ -397,9 +397,6 @@ fn on_sqlite_a_wipe_of_the_tool_s_tables_and_changes_leaves_a_store_that_opens_a
     assert_eq!(export["tables"]["changes"], json!([]));
     let cursor = export["cursor"].as_str().unwrap().to_owned();
     let mut transaction = store.connection().transaction().unwrap();
-    transaction
-        .execute("INSERT INTO note VALUES (2, 'two')", [])
-        .unwrap();
     transaction.append(&[created(2, "two")]).unwrap();
     transaction.commit().unwrap();
     let changes = Changes::new("notes", Some(&db), STEPS).unwrap();
@@ -457,9 +454,6 @@ fn on_postgres_a_wipe_of_the_tool_s_tables_and_changes_leaves_a_store_that_opens
     assert_eq!(export["tables"]["changes"], json!([]));
     let cursor = export["cursor"].as_str().unwrap().to_owned();
     let mut transaction = store.client().transaction().unwrap();
-    transaction
-        .execute("INSERT INTO note VALUES (2, 'two')", &[])
-        .unwrap();
     transaction.append(&[created(2, "two")]).unwrap();
     transaction.commit().unwrap();
     let changes = Changes::postgres("notes", at, PG_STEPS).unwrap();

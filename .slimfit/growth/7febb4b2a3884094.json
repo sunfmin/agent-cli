@@ -1,0 +1,10 @@
+{
+  "tree": "ae183148000d07300be567dfc59a715b54398278+b33257587b045b3f",
+  "lines": 21,
+  "serves": "agent-cli#133",
+  "considered": "Store::export's table listing, now every_table shared by export, tables and runtime_tables; each driver's open, whose five cfg'd migrate calls became one loop over RUNTIME, the list the runtime tables are derived from; a hand list of runtime table names, rejected as a second home",
+  "reviewer": "codex:01a24caf-46bd-71a3-94ad-22e35c6ac9b2:default",
+  "author": "claude-code:fc8caba6-3890-5be4-b16d-48df7eb55df3:opus",
+  "cut": "In crates/agent-cli-runtime/src/db.rs and crates/agent-cli-runtime/src/pg.rs, replace the duplicate runtime-name builders and filters with one classifier in crates/agent-cli-runtime/src/lib.rs that reuses `made`, takes the ordered catalog names and driver-specific migrations, and handles `runtime_config` plus Postgres’s `VERSION_TABLE`; in crates/agent-cli-runtime/tests/changes.rs, delete the second `INSERT INTO note` in each wipe test, since the post-wipe `append` alone exercises cursor continuity and the first insert still exercises deletion of tool data.",
+  "answer": "Did both: one crate::split in lib.rs (made folded in) classifies for both drivers, each driver only names its kept tables and RUNTIME; the post-wipe INSERT INTO note is gone from both wipe tests"
+}
