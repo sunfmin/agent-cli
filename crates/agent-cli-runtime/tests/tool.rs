@@ -300,9 +300,13 @@ fn in_process_and_served_answer_the_same() {
                 {"key": "jobs.version", "value": "2"},
                 {"key": "session.version", "value": "1"},
                 {"key": "operators.version", "value": "2"},
+                {"key": "support.version", "value": "1"},
             ],
             "session_refresh": [],
             "session_revoked": [],
+            "support_attachment": [],
+            "support_message": [],
+            "support_ticket": [],
         }})
     );
 

@@ -37,7 +37,7 @@ It answers `{"written": ["<dir>/Cargo.toml", …], "findings": [{"finding": "…
 It may refuse, naming every fault at once, writing nothing, and exiting 1 with `{"error": "…", "faults": [{"code": "…", "message": "…", "fix": "…"}]}`, each code one of:
 
 - `bad_name`: The name is not one a tool can have: lowercase ASCII letters, digits and single `-` between them, starting with a letter, at most 40 characters, since it names the binary and its crates.
-- `unknown_capability`: `--with` names a capability there is not: the capabilities are `db`, `postgres`, `serve`, `jobs`, `stream`, `session` and `operators`.
+- `unknown_capability`: `--with` names a capability there is not: the capabilities are `db`, `postgres`, `serve`, `jobs`, `stream`, `session`, `operators` and `support`.
 - `two_stores`: `--with` names both stores, `db` and `postgres`, or `add` adds one to a tool that has the other: a tool has one store, its migration steps written in one SQL dialect. Choose `db`, SQLite, for data on the machine the tool runs on, or `postgres` for many servers sharing one database.
 - `not_empty`: The target directory exists and holds something: `new` writes only into a directory that is missing or empty, so it never overwrites anything.
 - `not_a_directory`: The target is a file, not a directory.
@@ -60,7 +60,7 @@ agent-cli new [OPTIONS] <NAME>
 
 - `<NAME>`: The tool's name: its binary's, and its crates' prefix, such as `plans`.
 - `--dir <PATH>`: Where to write it, a directory that is missing or empty; `./<name>` when not given.
-- `--with <CAPABILITY,…>`: The capabilities the tool chooses, comma-separated: `db`, `postgres`, `serve`, `jobs`, `stream`, `session`, `operators`; `db` and `postgres` are its store, one or neither; `jobs` brings `db` unless it has `postgres`; `session` and `operators` bring `serve`, and `db` unless it has `postgres`.
+- `--with <CAPABILITY,…>`: The capabilities the tool chooses, comma-separated: `db`, `postgres`, `serve`, `jobs`, `stream`, `session`, `operators`, `support`; `db` and `postgres` are its store, one or neither; `jobs` brings `db` unless it has `postgres`; `session`, `operators` and `support` bring `serve`, and `db` unless it has `postgres`; `support` brings `session` and `operators`.
 - `--dry-run`: Writes nothing: decides as the command would, and answers what it would write.
 - `--no-release`: The tool is not released: `agent-cli.toml` says `release = false`, and it writes neither `packaging/release.sh` nor `factorium.toml`'s `[cut]`.
 - `--in-repo`: `--dir` is a subdirectory of an existing git repository, such as a product repository's `server/`: it writes the tool there, never released, and answers what the repository's root needs as findings, writing nothing outside `--dir`.
@@ -79,7 +79,7 @@ agent-cli add [OPTIONS] <CAPABILITY>
 
 ##### Arguments
 
-- `<CAPABILITY>`: The capability: `db`, `postgres`, `serve`, `jobs`, `stream`, `session` or `operators`.
+- `<CAPABILITY>`: The capability: `db`, `postgres`, `serve`, `jobs`, `stream`, `session`, `operators` or `support`.
 - `--dir <PATH>`: The tool's repository; `.` when not given.
 - `--dry-run`: Writes nothing: decides as the command would, and answers what it would write.
 
@@ -94,7 +94,7 @@ A file of the tool's own at an older skeleton comes with `"diff"` beside its `fi
 It answers `{"written": ["<dir>/Cargo.toml", …], "findings": [{"finding": "…", "fix": "…", "diff": "…"}]}`, `diff` only where it says, nothing written when the tool is current. With `--dry-run` it writes nothing and answers the same. It may refuse, writing nothing and exiting 1 with `{"error": "…", "faults": [{"code", "message", "fix"}]}`, each code one of:
 
 - `bad_name`: The name is not one a tool can have: lowercase ASCII letters, digits and single `-` between them, starting with a letter, at most 40 characters, since it names the binary and its crates.
-- `unknown_capability`: `--with` names a capability there is not: the capabilities are `db`, `postgres`, `serve`, `jobs`, `stream`, `session` and `operators`.
+- `unknown_capability`: `--with` names a capability there is not: the capabilities are `db`, `postgres`, `serve`, `jobs`, `stream`, `session`, `operators` and `support`.
 - `two_stores`: `--with` names both stores, `db` and `postgres`, or `add` adds one to a tool that has the other: a tool has one store, its migration steps written in one SQL dialect. Choose `db`, SQLite, for data on the machine the tool runs on, or `postgres` for many servers sharing one database.
 - `not_empty`: The target directory exists and holds something: `new` writes only into a directory that is missing or empty, so it never overwrites anything.
 - `not_a_directory`: The target is a file, not a directory.
@@ -396,18 +396,18 @@ The skeleton's core crate gives each the serde shape below; a new command keeps 
 
 ### `agent-cli help capabilities`
 
-Every tool has the core; a database, a server, jobs, streams, sessions and operators are capabilities it chooses, and a tool that does not need one does not take it.
+Every tool has the core; a database, a server, jobs, streams, sessions, operators and support are capabilities it chooses, and a tool that does not need one does not take it.
 
 - **The core**, in every tool: the pure crates, `handle` ([handle](help:handle)), the help, the gate, the fits (slimfit, truefit, docfit), the release.
-- **The capabilities**: `db` ([database](help:database)), `postgres`, the same store on Postgres for many servers sharing one database ([database](help:database)), `serve` ([serve](help:serve)), `jobs` ([jobs](help:jobs)), `stream` ([streams](help:streams)), `session` ([sessions](help:sessions)), `operators` ([operators](help:operators)). A tool has one store, `db` or `postgres`, never both: `agent-cli new` and `add` refuse the second, `two_stores`. `jobs` needs a store, and brings `db` when the tool has neither; `session` and `operators` need a store and `serve`, and each brings `serve`, and `db` when the tool has neither store.
+- **The capabilities**: `db` ([database](help:database)), `postgres`, the same store on Postgres for many servers sharing one database ([database](help:database)), `serve` ([serve](help:serve)), `jobs` ([jobs](help:jobs)), `stream` ([streams](help:streams)), `session` ([sessions](help:sessions)), `operators` ([operators](help:operators)), `support` ([support](help:support)). A tool has one store, `db` or `postgres`, never both: `agent-cli new` and `add` refuse the second, `two_stores`. `jobs` needs a store, and brings `db` when the tool has neither; `session` and `operators` need a store and `serve`, and each brings `serve`, and `db` when the tool has neither store; `support` needs a store, `serve`, `session` and `operators`, and brings each.
 - They are chosen at `agent-cli new --with <capability>,…` and one is added later with `agent-cli add <capability>`. The tool records its choice, and the version of the skeleton it was made from, in `agent-cli.toml` at its root.
 - The rules of the database, the builds, HTTP and listening hold only for a tool with a store or `serve`; a core tool has none of them.
 
 #### The runtime
 
-- What every tool would otherwise write again (opening and migrating the database, the HTTP transport and server, the job runner, the NDJSON stream) is one library, `agent-cli-runtime`, in the agent-cli repository, with the features `db`, `serve`, `jobs`, `stream`, `session`, `operators`, and `postgres`, the store on Postgres in place of `db`'s SQLite.
+- What every tool would otherwise write again (opening and migrating the database, the HTTP transport and server, the job runner, the NDJSON stream) is one library, `agent-cli-runtime`, in the agent-cli repository, with the features `db`, `serve`, `jobs`, `stream`, `session`, `operators`, `support`, and `postgres`, the store on Postgres in place of `db`'s SQLite.
 - A tool depends on it from git, pinned to a commit, as on agent-help, with only the features it chose. An upgrade of the runtime is a bump of that commit.
-- Its `db`, `serve`, `jobs` and `stream` are built, and `job-command`, the `job` command and its answers alone, for a client build, which has no store: `agent_cli_runtime::db::Store` opens, migrates and exports the store; `serve::Server` serves `handle`, `serve::call` is the client, `serve::Api` lists the paths for `help api` and derives `help openapi`; `jobs::Jobs` queues, waits for, cancels, resumes, runs and follows jobs, and `jobs::JobCommand` is the `job` command; `stream::Events` is a stream's event sink, `stream::here` runs a stream on stdin and stdout, `stream::call` carries it to a server, and `Server::run_streams` serves it. The runtime's `jobs` feature brings `stream`, for `job follow`. Its `postgres` feature is `pg::Store`, which opens, migrates and exports the store on Postgres, for a tool many servers run against one database ([database](help:database)), and its `cluster` feature, `cluster::Cluster`, the throwaway cluster a tool with `postgres` starts for each of its tests. Its `session` feature is `session::Sessions`, which issues, refreshes and revokes a user's sessions in the store, `session::SessionCommand`, the `session` command, and `session::Bearer`, the authenticator that verifies an access token ([sessions](help:sessions)); `session-command` builds the command and its answers alone, for a client build. Its `operators` feature is `operator::Operators`, which issues and revokes operators' credentials, checks each command against the role it declares, plans an irreversible one before it runs, masks the personal fields of every answer and appends every write and every reveal to the audit, `operator::Guard`, the authenticator that verifies a credential, and `operator::OperatorCommand`, the `operator` command ([operators](help:operators)); `operator-command` builds the command, its answers and the client's `operator::headers` alone, for a client build. Its `input` feature is `input::read`, the one reader of another command's answer ([compose](help:compose)), which the skeleton takes with `db`. What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`, which the tool's help registers beside its own. `cargo doc -p agent-cli-runtime` says how; its `tests/bin/notes.rs` is a tool wired to it.
+- Its `db`, `serve`, `jobs` and `stream` are built, and `job-command`, the `job` command and its answers alone, for a client build, which has no store: `agent_cli_runtime::db::Store` opens, migrates and exports the store; `serve::Server` serves `handle`, `serve::call` is the client, `serve::Api` lists the paths for `help api` and derives `help openapi`; `jobs::Jobs` queues, waits for, cancels, resumes, runs and follows jobs, and `jobs::JobCommand` is the `job` command; `stream::Events` is a stream's event sink, `stream::here` runs a stream on stdin and stdout, `stream::call` carries it to a server, and `Server::run_streams` serves it. The runtime's `jobs` feature brings `stream`, for `job follow`. Its `postgres` feature is `pg::Store`, which opens, migrates and exports the store on Postgres, for a tool many servers run against one database ([database](help:database)), and its `cluster` feature, `cluster::Cluster`, the throwaway cluster a tool with `postgres` starts for each of its tests. Its `session` feature is `session::Sessions`, which issues, refreshes and revokes a user's sessions in the store, `session::SessionCommand`, the `session` command, and `session::Bearer`, the authenticator that verifies an access token ([sessions](help:sessions)); `session-command` builds the command and its answers alone, for a client build. Its `operators` feature is `operator::Operators`, which issues and revokes operators' credentials, checks each command against the role it declares, plans an irreversible one before it runs, masks the personal fields of every answer and appends every write and every reveal to the audit, `operator::Guard`, the authenticator that verifies a credential, and `operator::OperatorCommand`, the `operator` command ([operators](help:operators)); `operator-command` builds the command, its answers and the client's `operator::headers` alone, for a client build. Its `support` feature is `support::Support`, which keeps users' feedback as tickets and their inbox, answers the `support` command, and calls the tool's `support::Push` inside a reply's transaction ([support](help:support)); `support-command` builds `support::SupportCommand` and its answers alone, for a client build. Its `input` feature is `input::read`, the one reader of another command's answer ([compose](help:compose)), which the skeleton takes with `db`. What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`, which the tool's help registers beside its own. `cargo doc -p agent-cli-runtime` says how; its `tests/bin/notes.rs` is a tool wired to it.
 - A tool's repository holds only its own code: its `Request` and `Answer`, its `handle`, its list of migrations, its commands. Never a copy of the runtime: code copied into each tool and edited there cannot be brought back to one home.
 
 #### Not built yet
@@ -487,6 +487,7 @@ A tool `agent-cli new` did not make (`agent-cli add serve` answers `no_skeleton`
 
 - A command that takes a file, such as a photo, has a file parameter: a field of type `agent_cli_runtime::file::FileArg` in its clap command (`#[arg(long)] photo: FileArg`, the runtime's feature `files`, which `serve` brings). Its `Request` holds the `agent_cli_runtime::File` the binary reads from it, `photo.read(LIMIT)`: the bytes, the file's name and its content type, which `handle` takes the same however the command came.
 - Locally it is a path, `--photo <path>`. Over HTTP the body is `multipart/form-data`: the part `request` is the `Request` as JSON, in which the file is the name of its part, and the part `photo`, named as the parameter is, holds the file, its `filename` and `Content-Type` the file's. `serve::call` sends it so; `help openapi` describes the command so.
+- A file parameter given several times, `--screenshot a.png --screenshot b.png`, is a `Vec<FileArg>`: a part of its name for each file, in order. Its `Api` says how many it takes, `repeating("screenshot", 5)`; a server refuses one more `bad_request`, and `help openapi` describes the part as an array.
 - The tool declares how large a file may be once, a constant of its core: the binary reads with it, and its `Api` takes it, `files_up_to(LIMIT)`, 1 MiB unless it says. A larger file is refused `too_large` (413): locally before it is read, served as soon as the server has read past the limit, or before a byte when the body's length says so. The `Request`'s JSON is at most 1 MiB.
 - A stream or a job takes no file: a stream's input is its upload, and a job's request is kept in its store.
 
@@ -662,6 +663,56 @@ An answer read by the AI that drives a client leaves the server: its personal in
 #### The models that may drive a client
 
 - A server whose operators may only reach some models (one in China admits only the models registered there) lists them in `<NAME>_AI_MODELS`, comma-separated, or `Operators::admitting_models`. A client then declares its model, `X-AI-Model` from `<NAME>_AI_MODEL`, which `operator::headers` sends; one not listed, or none declared, is refused `model_not_allowed` (403) before any command runs. With no list, any model is admitted.
+
+### `agent-cli help support`
+
+A tool with `support` answers its users: a user sends feedback from the app, with screenshots and diagnostics, which opens a ticket; the operators read, reply to and close tickets; a reply lands in the user's inbox, beside the tool's own system messages, and the tool pushes it to their devices.
+
+The capability needs a store, `db` or `postgres`, `session`, whose users send feedback and own an inbox, and `operators`, who answer: `agent-cli new --with support` and `add support` bring them, with `serve`, and `db` when the tool has neither store. It is the runtime's feature `support`. This topic is the contract of every client of it, an app in another language among them: `<name> help openapi` derives the same paths, bodies and answers from the runtime's types.
+
+#### The command
+
+The tool mounts the runtime's `support` command, `SupportCommand`, as `Support(SupportCommand)` in its clap tree; the binary reads it, with its files, into `Support(SupportRequest)` of its `Request` with `command.request(LIMITS)`, and `handle` answers it with `Support::answer(&who, request, mode)`. Its `Answer` holds `Support(support::Reply)` ahead of any variant that would read its JSON, with `From<support::Reply>`; its `Operated` match delegates to `SupportRequest::needs` and `confirm`.
+
+`who` is `support::Who`, from the tool's caller: `Who::User(id)` for a user's session, `Who::Operator` for an operator's credential or a local run, `Who::Anyone` for an open command. A user is dispatched as an operator of the least role ([operators](help:operators)), so the role admits them, and `Support` refuses what is not theirs: `forbidden`.
+
+#### Paths, bodies and answers
+
+Each verb is `POST /support/<verb>`. Its body is the tool's whole `Request`: the tool's own tag names `support`, and `SupportRequest`'s tag, `verb`, the subcommand, beside its flags. Under the skeleton's `#[serde(tag = "command")]`:
+
+- `/support/feedback`, a user's: `multipart/form-data`, the part `request` `{"command": "support", "verb": "feedback", "text": "<text>", "screenshot": ["screenshot", …], "diagnostics": "diagnostics"}`, each file the name of its part, and a part `screenshot` for each screenshot, in order, and one part `diagnostics`, each with its `filename` and `Content-Type` ([serve](help:serve), "Files"); `screenshot` and `diagnostics` are left out when there are none. It answers `{"submitted": <ticket>, "attachments": <n>, "changed": true, "undo": null, "irreversible"}`.
+- `/support/inbox`: `{"command": "support", "verb": "inbox"}`, a user's own, or `"user": "<id>"` beside it, an operator's to give. It answers `{"messages": [{"id", "kind", "ticket", "text", "at", "read"}], "unread": <n>}`, oldest first: `kind` is `reply`, support's reply to the ticket `ticket`, or `system`, the tool's own, `ticket` null; `read` whether its user marked it; `unread` how many are not.
+- `/support/read`, a user's: `{"command": "support", "verb": "read", "message": <id>, "dry_run": false}`. It answers `{"read": <id>, "changed": true, "undo": null, "irreversible"}`, or `{"read": <id>, "changed": false}` when it was read before. A message not in the caller's inbox is refused `no_message` (404).
+- `/support/tickets`, an operator's, the role `reader`: `{"command": "support", "verb": "tickets", "state": "open", "user": "<id>", "limit": 100}`, each filter left out for any. It answers `{"tickets": [{"id", "user", "state", "text", "attachments", "replies", "at"}]}`, newest first, `state` `open`, `answered` or `closed`.
+- `/support/show`, an operator's, `reader`: `{"command": "support", "verb": "show", "ticket": <id>}`. It answers `{"ticket": {"id", "user", "state", "text", "at", "closed", "attachments": [{"id", "kind", "name", "content_type", "bytes"}], "replies": [{"message", "text", "at", "read"}]}}`, `kind` `screenshot` or `diagnostics`.
+- `/support/attachment`, an operator's, `reader`: `{"command": "support", "verb": "attachment", "attachment": <id>}`. It answers `{"ticket", "attachment": {…}, "base64"}`, the file's bytes in base64.
+- `/support/reply`, an operator's, `support`, irreversible: `{"command": "support", "verb": "reply", "ticket": <id>, "text": "<reply>"}`, and `"confirm": "<plan_id>"` to send it. Without it, it answers the plan, `{"plan": {"replied": <ticket>, "user", "text", "changed": true, "undo": null, "irreversible"}, "plan_id", "plan_expires", "confirm", "changed": false}`, and sends nothing; with it, the plan's answer ([operators](help:operators), "Irreversible commands").
+- `/support/close`, an operator's, `support`: `{"command": "support", "verb": "close", "ticket": <id>, "dry_run": false}`. It answers `{"closed": <ticket>, "changed": true, "undo": null, "irreversible"}`, or `{"closed": <ticket>, "changed": false}` when it was closed.
+
+Times are milliseconds since the epoch. A user sends with `Authorization: Bearer <access>` ([sessions](help:sessions)), an operator with `X-Operator-Token` ([operators](help:operators)). A ticket of no such id is refused `no_ticket`, an attachment `no_attachment` (404); an operator's inbox without `user`, `no_user` (400).
+
+#### Limits
+
+- The text of feedback and of a reply is trimmed and at most 4000 characters: none is `empty_text`, more `text_too_long`. At most 5 screenshots, each `image/…`, and one diagnostics file of any type, each at most 8 MiB: `too_many_screenshots`, `not_an_image`, `too_large` (413).
+- They are the runtime's `support::LIMITS`, a constant of the tool's core that may lower each, `LIMITS.lowered(text, screenshots, file)`, never raise it. The binary reads files with it, `Support::limited_to` holds the server to it, and the tool's `Api` takes it: `files_up_to(LIMITS.file)` and `repeating("screenshot", LIMITS.screenshots)`, so a server refuses a sixth part `screenshot` `bad_request` and bounds the body by every part.
+
+#### Tickets and the inbox
+
+- A ticket is `open` until support replies, `answered` once it has, and `closed` once `close` closed it; a reply to a closed ticket still reaches its user and leaves it closed. Feedback is never withdrawn, and a ticket never opened again: the user's next feedback opens another.
+- The inbox and its unread state are the backend's, so every device of the user reads the same. `Support::notify(user, text)` puts a message of the tool's own, `kind` `system`, such as a renewal's reminder, beside support's replies; it pushes nothing.
+- Feedback is not a row of the audit, as a refresh is not: its request holds what the user gave and their files, which a row would keep whole. A mark read, a reply and a close are.
+
+#### Replies are pushed by the tool
+
+The runtime has no push. The tool implements `support::Push`, `queue(&self, tx, reply: &Pushed) -> Result<(), Refusal>`, and gives it, `Support::pushing(push)`. A confirmed reply calls it once, inside the reply's transaction, before it commits: `tx` is the store's connection in that transaction, `Tx::Sqlite(&Connection)` or `Tx::Postgres(&mut Client)`, and the push queues with it in the tool's own table, so a push is queued if and only if its reply is. Its refusal rolls the reply back, and the reply answers it. A plan never calls it. The tool sends what it queued after the commit, its own job.
+
+#### Personal fields
+
+What the user gave is personal ([operators](help:operators), "Personal fields"): a ticket's `text`, each attachment's `name` and an attachment's `base64` are `support::Given`, marked `text`, and an operator reads them `[redacted]` unless `--reveal` by a role that may. What support wrote, a reply's text and its plan, is never masked: the person reads a reply whole before confirming it.
+
+#### The store
+
+The support tables are the runtime's, migrated after the tool's own steps, their version kept in `runtime_config`: `support_ticket`, `support_attachment`, the files' bytes beside their ticket, and `support_message`, the inbox.
 
 ### `agent-cli help alignment`
 

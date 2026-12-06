@@ -59,6 +59,12 @@ impl Store {
             crate::operator::POSTGRES_STEPS,
             Kept::Config(crate::operator::VERSION),
         )?;
+        #[cfg(feature = "support")]
+        migrate(
+            &mut client,
+            crate::support::POSTGRES_STEPS,
+            Kept::Config(crate::support::VERSION),
+        )?;
         Ok(Store { client })
     }
 

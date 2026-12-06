@@ -22,7 +22,7 @@ mod guard;
 #[cfg(feature = "operators")]
 mod personal;
 #[cfg(feature = "operators")]
-mod sql;
+pub(crate) mod sql;
 #[cfg(feature = "operators")]
 pub use guard::{Guard, Operators};
 #[cfg(feature = "operators")]

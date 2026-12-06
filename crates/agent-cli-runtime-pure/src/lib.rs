@@ -4,7 +4,8 @@
 //! is and what each job command may do with it, what a session admits and
 //! what a refresh does, what an operator's role admits and whether a plan
 //! may be confirmed, what a personal field shows unrevealed and which AI
-//! models a server admits, and every refusal with its
+//! models a server admits, how much feedback support takes and who may
+//! read which inbox, and every refusal with its
 //! fix, HTTP status and exit code. `agent-cli-runtime` reads the
 //! world, asks these functions, and acts.
 
@@ -28,9 +29,13 @@ pub use operator::{
 mod personal;
 pub use personal::{PERSONAL, REDACTED, SECRET, mask, model_allowed, models, reveals};
 mod session;
+mod support;
 pub use session::{
     ACCESS_MS, Held, KEY_MIN, REFRESH_MS, Refresh, SESSION_OPEN, admits, expiry, is_key_id,
     not_before, refresh, session_keys,
+};
+pub use support::{
+    Attaching, LIMITS, Limits, State, Who, admits_files, inbox_of, operator_only, text_of, user_of,
 };
 
 /// A table of refusals, such as [`Refusal`], and each of its entries: what a
@@ -124,6 +129,22 @@ pub enum Refusal {
     PlanExpired { plan: String },
     /// The confirmed call is not the one planned: another operator, command or request, or what the command would do now is not what its plan said.
     PlanChanged { plan: String, what: String },
+    /// The feedback or reply has no text: it says nothing support can read or answer.
+    EmptyText { what: String },
+    /// The feedback or reply is longer than the tool's support takes, in characters.
+    TextTooLong { what: String, limit: usize },
+    /// The feedback has more screenshots than the tool's support takes.
+    TooManyScreenshots { given: usize, limit: usize },
+    /// A screenshot is not an image: its content type, which its name's extension or its part says, is not `image/…`.
+    NotAnImage { name: String, content_type: String },
+    /// An operator read an inbox without naming whose: a user's inbox is named by `--user <id>`.
+    NoUser,
+    /// No ticket has this id.
+    NoTicket { ticket: i64 },
+    /// No message of the caller's inbox has this id: another user's is none of theirs.
+    NoMessage { message: i64 },
+    /// No attachment of a ticket has this id.
+    NoAttachment { attachment: i64 },
     /// No command has this method and path: every command is a `POST` to the path `<name> help api` lists.
     UnknownPath { method: String, path: String },
     /// The request's body is not a request of this tool, as JSON.
@@ -291,6 +312,38 @@ impl Refusal {
                 format!("the plan {plan} does not hold: {what}"),
                 "run the command again without --confirm for a new plan, read it, then confirm it with the same request".to_owned(),
             ),
+            Refusal::EmptyText { what } => (
+                format!("the {what} has no text"),
+                format!("write what the {what} says"),
+            ),
+            Refusal::TextTooLong { what, limit } => (
+                format!("the {what} is longer than {limit} characters"),
+                format!("write the {what} in at most {limit} characters"),
+            ),
+            Refusal::TooManyScreenshots { given, limit } => (
+                format!("the feedback has {given} screenshots, more than {limit}"),
+                format!("attach at most {limit}, those that show it best"),
+            ),
+            Refusal::NotAnImage { name, content_type } => (
+                format!("the screenshot {name} is {content_type}, not an image"),
+                "attach the screenshot as the PNG or JPEG the device saved".to_owned(),
+            ),
+            Refusal::NoUser => (
+                "an operator reads a user's inbox, and none was named".to_owned(),
+                "name the user with --user <id>".to_owned(),
+            ),
+            Refusal::NoTicket { ticket } => (
+                format!("no ticket has the id {ticket}"),
+                "run `<name> support tickets` for the tickets there are".to_owned(),
+            ),
+            Refusal::NoMessage { message } => (
+                format!("no message of this inbox has the id {message}"),
+                "run `<name> support inbox` for its messages".to_owned(),
+            ),
+            Refusal::NoAttachment { attachment } => (
+                format!("no attachment has the id {attachment}"),
+                "run `<name> support show --ticket <id>` for a ticket's attachments".to_owned(),
+            ),
             Refusal::UnknownPath { method, path } => (
                 format!("no command answers {method} {path}"),
                 format!("{METHOD} to one of the paths `<name> help api` lists"),
@@ -394,10 +447,12 @@ pub fn status_of(code: &str) -> u16 {
         "no_store_path" | "no_store_url" | "bad_listen" | "not_loopback" | "bad_proxy"
         | "bad_request" | "bad_file" | "bad_cap" | "bad_lease" | "bad_input" | "unknown_kind"
         | "unknown_version" | "unknown_field" | "unknown_role" => 400,
+        "empty_text" | "text_too_long" | "too_many_screenshots" | "not_an_image" | "no_user" => 400,
         "no_credential" | "bad_credential" | "credential_expired" | "refresh_reused" => 401,
         "forbidden" | "role_needed" | "reveal_forbidden" | "model_not_allowed" => 403,
         "too_large" => 413,
-        "unknown_path" | "no_such_job" | "no_plan" => 404,
+        "unknown_path" | "no_such_job" | "no_plan" | "no_ticket" | "no_message"
+        | "no_attachment" => 404,
         "store_newer" | "not_lost" | "job_ended" | "job_lost" | "lost_unrepeatable"
         | "job_cancelled" | "plan_used" | "plan_expired" | "plan_changed" => 409,
         "unreachable" | "bad_answer" => 502,

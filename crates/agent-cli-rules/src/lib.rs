@@ -50,6 +50,7 @@ topics! {
     Streams "streams",
     Sessions "sessions",
     Operators "operators",
+    Support "support",
     Alignment "alignment",
     EveryTool "every-tool",
     Tests "tests",

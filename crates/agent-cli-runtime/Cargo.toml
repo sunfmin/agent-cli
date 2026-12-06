@@ -1,7 +1,7 @@
 [package]
 name = "agent-cli-runtime"
 version = "0.1.0"
-description = "What every agent-cli tool would otherwise write again: its SQLite store (db) or its Postgres one (postgres), its HTTP server and client (serve), its jobs (jobs), its NDJSON streams (stream), its users' sessions (session), its operators (operators) and its reader of another command's answer (input)"
+description = "What every agent-cli tool would otherwise write again: its SQLite store (db) or its Postgres one (postgres), its HTTP server and client (serve), its jobs (jobs), its NDJSON streams (stream), its users' sessions (session), its operators (operators), its support (support) and its reader of another command's answer (input)"
 publish = false
 edition.workspace = true
 license.workspace = true
@@ -39,6 +39,13 @@ operators = ["operator-command", "serve", "dep:base64", "dep:getrandom", "dep:sh
 # The `operator` command, its answers and the client's headers alone,
 # without a store: what a client sends a server whose tool has `operators`.
 operator-command = ["dep:clap", "clap/derive", "dep:serde_json"]
+# Support: users' feedback and tickets, their inbox, and operators'
+# replies, planned first, in the tool's store, `db`'s or `postgres`'s,
+# which it takes beside it, with operators.
+support = ["support-command", "operators", "dep:base64"]
+# The `support` command and its answers alone, without a store: what a
+# client sends a server whose tool has `support`.
+support-command = ["operator-command", "files"]
 # The one reader of another command's answer, and the stamp its producer
 # prints it with.
 input = ["dep:serde_json"]
@@ -84,7 +91,7 @@ bench = false
 # tests/openapi, not the network.
 boon = "0.6"
 # Its own tests run with every feature, the test tool's included.
-agent-cli-runtime = { path = ".", features = ["db", "postgres", "cluster", "serve", "jobs", "stream", "input", "session", "operators"] }
+agent-cli-runtime = { path = ".", features = ["db", "postgres", "cluster", "serve", "jobs", "stream", "input", "session", "operators", "support"] }
 clap = { version = "4.5", features = ["derive"] }
 rusqlite = "=0.42.0"
 serde_json = "1"

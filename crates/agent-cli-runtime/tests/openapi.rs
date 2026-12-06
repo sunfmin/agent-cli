@@ -378,3 +378,43 @@ fn a_write_s_undo_is_an_array_or_null_with_no_null_branch_a_client_generator_dro
     null_branches(&openapi()["components"], "", &mut found);
     assert!(found.is_empty(), "notes: null branches at {found:?}");
 }
+
+/// A tool whose one command takes a file parameter given several times, one
+/// it may go without, and one it needs.
+#[derive(clap::Parser)]
+struct Filed {
+    #[command(subcommand)]
+    command: Feedback,
+}
+
+#[derive(clap::Subcommand)]
+enum Feedback {
+    /// Sends feedback.
+    Feedback {
+        #[arg(long)]
+        screenshot: Vec<agent_cli_runtime::file::FileArg>,
+        #[arg(long)]
+        diagnostics: Option<agent_cli_runtime::file::FileArg>,
+        #[arg(long)]
+        log: agent_cli_runtime::file::FileArg,
+    },
+}
+
+#[test]
+fn a_repeated_file_part_is_an_array_and_only_a_needed_one_is_required() {
+    let api = Api::new(&<Filed as clap::CommandFactory>::command(), &[]).repeating("screenshot", 3);
+    let document = api.openapi::<before::Request, Answer>(&[]);
+    let body = &document["paths"]["/feedback"]["post"]["requestBody"]["content"];
+    let schema = &body["multipart/form-data"]["schema"];
+    assert_eq!(schema["required"], json!(["request", "log"]));
+    let screenshot = &schema["properties"]["screenshot"];
+    assert_eq!(
+        (&screenshot["type"], &screenshot["maxItems"]),
+        (&json!("array"), &json!(3))
+    );
+    assert_eq!(
+        screenshot["items"]["contentMediaType"],
+        "application/octet-stream"
+    );
+    assert_eq!(schema["properties"]["diagnostics"]["type"], "string");
+}

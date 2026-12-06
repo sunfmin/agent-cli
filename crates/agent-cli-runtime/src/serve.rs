@@ -53,6 +53,9 @@ pub struct Api {
     streams: Vec<String>,
     /// The most bytes a file may be.
     file_limit: u64,
+    /// The file parameters given more than once, each with the most times
+    /// it may be: any other is given at most once.
+    repeats: Vec<(String, usize)>,
 }
 
 /// One command of the API.
@@ -63,6 +66,8 @@ struct Operation {
     line: String,
     /// The names of its file parameters, each its part's.
     files: Vec<String>,
+    /// Those of them it cannot run without.
+    required: Vec<String>,
 }
 
 impl Api {
@@ -84,6 +89,7 @@ impl Api {
             commands,
             streams: Vec::new(),
             file_limit: REQUEST_MAX,
+            repeats: Vec::new(),
         }
     }
 
@@ -93,6 +99,15 @@ impl Api {
     /// as soon as it has read past it.
     pub fn files_up_to(mut self, limit: u64) -> Api {
         self.file_limit = limit;
+        self
+    }
+
+    /// The same API, the file parameter `part` (`screenshot` of
+    /// `--screenshot`, a `Vec<FileArg>`) given up to `times` times, each
+    /// time a part of that name; a server refuses one more `bad_request`,
+    /// and its body's bound counts each.
+    pub fn repeating(mut self, part: &str, times: usize) -> Api {
+        self.repeats.push((part.to_owned(), times));
         self
     }
 
@@ -125,6 +140,26 @@ impl Api {
             .map_or(&[], |operation| &operation.files)
     }
 
+    /// The parts a body of the command at `path` may hold: each file
+    /// parameter's name, once for each time it may be given.
+    fn parts(&self, path: &str) -> Vec<String> {
+        let mut parts = Vec::new();
+        for part in self.files(path) {
+            for _ in 0..self.times(part) {
+                parts.push(part.clone());
+            }
+        }
+        parts
+    }
+
+    /// How many times the file parameter `part` may be given.
+    fn times(&self, part: &str) -> usize {
+        self.repeats
+            .iter()
+            .find(|(repeated, _)| repeated == part)
+            .map_or(1, |(_, times)| *times)
+    }
+
     /// `<name> help openapi`: the same paths as an OpenAPI 3.1 document. Its
     /// schemas are derived by `schemars` from the tool's types, `Q` its
     /// `Request` and `A` its `Answer`: each command's operation, its id the
@@ -155,12 +190,18 @@ impl Api {
             "content": { JSON: { "schema": { "$ref": "#/components/schemas/Refusal" } } },
         });
         let mut paths = Map::new();
-        for Operation { path, line, files } in &self.commands {
+        for Operation {
+            path,
+            line,
+            files,
+            required,
+        } in &self.commands
+        {
             let content = if self.is_stream(path) { NDJSON } else { JSON };
             let body = if files.is_empty() {
                 json!({ content: { "schema": request } })
             } else {
-                self.multipart(&request, files)
+                self.multipart(&request, files, required)
             };
             let operation = json!({
                 "operationId": path,
@@ -185,25 +226,32 @@ impl Api {
         })
     }
 
-    /// The request body of a command whose file parameters are `files`:
-    /// `request`, the `Request` as JSON, and each file, its bytes.
-    fn multipart(&self, request: &impl Serialize, files: &[String]) -> Value {
+    /// The request body of a command whose file parameters are `files`, of
+    /// which `required` it cannot run without: `request`, the `Request` as
+    /// JSON, and each file, its bytes.
+    fn multipart(&self, request: &impl Serialize, files: &[String], required: &[String]) -> Value {
         let mut properties = Map::new();
         properties.insert(REQUEST_PART.to_owned(), json!(request));
         for part in files {
+            let times = self.times(part);
             let description = format!(
                 "The file of --{part}, at most {} bytes; its part's filename and Content-Type are the file's.",
                 self.file_limit
             );
-            let schema = json!({
-                "type": "string",
-                "contentMediaType": OCTETS,
-                "description": description,
-            });
+            let file = json!({ "type": "string", "contentMediaType": OCTETS });
+            let schema = if times > 1 {
+                let description =
+                    format!("{description} Up to {times} parts of this name, one for each file.");
+                json!({ "type": "array", "items": file, "maxItems": times, "description": description })
+            } else {
+                let mut file = file;
+                file["description"] = json!(description);
+                file
+            };
             properties.insert(part.clone(), schema);
         }
         let required: Vec<&str> = std::iter::once(REQUEST_PART)
-            .chain(files.iter().map(String::as_str))
+            .chain(required.iter().map(String::as_str))
             .collect();
         json!({ MULTIPART: {
             "schema": { "type": "object", "required": required, "properties": properties },
@@ -248,11 +296,20 @@ fn walk<'a>(
     if !command.has_subcommands() {
         let about = command.get_about().map(ToString::to_string);
         let line = about.as_deref().and_then(|about| about.lines().next());
-        let files = command.get_arguments().filter(|arg| file::is_file_arg(arg));
+        let files: Vec<_> = command
+            .get_arguments()
+            .filter(|arg| file::is_file_arg(arg))
+            .collect();
+        let named = |arg: &&clap::Arg| arg.get_id().to_string();
         commands.push(Operation {
             path,
             line: line.unwrap_or_default().to_owned(),
-            files: files.map(|arg| arg.get_id().to_string()).collect(),
+            files: files.iter().map(named).collect(),
+            required: files
+                .iter()
+                .filter(|arg| arg.is_required_set())
+                .map(named)
+                .collect(),
         });
         return;
     }
@@ -756,12 +813,12 @@ fn served<Au: Authenticator, Q: DeserializeOwned, A>(
     let content_type = Headers(request.headers())
         .get("Content-Type")
         .map(str::to_owned);
-    let (length, files) = (request.body_length(), api.files(request.url()));
+    let (length, files) = (request.body_length(), api.parts(request.url()));
     let (json, parts) = multipart::read(
         request.as_reader(),
         content_type.as_deref(),
         length,
-        files,
+        &files,
         api.file_limit,
     )?;
     let request = file::receiving(parts, || serde_json::from_slice(&json)).map_err(bad_request)?;

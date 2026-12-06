@@ -25,6 +25,9 @@ use agent_cli_runtime::operator::{self, Confirm, Needs, Operated, OperatorComman
 // {{#session}}
 use agent_cli_runtime::session::{self, SessionCommand};
 // {{/session}}
+// {{#support}}
+use agent_cli_runtime::support::{self, SupportRequest};
+// {{/support}}
 // {{#db|postgres|serve|stream}}
 use agent_cli_runtime::{Outcome, Refused};
 // {{/db|postgres|serve|stream}}
@@ -45,18 +48,39 @@ pub const SERVER: &str = "{{env}}SERVER";
 /// `--token` does.
 pub const TOKEN: &str = "{{env}}TOKEN";
 // {{/session}}
+// {{#support}}
+
+/// The most feedback takes, which the binary reads its files with and the
+/// server holds it to: the runtime's limits, which a tool may lower
+/// (`agent-cli help support`).
+pub const SUPPORT: support::Limits = support::LIMITS;
+// {{/support}}
 // {{#db|postgres}}
 
 /// The store's schema, as its migration steps: step `n` takes it from
 /// version `n - 1` to `n`. Only ever appended: a store past a step never
 /// runs it again.
 // {{#db}}
-pub const STEPS: &[&str] =
-    &["CREATE TABLE entry (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE)"];
+pub const STEPS: &[&str] = &[
+    // The pattern's table.
+    "CREATE TABLE entry (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE)",
+    // {{#support}}
+    // The queue of support's replies to push, which the service's `Push`
+    // writes in each reply's transaction.
+    "CREATE TABLE push (id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, message INTEGER NOT NULL, text TEXT NOT NULL)",
+    // {{/support}}
+];
 // {{/db}}
 // {{#postgres}}
-pub const STEPS: &[&str] =
-    &["CREATE TABLE entry (id bigint PRIMARY KEY, text text NOT NULL UNIQUE)"];
+pub const STEPS: &[&str] = &[
+    // The pattern's table.
+    "CREATE TABLE entry (id bigint PRIMARY KEY, text text NOT NULL UNIQUE)",
+    // {{#support}}
+    // The queue of support's replies to push, which the service's `Push`
+    // writes in each reply's transaction.
+    "CREATE TABLE push (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, user_id text NOT NULL, message bigint NOT NULL, text text NOT NULL)",
+    // {{/support}}
+];
 // {{/postgres}}
 // {{/db|postgres}}
 
@@ -113,6 +137,10 @@ pub enum Request {
     /// `{{name}} operator <verb>`.
     Operator(OperatorCommand),
     // {{/operators}}
+    // {{#support}}
+    /// `{{name}} support <verb>`.
+    Support(SupportRequest),
+    // {{/support}}
 }
 // {{#operators}}
 
@@ -144,6 +172,9 @@ impl Operated for Request {
             Request::Session(_) | Request::Whoami => Needs::read(reader),
             // {{/session}}
             Request::Operator(command) => command.needs(),
+            // {{#support}}
+            Request::Support(request) => request.needs(),
+            // {{/support}}
         }
     }
 
@@ -151,6 +182,9 @@ impl Operated for Request {
         match self {
             Request::Purge { confirm, .. } => confirm.take(),
             Request::Operator(command) => command.confirm(),
+            // {{#support}}
+            Request::Support(request) => request.confirm(),
+            // {{/support}}
             _ => None,
         }
     }
@@ -186,6 +220,11 @@ pub enum Answer {
     /// An `operator` command's answer, and an irreversible command's plan:
     /// ahead of any variant that would read its JSON.
     Operator(operator::Reply),
+    // {{#support}}
+    /// A `support` command's answer, ahead of any variant that would read
+    /// its JSON.
+    Support(support::Reply),
+    // {{/support}}
     /// `purge`'s answer, and its plan: the entry it removed for good, or
     /// would, and why it cannot be undone.
     Purged {
@@ -550,6 +589,14 @@ impl From<operator::Reply> for Answer {
     }
 }
 // {{/operators}}
+// {{#support}}
+
+impl From<support::Reply> for Answer {
+    fn from(reply: support::Reply) -> Answer {
+        Answer::Support(reply)
+    }
+}
+// {{/support}}
 // {{#session}}
 
 impl From<session::Reply> for Answer {

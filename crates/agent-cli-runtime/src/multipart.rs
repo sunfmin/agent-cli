@@ -56,7 +56,8 @@ fn quoted(value: &str) -> String {
 
 /// A request's body, its content type `content_type` and its length
 /// `length` when it says one: the `Request`'s JSON, and each file of the
-/// parts named in `files`, at most `limit` bytes each.
+/// parts named in `files`, a name once for each time its part may be sent,
+/// at most `limit` bytes each.
 pub(crate) fn read(
     body: &mut dyn Read,
     content_type: Option<&str>,
@@ -181,6 +182,15 @@ impl Reader<'_> {
             let (cap, what) = if part.name == REQUEST_PART {
                 (REQUEST_MAX, "the request's JSON".to_owned())
             } else if files.contains(&part.name) {
+                let given = read
+                    .iter()
+                    .filter(|file: &&File| file.part == part.name)
+                    .count();
+                let times = files.iter().filter(|file| **file == part.name).count();
+                if given >= times {
+                    let message = format!("the file {} is sent more than {times} times", part.name);
+                    return Err(bad(&message));
+                }
                 (limit, format!("the file {}", part.name))
             } else {
                 let message = format!("the command has no file parameter {}", part.name);

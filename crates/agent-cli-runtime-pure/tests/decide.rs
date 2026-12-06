@@ -180,6 +180,20 @@ fn every_refusal() -> Vec<Refusal> {
             plan: s(),
             what: s(),
         },
+        Refusal::EmptyText { what: s() },
+        Refusal::TextTooLong {
+            what: s(),
+            limit: 4000,
+        },
+        Refusal::TooManyScreenshots { given: 6, limit: 5 },
+        Refusal::NotAnImage {
+            name: s(),
+            content_type: s(),
+        },
+        Refusal::NoUser,
+        Refusal::NoTicket { ticket: 1 },
+        Refusal::NoMessage { message: 1 },
+        Refusal::NoAttachment { attachment: 1 },
         Refusal::UnknownPath {
             method: s(),
             path: s(),
@@ -247,8 +261,9 @@ fn every_refusal_has_its_code_status_message_and_fix() {
         statuses,
         [
             409, 400, 400, 500, 400, 500, 400, 400, 503, 401, 401, 401, 403, 401, 500, 500, 403,
-            400, 403, 403, 500, 404, 409, 409, 409, 404, 400, 413, 400, 502, 502, 404, 409, 409,
-            409, 409, 409, 400, 400, 499, 400, 400, 400, 400
+            400, 403, 403, 500, 404, 409, 409, 409, 400, 400, 400, 400, 400, 404, 404, 404, 404,
+            400, 413, 400, 502, 502, 404, 409, 409, 409, 409, 409, 400, 400, 499, 400, 400, 400,
+            400
         ]
     );
     assert_eq!(status_of("a_tool_s_own"), 500);
@@ -284,6 +299,14 @@ fn every_refusal_has_its_code_status_message_and_fix() {
             "the plan s was confirmed once already | run the command again without --confirm for a new plan, if it is to run again",
             "the plan s expired before it was confirmed | run the command again without --confirm for a new plan, read it, then confirm it",
             "the plan s does not hold: s | run the command again without --confirm for a new plan, read it, then confirm it with the same request",
+            "the s has no text | write what the s says",
+            "the s is longer than 4000 characters | write the s in at most 4000 characters",
+            "the feedback has 6 screenshots, more than 5 | attach at most 5, those that show it best",
+            "the screenshot s is s, not an image | attach the screenshot as the PNG or JPEG the device saved",
+            "an operator reads a user's inbox, and none was named | name the user with --user <id>",
+            "no ticket has the id 1 | run `<name> support tickets` for the tickets there are",
+            "no message of this inbox has the id 1 | run `<name> support inbox` for its messages",
+            "no attachment has the id 1 | run `<name> support show --ticket <id>` for a ticket's attachments",
             "no command answers s s | POST to one of the paths `<name> help api` lists",
             "the request is not one this tool reads: s | send the request the tool's own client sends: run the same command with --server",
             "s is larger than the 9 bytes it may be | give one of at most 9 bytes",

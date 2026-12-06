@@ -77,7 +77,7 @@ What a command answers, the JSON object it prints and the body of its HTTP respo
 _Avoid_: response, result
 
 **Capability**:
-One of `db`, `postgres`, `serve`, `jobs`, `stream`, `session`, `operators`: what a tool chooses beyond the core, recorded in the tool's agent-cli.toml.
+One of `db`, `postgres`, `serve`, `jobs`, `stream`, `session`, `operators`, `support`: what a tool chooses beyond the core, recorded in the tool's agent-cli.toml.
 _Avoid_: plugin, module, extension
 
 **Job**:
@@ -111,6 +111,18 @@ _Avoid_: preview, dry run (a write's own flag)
 **Personal field**:
 A field of an answer that holds personal information, marked so in its type's JSON Schema (`x-personal`, its kind): a server masks it before the answer leaves, unless an operator whose role may reveal it asks, and that call is a row of the audit.
 _Avoid_: PII, sensitive field, secret (a credential, which no answer carries)
+
+**Ticket**:
+A user's feedback: open, answered or closed.
+_Avoid_: issue
+
+**Inbox**:
+A user's replies and system messages, kept by the backend.
+_Avoid_: notifications
+
+**Push**:
+A reply sent by the tool to a user's devices, queued as it commits.
+_Avoid_: callback
 
 **Event**:
 One line of a stream before its answer, `{"event": …}`; a job's events are rows of its database.
@@ -157,5 +169,5 @@ A capability's code in the skeleton that is not the tool's own, such as `db`'s t
 _Avoid_: sample, example, demo
 
 **Sample**:
-The skeleton as `agent-cli new demo` writes it, whose own gate this repo's gate runs: the bare sample, with no capability, the full sample on each store, `--with db,serve,jobs,stream` and `--with postgres,serve,jobs,stream,session,operators`, and the in-repo sample, `--in-repo --with db,serve` in a scratch repository's `server/`.
+The skeleton as `agent-cli new demo` writes it, whose own gate this repo's gate runs: the bare sample, with no capability, the full sample on each store, `--with db,serve,jobs,stream,support` and `--with postgres,serve,jobs,stream,session,operators,support`, and the in-repo sample, `--in-repo --with db,serve` in a scratch repository's `server/`.
 _Avoid_: example, fixture

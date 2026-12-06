@@ -52,6 +52,17 @@ const KEYS: (&str, &str) = (
 /// The environment variable that holds the operator's credential a client
 /// sends.
 const OPERATOR_TOKEN: &str = "{{env}}OPERATOR_TOKEN";
+// {{#session}}
+
+/// `command` run with no operator's credential, as a user's client: none
+/// in its environment, and no `optokens` on its `PATH`, where the client
+/// would look for one next, which takes seconds to find none on a host
+/// that has it.
+fn without_operator(mut command: Command) -> Command {
+    command.env_remove(OPERATOR_TOKEN).env("PATH", "");
+    command
+}
+// {{/session}}
 // {{/operators}}
 // {{#db}}
 
@@ -211,7 +222,12 @@ fn add_with_dry_run_answers_the_write_and_writes_nothing() {
     let export = || {
         let (answer, code) = run(binary(&store, &["db", "export"]));
         assert_eq!(code, 0, "{answer}");
+        // {{^support}}
         assert_eq!(answer["version"], 1, "{answer}");
+        // {{/support}}
+        // {{#support}}
+        assert_eq!(answer["version"], 2, "{answer}");
+        // {{/support}}
         assert!(answer["tables"]["entry"].is_array(), "{answer}");
         answer
     };
@@ -424,8 +440,7 @@ fn a_refresh_token_used_twice_ends_its_session() {
         // Without an operator's credential, the caller is the user its
         // access token names: the server takes either.
         let access = next["access"].as_str().expect("its access token");
-        let mut user = binary(&store, &["whoami", "--token", access]);
-        user.env_remove(OPERATOR_TOKEN);
+        let user = without_operator(binary(&store, &["whoami", "--token", access]));
         let whoami = serde_json::json!({ "whoami": { "user": "ada" } });
         assert_eq!(run(user), (whoami, 0));
     }
@@ -516,6 +531,194 @@ fn a_role_below_what_a_command_needs_is_refused() {
     assert_eq!(as_reader(&["doctor"]).1, 0, "a reader may read");
 }
 // {{/operators}}
+// {{#support}}
+
+/// A name of this run's own: a server's store is shared by every test.
+fn unique(name: &str) -> String {
+    let nanos = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+    format!("{name}-{}-{nanos}", std::process::id())
+}
+
+/// A user's access token, its session issued by the operator of the
+/// credential `gate.sh` issued, whose role may log a user in.
+fn session(store: &Store, user: &str) -> String {
+    let (issued, code) = run(binary(store, &["login", "--user", user]));
+    assert_eq!(code, 0, "{issued}");
+    issued["access"]
+        .as_str()
+        .expect("its access token")
+        .to_owned()
+}
+
+/// The binary run as the user whose access token is `access`, with no
+/// operator's credential.
+fn as_user(store: &Store, access: &str, args: &[&str]) -> (serde_json::Value, i32) {
+    run(without_operator(binary(
+        store,
+        &[args, &["--token", access]].concat(),
+    )))
+}
+
+/// `user`'s inbox, as they read it.
+fn inbox(store: &Store, access: &str) -> serde_json::Value {
+    let (inbox, code) = as_user(store, access, &["support", "inbox"]);
+    assert_eq!(code, 0, "{inbox}");
+    inbox
+}
+
+/// The pushes the tool's `push` table holds for `user`.
+fn pushes(store: &Store, user: &str) -> usize {
+    let (export, code) = run(binary(store, &["db", "export"]));
+    assert_eq!(code, 0, "{export}");
+    let rows = export["tables"]["push"].as_array().expect("the pushes");
+    rows.iter().filter(|row| row["user_id"] == user).count()
+}
+
+/// `user`'s feedback, with two screenshots and a diagnostics file: the
+/// ticket it opened.
+fn feedback(store: &Store, access: &str, text: &str) -> i64 {
+    let dir = std::env::temp_dir().join(unique("feedback"));
+    std::fs::create_dir_all(&dir).expect("the files' directory");
+    let file = |name: &str, bytes: &[u8]| {
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).expect("a file");
+        path.to_str().expect("a UTF-8 path").to_owned()
+    };
+    let (one, two) = (
+        file("one.png", b"\x89PNG one"),
+        file("two.png", b"\x89PNG two"),
+    );
+    let log = file("log.txt", b"the app's log");
+    let args = ["support", "feedback", "--text", text, "--screenshot", &one];
+    let args = [&args[..], &["--screenshot", &two, "--diagnostics", &log]].concat();
+    let (submitted, code) = as_user(store, access, &args);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(code, 0, "{submitted}");
+    assert_eq!(submitted["attachments"], 3, "{submitted}");
+    submitted["submitted"].as_i64().expect("its ticket")
+}
+
+#[test]
+fn a_reply_is_planned_then_reaches_the_inbox_and_the_push_once() {
+    if std::env::var_os("{{env}}SERVER").is_none() {
+        // In this process the caller is this machine's operator: a user's
+        // feedback and inbox are a server's, which reads their session.
+        return;
+    }
+    let store = Store::new("support-reply");
+    let ada = unique("ada");
+    let access = session(&store, &ada);
+    let text = unique("the scale reads twice");
+    let ticket = feedback(&store, &access, &text).to_string();
+
+    // A reader sees what the user gave masked.
+    let reader = unique("reader");
+    let issue = [
+        "operator",
+        "issue",
+        "--operator",
+        &reader,
+        "--role",
+        "reader",
+    ];
+    let (issued, code) = run(binary(&store, &issue));
+    assert_eq!(code, 0, "{issued}");
+    let mut show = binary(&store, &["support", "show", "--ticket", &ticket]);
+    show.env(OPERATOR_TOKEN, issued["token"].as_str().expect("its token"));
+    let (shown, code) = run(show);
+    assert_eq!(code, 0, "{shown}");
+    assert_eq!(shown["ticket"]["text"], "[redacted]", "{shown}");
+    assert_eq!(
+        shown["ticket"]["attachments"].as_array().map(Vec::len),
+        Some(3)
+    );
+
+    // Without --confirm, a reply answers its plan: no inbox, no push.
+    let reply = [
+        "support",
+        "reply",
+        "--ticket",
+        &ticket,
+        "--text",
+        "Fixed in 1.2",
+    ];
+    let (planned, code) = run(binary(&store, &reply));
+    assert_eq!(
+        (planned["changed"].as_bool(), code),
+        (Some(false), 0),
+        "{planned}"
+    );
+    assert_eq!(planned["plan"]["user"], ada.as_str(), "{planned}");
+    let empty = serde_json::json!({ "messages": [], "unread": 0 });
+    assert_eq!(inbox(&store, &access), empty);
+    assert_eq!(pushes(&store, &ada), 0, "a plan queued a push");
+
+    // With it, the reply reaches the inbox once and the push once.
+    let plan = planned["plan_id"].as_str().expect("its plan's id");
+    let confirm = [&reply[..], &["--confirm", plan]].concat();
+    assert_eq!(run(binary(&store, &confirm)), (planned["plan"].clone(), 0));
+    let again = run(binary(&store, &confirm));
+    assert_eq!(refusal(&again), (serde_json::json!("plan_used"), 1));
+    let inbox = inbox(&store, &access);
+    let messages = inbox["messages"].as_array().expect("its messages");
+    assert_eq!(messages.len(), 1, "{inbox}");
+    assert_eq!(messages[0]["kind"], "reply", "{inbox}");
+    assert_eq!(messages[0]["text"], "Fixed in 1.2", "{inbox}");
+    assert_eq!(pushes(&store, &ada), 1);
+}
+
+#[test]
+fn a_user_reads_only_their_own_inbox_and_its_read_state_is_kept() {
+    if std::env::var_os("{{env}}SERVER").is_none() {
+        // A user's inbox is a server's: see the test above.
+        return;
+    }
+    let store = Store::new("support-inbox");
+    let (ada, bob) = (unique("ada"), unique("bob"));
+    let (access, other) = (session(&store, &ada), session(&store, &bob));
+    let ticket = feedback(&store, &access, "it crashes").to_string();
+    let reply = [
+        "support",
+        "reply",
+        "--ticket",
+        &ticket,
+        "--text",
+        "Look again",
+    ];
+    let (planned, _) = run(binary(&store, &reply));
+    let plan = planned["plan_id"].as_str().expect("its plan's id");
+    let (_, code) = run(binary(&store, &[&reply[..], &["--confirm", plan]].concat()));
+    assert_eq!(code, 0);
+    let message = inbox(&store, &access)["messages"][0]["id"].to_string();
+
+    // Another user reads no inbox but their own, nor marks its message.
+    let theirs = as_user(&store, &other, &["support", "inbox", "--user", &ada]);
+    assert_eq!(refusal(&theirs), (serde_json::json!("forbidden"), 1));
+    let mark = ["support", "read", "--message", &message];
+    let marked = as_user(&store, &other, &mark);
+    assert_eq!(refusal(&marked), (serde_json::json!("no_message"), 1));
+    assert_eq!(inbox(&store, &other)["unread"], 0);
+
+    // Its user marks it read: kept, and the unread count follows.
+    assert_eq!(inbox(&store, &access)["unread"], 1);
+    let (read, code) = as_user(&store, &access, &mark);
+    assert_eq!((read["changed"].as_bool(), code), (Some(true), 0), "{read}");
+    let after = inbox(&store, &access);
+    assert_eq!(
+        (
+            after["unread"].clone(),
+            after["messages"][0]["read"].clone()
+        ),
+        (serde_json::json!(0), serde_json::json!(true))
+    );
+    let (again, code) = as_user(&store, &access, &mark);
+    assert_eq!(
+        (again["changed"].as_bool(), code),
+        (Some(false), 0),
+        "{again}"
+    );
+}
+// {{/support}}
 // {{#serve}}
 
 /// Only a build with `serve` or `remote` has the HTTP API: `gate.sh` runs it

@@ -63,6 +63,16 @@
 //! - `operator-command` (in `operators`): the command, its answers,
 //!   [`operator::Operated`], [`operator::Reveal`] and [`operator::headers`],
 //!   the client's credential and model, alone, with no store, for a client build.
+//! - `support` (beside `db` or `postgres`, `serve` and `operators`):
+//!   [`support::Support`], a tool's support in the store: a user's
+//!   feedback, with its screenshots and diagnostics as files, opens a
+//!   ticket; the operators list, show, reply to and close tickets; a reply,
+//!   irreversible and so planned first, is a message of the user's inbox,
+//!   beside the tool's own system messages ([`support::Support::notify`]),
+//!   and its push is queued by the tool's own [`support::Push`], inside the
+//!   reply's transaction; what the user gave is marked personal.
+//! - `support-command` (in `support`): [`support::SupportCommand`], its
+//!   request and its answers alone, with no store, for a client build.
 //! - `input`: [`input::read`], the one reader of another command's answer,
 //!   given as a file or on stdin: its type the producing command's answer,
 //!   its kind and version admitted and every field known, or refused;
@@ -104,6 +114,8 @@ pub mod serve;
 pub mod session;
 #[cfg(feature = "stream")]
 pub mod stream;
+#[cfg(feature = "support-command")]
+pub mod support;
 #[cfg(any(feature = "session", feature = "operators"))]
 mod token;
 
