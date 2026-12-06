@@ -1,0 +1,28 @@
+{
+  "tree": "86d1a57578c3629eccffe8adf574d2cc4c5003f2+a94b88dac28f845c",
+  "picker": "codex:01a24998-3bd1-7311-a2e4-758a566086e3:default",
+  "author": "claude-code:5b50672c-bc2e-5051-bf61-85c435028fe9:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime-pure/src/support.rs:25:20: replace * with +",
+        "why": "The tests use tiny files or lowered limits, so they may miss a regression that shrinks the default from 8 MiB to 9 KiB.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/support.rs:80:26: replace > with >= in admits_files",
+        "why": "The tests accept two screenshots and refuse six, leaving acceptance of exactly five unchecked.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/support.rs:87:23: replace > with >= in admits_files",
+        "why": "The tests cover files below and above the byte limit, leaving acceptance of a file exactly at the limit unchecked.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 267
+}
