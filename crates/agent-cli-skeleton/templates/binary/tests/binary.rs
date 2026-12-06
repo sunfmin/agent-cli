@@ -9,9 +9,14 @@
 // {{#postgres}}
 use agent_cli_runtime::cluster::Cluster;
 // {{/postgres}}
-// {{#db|postgres|stream}}
+// {{^db|postgres}}
+// {{#stream}}
 use std::io::Write;
-// {{/db|postgres|stream}}
+// {{/stream}}
+// {{/db|postgres}}
+// {{#db|postgres}}
+use std::io::{BufRead, BufReader, Write};
+// {{/db|postgres}}
 // {{#db}}
 use std::path::PathBuf;
 // {{/db}}
@@ -322,7 +327,9 @@ fn get_reads_add_s_answer_and_refuses_another_kind() {
     let added = String::from_utf8(output.stdout).expect("stdout is UTF-8");
     let (got, code) = lines(binary(&store, &["get", "-"]), &added);
     let added: serde_json::Value = serde_json::from_str(&added).expect("add's answer");
-    let entry = serde_json::json!({ "id": added["id"], "text": text });
+    let cursor = got[0]["cursor"].clone();
+    assert!(cursor.is_string(), "{got:?}");
+    let entry = serde_json::json!({ "id": added["id"], "text": text, "cursor": cursor });
     assert_eq!((got, code), (vec![entry], 0), "{added}");
     let other =
         serde_json::json!({ "kind": "other.added", "version": 1, "id": 1, "changed": true });
@@ -333,6 +340,151 @@ fn get_reads_add_s_answer_and_refuses_another_kind() {
         (serde_json::json!("unknown_kind"), 1),
         "{refused:?}"
     );
+}
+
+/// Whether these tests run on a server, whose store every test shares.
+fn served() -> bool {
+    std::env::var_os("{{env}}SERVER").is_some()
+}
+
+/// `changes`'s answer to `args`, its changes of entry `id` alone: each
+/// `(from, to)`.
+fn changes_of(
+    store: &Store,
+    args: &[&str],
+    id: &serde_json::Value,
+) -> (serde_json::Value, Vec<serde_json::Value>) {
+    let (answer, code) = run(binary(store, &[&["changes"][..], args].concat()));
+    assert_eq!(code, 0, "{answer}");
+    let changes = answer["changes"].as_array().expect("its changes");
+    let id = id.to_string();
+    let ours = changes
+        .iter()
+        .filter(|change| change["kind"] == "entry" && change["id"] == id.as_str())
+        .map(|change| serde_json::json!([change["from"], change["to"]]))
+        .collect();
+    (answer, ours)
+}
+
+#[test]
+fn a_read_answers_its_cursor_and_changes_since_it_answers_each_write_after_once() {
+    let store = Store::new("changes");
+    let nanos = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+    let text = format!("changes-{}-{nanos}", std::process::id());
+    let (exported, code) = run(binary(&store, &["db", "export"]));
+    assert_eq!(code, 0, "{exported}");
+    let before = exported["cursor"]
+        .as_str()
+        .expect("export's cursor")
+        .to_owned();
+    // A dry run, a write and a write that changed nothing: only the
+    // write appends a change.
+    run(binary(&store, &["add", "--dry-run", &text]));
+    let (added, code) = run(binary(&store, &["add", &text]));
+    assert_eq!(code, 0, "{added}");
+    let (again, _) = run(binary(&store, &["add", &text]));
+    assert_eq!(again["changed"], false, "{again}");
+    let id = added["id"].clone();
+    let entry = serde_json::json!({ "id": id, "text": text });
+    let (since_export, ours) = changes_of(&store, &["--since", &before], &id);
+    assert_eq!(ours, [serde_json::json!([null, entry])], "{since_export}");
+
+    // A read, then a write after it: `changes --since` the read's cursor
+    // answers that write, and `--since` its own cursor none of it.
+    let added = serde_json::json!({ "kind": ADDED, "version": 1, "id": id, "changed": false });
+    let (got, code) = lines(binary(&store, &["get", "-"]), &added.to_string());
+    assert_eq!(code, 0, "{got:?}");
+    let read = got[0]["cursor"].as_str().expect("get's cursor").to_owned();
+    let id_arg = id.to_string();
+    run(binary(&store, &["remove", "--dry-run", &id_arg]));
+    let (removed, code) = run(binary(&store, &["remove", &id_arg]));
+    assert_eq!((removed["changed"].as_bool(), code), (Some(true), 0));
+    let (page, ours) = changes_of(&store, &["--since", &read, "--kind", "entry"], &id);
+    assert_eq!(ours, [serde_json::json!([entry, null])], "{page}");
+    let cursor = page["cursor"].as_str().expect("its cursor");
+    let (next, ours) = changes_of(&store, &["--since", cursor], &id);
+    assert!(ours.is_empty(), "{next}");
+    if !served() {
+        assert_eq!(page["changes"].as_array().map(Vec::len), Some(1), "{page}");
+        assert_eq!(next["changes"], serde_json::json!([]), "{next}");
+    }
+    let (refused, code) = run(binary(&store, &["changes", "--since", "soon"]));
+    assert_eq!(
+        (refused["faults"][0]["code"].clone(), code),
+        (serde_json::json!("bad_cursor"), 1)
+    );
+}
+
+#[test]
+fn changes_follow_prints_a_write_within_a_poll_and_its_reader_ends_it() {
+    let store = Store::new("follow");
+    let nanos = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+    let text = format!("follow-{}-{nanos}", std::process::id());
+    let (exported, _) = run(binary(&store, &["db", "export"]));
+    let since = exported["cursor"].as_str().expect("export's cursor");
+    let mut child = binary(
+        &store,
+        &["changes", "--follow", "--kind", "entry", "--since", since],
+    )
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .expect("the binary runs");
+    let (sent, received) = std::sync::mpsc::channel();
+    let stdout = BufReader::new(child.stdout.take().expect("its stdout"));
+    let reader = std::thread::spawn(move || {
+        for line in stdout.lines() {
+            let line: serde_json::Value =
+                serde_json::from_str(&line.expect("a line")).expect("a JSON line");
+            if sent.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let (added, code) = run(binary(&store, &["add", &text]));
+    assert_eq!(code, 0, "{added}");
+    let written = std::time::Instant::now();
+    let id = added["id"].to_string();
+    let event = loop {
+        let line = received
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("a change within 10 s");
+        if line["event"]["id"] == id.as_str() {
+            break line;
+        }
+    };
+    // Read every 20 ms: a second is many polls, and a server's round trip.
+    assert!(
+        written.elapsed() < std::time::Duration::from_secs(1),
+        "{:?}",
+        written.elapsed()
+    );
+    assert_eq!(
+        event["event"]["to"],
+        serde_json::json!({ "id": added["id"], "text": text })
+    );
+    // Its reader closes it, as `| head -1` does: it stops at the change
+    // it cannot print, quietly. The reader's thread closes its end once it
+    // reads a line no one takes: a change each 100 ms comes to both.
+    drop(received);
+    let start = std::time::Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("its status") {
+            break status;
+        }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(30),
+            "still running"
+        );
+        let next = format!("{text}-{}", start.elapsed().as_millis());
+        run(binary(&store, &["add", &next]));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    reader.join().expect("the reader ends");
+    let mut stderr = String::new();
+    std::io::Read::read_to_string(&mut child.stderr.take().expect("its stderr"), &mut stderr)
+        .expect("stderr is read");
+    assert_eq!((status.code(), stderr.as_str()), (Some(1), ""));
 }
 // {{/db|postgres}}
 // {{#jobs}}

@@ -15,6 +15,19 @@ A tool chooses one store when it is built: `db`, SQLite, for a tool whose data l
 - A store at a version newer than the binary knows is refused: `store_newer`, its fix to upgrade the tool. It is never written by an older binary.
 - Steps are only appended: a released step is never edited, since stores already past it will not run it again.
 
+## Changes
+
+A store keeps what its writes changed, and anyone reads it from a cursor on: a caller that must notice a change, an agent waiting for one or a GUI showing it at once, follows the changes instead of reading the whole store again and again.
+
+- A write that changed something (`"changed": true`) appends, in its own transaction, one row per thing it changed to the runtime's table `changes`: `{cursor, at, kind, id, from, to}`, `kind` the tool's name for the thing (`entry`), `id` its id as text, `from` and `to` its JSON before and after, `null` for one created or deleted, its personal fields masked as answers mask them ([operators](help:operators)). With the runtime: `changes::Edit::of::<T>(kind, id, from, to)`, masked by the marks of `T`, then `transaction.append(&[edit])` (`changes::Log`, on either driver's transaction). A write that changed nothing (`"changed": false`) and a `--dry-run` append nothing, and a reader never sees a change whose write did not commit.
+- The cursor is opaque: a string the tool hands out and takes back, which a caller never compares or parses. On the table `changes` it is the row's `seq`, which only grows, as text.
+- A read answers the store's cursor beside its data, read in the same transaction (`Log::cursor`; on Postgres the read's transaction is `REPEATABLE READ`, one snapshot for both): the skeleton's `get` and `db export` do. A caller reads once whole, then `changes --since` that cursor, missing no change and seeing none twice.
+- `<name> changes [--since <cursor>] [--kind <kind>] [--limit N]` answers `{"changes": […], "cursor"}`: the changes after the cursor, oldest first, at most 100 unless `--limit` says, and the cursor to pass next; with no `--since`, every change kept. With `--follow` it is a stream ([streams](help:streams)): one event per change as its write commits, read every 20 ms as `job follow` reads, no daemon; its reader ends it, `closed` at the next change it cannot print. Served, `/changes` is a stream path of `help api`. Every tool with a store has it, answered by `changes::Changes`; the runtime's `db` and `postgres` bring `stream` for it.
+- Changes are kept 7 days, unless the store's config says otherwise (`changes.retention_days` of `runtime_config`, `Log::retain`). A write prunes those older as it appends; no daemon does. A `--since` older than what is kept is refused `cursor_expired`, its fix to read the store whole again and take that read's cursor.
+- On Postgres, sequence values commit out of order: a reader past seq N+1 would skip an N that commits after it read. So an append first takes the table's lock, `LOCK TABLE changes IN EXCLUSIVE MODE`, held to its commit, and changes commit in the order of their seqs; readers do not wait for it. On SQLite the one writer orders them.
+- A tool whose store is an append-only log keeps no table `changes`: its log is its changes, each event one change, `{cursor, at, kind, id, event, data}`, the event's type and data in place of `from` and `to`, its cursor the log's position. A log never pruned never answers `cursor_expired`. Every change has `cursor`, `at`, `kind` and `id`.
+- Only the store's changes are recorded: files and other CLIs are the world, not the tool's ([state](help:state)). The runtime's own tables, of jobs, sessions, operators and support, append none: a job has `job follow`, and an operator's write its row of the audit.
+
 ## Export
 
 The schema is declared in code, and a `db` command answers the whole store as JSON (`<name> db export`), so the database is never a file only this tool understands.

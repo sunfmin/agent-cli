@@ -1,4 +1,5 @@
-//! Masking an answer's personal fields, and in its audit row its secrets:
+//! Masking the personal fields of an answer, and of a change's `from` and
+//! `to` ([`crate::changes`]), and in an audit row its secrets:
 //! the fields its type marks [`PERSONAL`] or [`SECRET`] in its JSON Schema,
 //! found by walking that schema beside the answer's JSON. The marks are the
 //! type's, the same ones `help openapi` shows; what each kind shows of
@@ -17,7 +18,7 @@ const HOPS: u8 = 32;
 /// Masks every personal field of `value`, an answer of type `A` as JSON:
 /// each value the schema of `A` marks [`PERSONAL`] where it stands, in any
 /// variant it could be, is masked as its kind says. An irreversible
-/// command's plan, the runtime's [`super::Planned`], holds an answer of `A`
+/// command's plan, the runtime's `operator::Planned`, holds an answer of `A`
 /// as its `plan`, which is masked the same way.
 pub fn redact<A: JsonSchema>(value: &mut Value) {
     masking::<A>(value, false);
@@ -27,6 +28,7 @@ pub fn redact<A: JsonSchema>(value: &mut Value) {
 /// it: each personal field as [`redact`] does, and each value the schema
 /// marks [`SECRET`] (a credential its caller is answered once) as
 /// `[redacted]`.
+#[cfg(feature = "operators")]
 pub(crate) fn audited<A: JsonSchema>(value: &mut Value) {
     masking::<A>(value, true);
 }

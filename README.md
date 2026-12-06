@@ -49,9 +49,9 @@ clap = { version = "4.5", features = ["derive"] }
 
 `crates/agent-cli-runtime` is what a tool with `db`, `serve`, `jobs`,
 `stream`, `session`, `operators` or `support` would otherwise write again: its
-SQLite store (or, with `postgres`, its Postgres one), its HTTP server and
-client, its jobs, its NDJSON streams, its users' sessions, its operators'
-credentials, audit, plans and masked personal fields, and its support's
+SQLite store (or, with `postgres`, its Postgres one) and the changes it
+keeps, its HTTP server and client, its jobs, its NDJSON streams, its users'
+sessions, its operators' credentials, audit, plans and masked personal fields, and its support's
 tickets and inbox (`agent-cli help capabilities`, `agent-cli help support`).
 
 A tool depends on it as on agent-help, with

@@ -16,6 +16,9 @@ use std::{
     process::ExitCode,
 };
 
+// {{#db|postgres}}
+use agent_cli_runtime::changes::ChangesCommand;
+// {{/db|postgres}}
 // {{#jobs}}
 use agent_cli_runtime::jobs::{JobCommand, Wait};
 // {{/jobs}}
@@ -25,9 +28,9 @@ use agent_cli_runtime::operator::{Confirm, OperatorCommand};
 // {{#session}}
 use agent_cli_runtime::session::SessionCommand;
 // {{/session}}
-// {{#stream|jobs}}
+// {{#stream|db|postgres}}
 use agent_cli_runtime::stream;
-// {{/stream|jobs}}
+// {{/stream|db|postgres}}
 // {{#support}}
 use agent_cli_runtime::support::SupportCommand;
 // {{/support}}
@@ -185,13 +188,18 @@ enum Command {
     },
     /// Answers the entry an `add` answered: it reads `add`'s answer, as `{{name}} add <text> | {{name}} get -`.
     ///
-    /// It answers `{"id": <n>, "text": "…"}`, `"text": null` when the entry is not there. An answer of another kind, version or field is refused (`agent-cli help compose`).
+    /// It answers `{"id": <n>, "text": "…", "cursor": "<cursor>"}`, `"text": null` when the entry is not there; `{{name}} changes --since <cursor>` answers every write after this read. An answer of another kind, version or field is refused (`agent-cli help compose`).
     #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
     Get {
         /// The file that holds `add`'s answer; `-` reads it from stdin.
         #[arg(verbatim_doc_comment)]
         answer: String,
     },
+    /// Answers what the store's writes changed after a cursor, oldest first, and the cursor to pass next: a stream with `--follow`.
+    ///
+    /// It answers `{"changes": [{"cursor", "at", "kind", "id", "from", "to"}, …], "cursor": "<cursor>"}`: each change is what one write did to one thing, `from` and `to` its JSON before and after, `null` for one created or deleted, its personal fields masked. `get` and `db export` answer the cursor of what they read: `--since` it answers every write after that read, once. A cursor older than the changes the store keeps, 7 days, is refused `cursor_expired`: read the store whole again. With `--follow` it prints each change as `{"event": <change>}` as its write commits, until its reader closes it (`| head -1`) or `--limit` were printed, then the cursor past them (`agent-cli help database`).
+    #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
+    Changes(ChangesCommand),
     // {{/db|postgres}}
     // {{#jobs}}
     /// Adds the entries `one` and `two`, a checkpointed step each: a job.
@@ -326,7 +334,7 @@ enum Command {
 enum DbCommand {
     /// Answers the whole store as JSON.
     ///
-    /// It answers `{"version": <n>, "tables": {"<table>": [{"<column>": <value>, …}, …]}}`.
+    /// It answers `{"version": <n>, "tables": {"<table>": [{"<column>": <value>, …}, …]}, "cursor": "<cursor>"}`: `{{name}} changes --since <cursor>` answers every write after this read.
     #[command(verbatim_doc_comment)]
     Export,
 }
@@ -348,30 +356,55 @@ fn help() -> Help {
 /// The HTTP API: every command's path, but those only this binary runs.
 #[cfg(any(feature = "serve", feature = "remote"))]
 fn api() -> agent_cli_runtime::serve::Api {
-    // {{^stream|jobs}}
+    // {{^db|postgres}}
+    // {{^stream}}
     agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve"])
-    // {{/stream|jobs}}
-    // {{#stream}}
-    // {{^jobs}}
-    // {{^support}}
-    agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve"]).streams(&["/count"])
-    // {{/support}}
-    // {{#support}}
-    agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve"])
-        .streams(&["/count"])
-    // {{/support}}
-    // {{/jobs}}
     // {{/stream}}
+    // {{#stream}}
+    agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve"]).streams(&["/count"])
+    // {{/stream}}
+    // {{/db|postgres}}
+    // {{#db|postgres}}
+    // {{^stream|jobs|support}}
+    agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve"]).streams(&["/changes"])
+    // {{/stream|jobs|support}}
+    // {{#stream|jobs|support}}
+    // {{^jobs}}
+    agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve"])
+    // {{/jobs}}
     // {{#jobs}}
     // {{^stream}}
     agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve", "job/run"])
-        .streams(&["/job/follow"])
     // {{/stream}}
     // {{#stream}}
+    // {{#support}}
     agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve", "job/run"])
-        .streams(&["/count", "/job/follow"])
+        .streams(&["/changes", "/count", "/job/follow"])
+    // {{/support}}
+    // {{^support}}
+    agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve", "job/run"]).streams(&[
+        "/changes",
+        "/count",
+        "/job/follow",
+    ])
+    // {{/support}}
     // {{/stream}}
     // {{/jobs}}
+    // {{#stream}}
+    // {{^jobs}}
+        .streams(&["/changes", "/count"])
+    // {{/jobs}}
+    // {{/stream}}
+    // {{^stream}}
+    // {{#jobs}}
+        .streams(&["/changes", "/job/follow"])
+    // {{/jobs}}
+    // {{^jobs}}
+        .streams(&["/changes"])
+    // {{/jobs}}
+    // {{/stream}}
+    // {{/stream|jobs|support}}
+    // {{/db|postgres}}
     // {{#support}}
         .files_up_to(SUPPORT.file)
         .repeating("screenshot", SUPPORT.screenshots)
@@ -383,13 +416,13 @@ fn api() -> agent_cli_runtime::serve::Api {
 enum Printed {
     Help(String),
     Answer(Answer),
-    // {{#stream|jobs|serve}}
+    // {{#stream|db|postgres|serve}}
     /// What a stream printed line by line, or a server first: its exit code.
-    // {{^stream|jobs}}
+    // {{^stream|db|postgres}}
     #[cfg(feature = "serve")]
-    // {{/stream|jobs}}
+    // {{/stream|db|postgres}}
     Done(u8),
-    // {{/stream|jobs|serve}}
+    // {{/stream|db|postgres|serve}}
 }
 
 /// Runs `{{name}}` with `args`, its own name first: prints its one answer on
@@ -398,12 +431,12 @@ pub fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     let (text, code) = match run(args) {
         Printed::Help(markdown) => (markdown, 0),
         Printed::Answer(answer) => (json(&answer), answer.exit_code().get()),
-        // {{#stream|jobs|serve}}
-        // {{^stream|jobs}}
+        // {{#stream|db|postgres|serve}}
+        // {{^stream|db|postgres}}
         #[cfg(feature = "serve")]
-        // {{/stream|jobs}}
+        // {{/stream|db|postgres}}
         Printed::Done(code) => (String::new(), code),
-        // {{/stream|jobs|serve}}
+        // {{/stream|db|postgres|serve}}
     };
     // A reader that closed early (a broken pipe) is a quiet end.
     let _ = write!(io::stdout().lock(), "{text}");
@@ -471,21 +504,6 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
     #[cfg(feature = "local")]
     let path = agent_cli_runtime::serve::Api::path(&matches);
     // {{/operators}}
-    // {{^stream|jobs}}
-    #[cfg(feature = "local")]
-    // {{^operators}}
-    // {{^session}}
-    let local = |request| service::handle(&process, request);
-    // {{/session}}
-    // {{#session}}
-    let local = |request| service::handle(&process, &operator, request);
-    // {{/session}}
-    // {{/operators}}
-    // {{#operators}}
-    let local = |request| service::local(&process, &path, request);
-    // {{/operators}}
-    // {{/stream|jobs}}
-    // {{#stream|jobs}}
     #[cfg(feature = "local")]
     let local = |request| {
         let (input, output) = (&mut io::empty(), &mut io::sink());
@@ -504,7 +522,6 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         service::local(&process, &path, request, input, events)
         // {{/operators}}
     };
-    // {{/stream|jobs}}
     // {{/db|postgres}}
     // {{#serve}}
     #[cfg(not(feature = "local"))]
@@ -533,7 +550,7 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
     // {{^serve}}
     let transport = local;
     // {{/serve}}
-    // {{#stream|jobs}}
+    // {{#stream|db|postgres}}
     // Runs a stream command in this process, its lines printed as they come.
     // {{^db|postgres}}
     #[cfg(feature = "local")]
@@ -589,7 +606,7 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
     // {{^serve}}
     let streamed = here;
     // {{/serve}}
-    // {{/stream|jobs}}
+    // {{/stream|db|postgres}}
     let request = match cli.command {
         Command::Help { topic } => {
             // {{#serve}}
@@ -629,6 +646,7 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
             Ok(added) => Request::Get { id: added.id },
             Err(refusal) => return Printed::Answer(refusal.into()),
         },
+        Command::Changes(command) => return streamed(Request::Changes(command)),
         // {{/db|postgres}}
         // {{#jobs}}
         Command::Fill { wait } => Request::Fill { wait },
@@ -717,39 +735,20 @@ fn serve(process: service::Process, listen: &str) -> Printed {
     // {{/db|postgres}}
     // {{#db|postgres}}
     // {{#operators}}
-    // {{^stream|jobs}}
-    server.run_as(&api(), move |call, request| {
-        service::served(&process, call, request)
-    });
-    // {{/stream|jobs}}
-    // {{#stream|jobs}}
     server.run_streams_as(&api(), move |call, request, input, events| {
         service::served(&process, call, request, input, events)
     });
-    // {{/stream|jobs}}
     // {{/operators}}
     // {{^operators}}
     // {{^session}}
-    // {{^stream|jobs}}
-    server.run(&api(), move |request| service::handle(&process, request));
-    // {{/stream|jobs}}
-    // {{#stream|jobs}}
     server.run_streams(&api(), move |request, input, events| {
         service::handle(&process, request, input, events)
     });
-    // {{/stream|jobs}}
     // {{/session}}
     // {{#session}}
-    // {{^stream|jobs}}
-    server.run_as(&api(), move |call, request| {
-        service::handle(&process, &caller(call), request)
-    });
-    // {{/stream|jobs}}
-    // {{#stream|jobs}}
     server.run_streams_as(&api(), move |call, request, input, events| {
         service::handle(&process, &caller(call), request, input, events)
     });
-    // {{/stream|jobs}}
     // {{/session}}
     // {{/operators}}
     // {{/db|postgres}}

@@ -16,6 +16,7 @@ agent-cli-runtime.workspace = true
 # {{#db|postgres}}
 agent-cli-runtime = { workspace = true, features = [
     "input",
+    "changes-command",
     # {{#jobs}}
     "job-command",
     # {{/jobs}}
@@ -35,11 +36,11 @@ flux-alloc.workspace = true
 flux-core.workspace = true
 flux-rs.workspace = true
 serde.workspace = true
-# {{#serve}}
+# {{#db|postgres|serve}}
 # The JSON Schema of the Request and Answer, derived: what `{{name}} help
-# openapi` answers.
+# openapi` answers; and of an entry, whose personal fields its changes mask.
 schemars.workspace = true
-# {{/serve}}
+# {{/db|postgres|serve}}
 # {{#db|postgres}}
 serde_json.workspace = true
 # {{/db|postgres}}

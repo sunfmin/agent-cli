@@ -26,7 +26,7 @@ pub mod record;
 
 /// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
 /// raised whenever a template changes what a new tool gets.
-pub const VERSION: u32 = 17;
+pub const VERSION: u32 = 18;
 
 /// The longest name a tool may have.
 pub const MAX_NAME: usize = 40;
@@ -946,11 +946,12 @@ mod tests {
         );
     }
 
-    /// Only `help openapi` reads a JSON Schema, and only a tool with serve
-    /// has it: a tool without serve has no schemars in any crate, so it
-    /// builds none for nothing; one with serve derives it on its types.
+    /// Only `help openapi` and a store's changes read a JSON Schema, the
+    /// changes for the personal marks they mask by: a tool with neither
+    /// serve nor a store has no schemars in any crate, so it builds none for
+    /// nothing; one with either derives it on its types.
     #[test]
-    fn only_a_tool_with_serve_has_schemars() {
+    fn only_a_tool_with_serve_or_a_store_has_schemars() {
         let tool = Name("demo");
         let pins = Pins::current();
         // A tool has one store: `db` and `postgres` together are refused;
@@ -966,7 +967,9 @@ mod tests {
                 .filter(|(index, _)| set & (1 << index) != 0)
                 .map(|(_, capability)| *capability)
                 .collect();
-            let serve = chosen.iter().any(|(name, _)| *name == "serve");
+            let schema = chosen
+                .iter()
+                .any(|(name, _)| matches!(*name, "serve" | "db" | "postgres"));
             let shape = Shape {
                 release: false,
                 in_repo: false,
@@ -976,7 +979,7 @@ mod tests {
                 .iter()
                 .filter(|f| f.path.ends_with(".toml") || f.path.ends_with(".rs"))
             {
-                if !serve {
+                if !schema {
                     assert!(
                         !file.contents.contains("schemars"),
                         "{} with {set:08b}",
@@ -990,7 +993,7 @@ mod tests {
                 .unwrap();
             assert_eq!(
                 core.contents.contains("derive(schemars::JsonSchema)"),
-                serve,
+                schema,
                 "{set:08b}"
             );
         }

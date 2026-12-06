@@ -7,9 +7,9 @@ publish.workspace = true
 
 [dependencies]
 {{name}}-core = { path = "../{{name}}-core" }
-# {{#stream|jobs}}
+# {{#stream|db|postgres}}
 serde_json.workspace = true
-# {{/stream|jobs}}
+# {{/stream|db|postgres}}
 # {{#db|postgres|stream}}
 
 # Its store, its jobs and its streams: the client build has none of them.

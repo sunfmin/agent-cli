@@ -5,6 +5,12 @@
 //! - `db`: [`db::Store`], the tool's SQLite store: found at `--db`,
 //!   `<NAME>_DB` or the XDG data directory, migrated by the tool's ordered
 //!   steps on open, refused when newer than the binary, exported as JSON.
+//!   Each store keeps its changes ([`changes`]): a write appends them in
+//!   its transaction ([`changes::Log`]), a read answers the store's cursor,
+//!   and [`changes::Changes`] answers the `changes` command after one, a
+//!   stream with `--follow`; `db` and `postgres` bring `stream` for it.
+//! - `changes-command` (in `db` and `postgres`): [`changes::ChangesCommand`]
+//!   and its answers alone, with no store, for a client build.
 //! - `postgres`: [`pg::Store`], the tool's store on Postgres, for a tool
 //!   that runs as many servers sharing one database: found at `--db` or
 //!   `<NAME>_DB`, a connection string, migrated, refused and exported as
@@ -88,6 +94,8 @@
 //! `tests/bin/notes.rs` is a tool wired to it, and `tests/tool.rs` runs it,
 //! in its own process and against a served copy of itself.
 
+#[cfg(feature = "changes-command")]
+pub mod changes;
 #[cfg(feature = "cluster")]
 pub mod cluster;
 pub use agent_cli_runtime_pure::*;
@@ -106,6 +114,8 @@ pub mod jobs;
 mod multipart;
 #[cfg(feature = "operator-command")]
 pub mod operator;
+#[cfg(any(feature = "operators", feature = "db", feature = "postgres"))]
+mod personal;
 #[cfg(feature = "postgres")]
 pub mod pg;
 #[cfg(feature = "serve")]

@@ -92,6 +92,14 @@ _Avoid_: worker, daemon
 A command whose stdout is one event per line, then its answer as the last line; its `handle` also takes a reader and an event sink.
 _Avoid_: pipe, feed
 
+**Change**:
+A row of a store's `changes`: what one write did to one thing, before and after.
+_Avoid_: feed, diff
+
+**Cursor**:
+The opaque string a read or `changes` answers, given back as `changes --since`.
+_Avoid_: offset, seq
+
 **File parameter**:
 A command's parameter that takes a file: a path locally, `--photo <path>`, and served a part of a `multipart/form-data` body named as the parameter is; `handle` takes the same `File` either way, at most the tool's declared limit.
 _Avoid_: upload, attachment
@@ -157,7 +165,7 @@ The files `agent-cli new` writes for a new tool: its workspace, gate and agent-c
 _Avoid_: scaffold, boilerplate, template (a template is one file of it)
 
 **Seed**:
-A file `agent-cli new` writes once, unheaded, the tool's own from the start, which `upgrade` never writes, only answers as a finding with a diff where the skeleton changed it since the tool's skeleton: `agent-cli.toml`, `.gitignore`, `factorium.toml`, `slimfit.toml`, `truefit.toml`, the CI workflow; a tool written `--in-repo` has the repository root's `factorium.toml`, `slimfit.toml` and CI in place of its own.
+A file `agent-cli new` writes once, unheaded, the tool's own from the start, which `upgrade` never writes, only answers as a finding with a diff where the skeleton changed it since the tool's skeleton: `agent-cli.toml`, `factorium.toml`, the CI workflow and the like; one `--in-repo` has its root's.
 _Avoid_: default, initial file
 
 **Section**:
@@ -169,5 +177,5 @@ A capability's code in the skeleton that is not the tool's own, such as `db`'s t
 _Avoid_: sample, example, demo
 
 **Sample**:
-The skeleton as `agent-cli new demo` writes it, whose own gate this repo's gate runs: the bare sample, with no capability, the full sample on each store, `--with db,serve,jobs,stream,support` and `--with postgres,serve,jobs,stream,session,operators,support`, and the in-repo sample, `--in-repo --with db,serve` in a scratch repository's `server/`.
+The skeleton as `agent-cli new demo` writes it, whose own gate this repo's gate runs: bare, full on each store, and in-repo, as `gate.sh` lists them.
 _Avoid_: example, fixture

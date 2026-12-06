@@ -1,0 +1,10 @@
+{
+  "tree": "d4d3a834bf286f6daed2153b762b73013a163366+d1fba762150c532c",
+  "lines": 109,
+  "serves": "agent-cli#113",
+  "considered": "the runtime's db/pg export and migrate, operator personal::redact (moved, reused for masking), the jobs stream plumbing (reused for --follow), a second table vs the operator audit",
+  "reviewer": "codex:01a249d9-4ef1-7481-8aea-37ea20454b7d:default",
+  "author": "claude-code:53f18ec8-8afa-5f6a-9c4b-f4b41125c109:opus",
+  "cut": "In crates/agent-cli-skeleton/templates/binary/src/lib.rs, build the exclusions and stream paths once with conditional entries for job/run, /changes, /count and /job/follow, then apply the support options. In crates/agent-cli-runtime/src/pg.rs, share one read-only REPEATABLE READ transaction constructor across export, paging in crates/agent-cli-runtime/src/changes.rs and get in crates/agent-cli-skeleton/templates/service/src/lib.rs. In crates/agent-cli-runtime/src/db.rs, use rusqlite's unchecked_transaction to keep export's &self signature and delete the manual BEGIN, COMMIT and ROLLBACK wrapper. Have both exports call Log::cursor on their transactions and delete the duplicate cursor helpers in crates/agent-cli-runtime/src/changes.rs. In that same file, bind SQLite's $n parameters directly and put CAST($2 AS TEXT) in the shared page query to remove both SQL string rewrites.",
+  "answer": "Made all but the first: pg::Store::snapshot shared by export, Changes paging and the template's get; db export on unchecked_transaction; both exports call Log::cursor, sqlite_cursor/pg_cursor deleted; SQLite binds $n by position and the page query casts $2, both rewrites gone. Not the first: the template's output must be what rustfmt writes for every capability set, and a list built once with conditional entries collapses to one line or not depending on which entries and whether support's calls follow, so it would need as many variants as now; the gate's formatted-skeleton test checks that."
+}

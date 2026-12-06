@@ -8,9 +8,13 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-db = ["dep:rusqlite", "dep:serde_json"]
+db = ["dep:rusqlite", "dep:serde_json", "changes-command", "stream"]
 # The store on Postgres, for a tool many servers run against one database.
-postgres = ["dep:postgres", "dep:serde_json"]
+postgres = ["dep:postgres", "dep:serde_json", "changes-command", "stream"]
+# The `changes` command, a change and its page alone, without a store: what
+# a client sends a server whose tool has a store, which brings it with
+# `stream`, for `changes --follow`.
+changes-command = ["dep:clap", "clap/derive", "dep:serde_json"]
 # A throwaway Postgres cluster, for the tests of a tool with `postgres`.
 cluster = []
 serve = ["dep:chunked_transfer", "dep:serde_json", "dep:signal-hook", "dep:tiny_http", "dep:ureq", "files"]

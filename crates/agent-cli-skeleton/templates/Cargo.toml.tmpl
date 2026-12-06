@@ -30,9 +30,10 @@ clap = { version = "4.5", features = ["derive"] }
 # {{#serve}}
 clap = { version = "4.5", features = ["derive", "env"] }
 # {{/serve}}
-# {{#serve}}
-# The JSON Schema of each command, for `help openapi`.
+# {{#db|postgres|serve}}
+# The JSON Schema of each command, for `help openapi`, and of each thing a
+# change of the store holds, whose personal fields it masks.
 schemars = "1"
-# {{/serve}}
+# {{/db|postgres|serve}}
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
