@@ -898,24 +898,22 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
     // The functions that append, by crate and name: those that call
     // `.append(`, then, until none is added, those that call one of their
     // crate's.
-    let mut appending: std::collections::BTreeSet<(&str, &str)> = functions
-        .iter()
-        .filter(|(_, _, _, _, tight)| tight.contains(".append("))
-        .map(|(path, _, name, _, _)| (crate_of(path), *name))
-        .collect();
-    loop {
-        let more: Vec<(&str, &str)> = functions
-            .iter()
-            .filter(|(path, _, name, body, _)| {
-                let owner = crate_of(path);
-                !appending.contains(&(owner, *name)) && calls_any(body, owner, &appending)
-            })
-            .map(|(path, _, name, _, _)| (crate_of(path), *name))
-            .collect();
-        if more.is_empty() {
-            break;
+    let mut appending: Vec<(&str, &str)> = Vec::new();
+    for (path, _, name, _, tight) in &functions {
+        if tight.contains(".append(") {
+            appending.push((crate_of(path), *name));
         }
-        appending.extend(more);
+    }
+    let mut added = true;
+    while added {
+        added = false;
+        for (path, _, name, body, _) in &functions {
+            let key = (crate_of(path), *name);
+            if !appending.contains(&key) && calls_any(body, key.0, &appending) {
+                appending.push(key);
+                added = true;
+            }
+        }
     }
     for (path, line, name, body, tight) in &functions {
         let owner = crate_of(path);
@@ -961,11 +959,7 @@ fn crate_of(path: &str) -> &str {
 /// Whether the function `body`, of the crate `owner`, calls one of the
 /// `functions` (by crate and name): the name, no identifier character on
 /// either side, then `(`, not after `fn`.
-fn calls_any(
-    body: &str,
-    owner: &str,
-    functions: &std::collections::BTreeSet<(&str, &str)>,
-) -> bool {
+fn calls_any(body: &str, owner: &str, functions: &[(&str, &str)]) -> bool {
     functions.iter().any(|(of, callee)| {
         *of == owner
             && !callee.is_empty()
