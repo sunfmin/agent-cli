@@ -32,6 +32,7 @@ Times are milliseconds since the epoch. A user sends with `Authorization: Bearer
 
 - A ticket is `open` until support replies, `answered` once it has, and `closed` once `close` closed it; a reply to a closed ticket still reaches its user and leaves it closed. Feedback is never withdrawn, and a ticket never opened again: the user's next feedback opens another.
 - The inbox and its unread state are the backend's, so every device of the user reads the same. The tool may put a message of its own, `kind` `system`, such as a renewal's reminder, beside support's replies; it pushes nothing.
+- A tool that deletes a user's account deletes their support with it, by the runtime's call for it, never by naming its tables: `Support::delete_user` deletes the user's tickets, those tickets' files and their inbox in one transaction, and answers how many of each; `Support::delete_user_in` does the same with the tool's own transaction, the one that deletes the rest of the account, and goes with its commit or rollback. On Postgres the tool begins that transaction on the client itself (`BEGIN`), since a `postgres::Transaction` lends no client.
 - Feedback is not a row of the audit, as a refresh is not: its request holds what the user gave and their files, which a row would keep whole. A mark read, a reply and a close are.
 
 ## Replies are pushed by the tool
