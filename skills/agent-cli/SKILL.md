@@ -471,6 +471,18 @@ A tool with `serve` builds as one, two or three binaries of one name: local, ser
 - `tiny_http` serves and `ureq` calls: no async runtime, no `tokio`. A request is served by `std::thread`.
 - `<name> help api`, made from the same help, lists every path with its command's line. `<name> help openapi` answers the same paths as an OpenAPI 3.1 document, for a client generator: its schemas are derived by `schemars` from the `Request` and `Answer` types of the tool's pure crate, each operation takes the `Request` and answers the `Answer`, and a status from 400 up answers the refused shape, its fault codes the runtime's and the tool's. Both are derived, from the clap tree and the types, each time they are asked for: the OpenAPI document is not a second home of the API, and nothing keeps it by hand.
 
+#### A tool made by hand
+
+A tool `agent-cli new` did not make (`agent-cli add serve` answers `no_skeleton`) wires `serve` into its binary crate by hand, as the skeleton's binary does:
+
+- Its features, under `[features]` of the binary crate's `Cargo.toml`, the builds above: `default = ["local"]`, `local = ["dep:<name>-service"]`, `serve = ["local", "agent-cli-runtime/serve"]` and `remote = ["agent-cli-runtime/serve"]`. So that no build lacks a transport, its `lib.rs` says `#[cfg(not(any(feature = "local", feature = "remote")))] compile_error!("no transport: build with the feature `local` or `remote`");`.
+- The `Request` and `Answer` of its pure crate derive serde's `Serialize` and `Deserialize`, and `schemars::JsonSchema` for `help openapi`. The `Answer` implements `agent_cli_runtime::Outcome`, its exit code and the HTTP status a server answers it with, and `From<agent_cli_runtime::Refusal>`, for a call refused before `handle` answers.
+- The `Request` is a type of its own, never the clap enum: agent-help's shared flags (`agent_help::DryRun`, `All`, `DbUrl`) carry no serde. The binary takes each apart into a plain field, `Command::Add { text, dry_run: agent_help::DryRun { dry_run } } => Request::Add { text, dry_run }`. Read from `ArgMatches`, a flattened `DryRun`'s id is `agent_help::dry_run`.
+- The API, one function: `Api::new(&Cli::command(), &["help", "serve"])`. Its second argument names the commands the binary answers itself, never served, each a path without its leading `/`: `help`, `serve`, with jobs `job/run`, or a command of the tool's own such as `db/import`.
+- The client: `serve::call(server, &Api::path(&matches), &request)`, `matches` what clap parsed; it answers the `Answer` or the refusal. With no `--server`, the binary calls `handle` in the process.
+- The server: `Server::bind(&listen)`, then `server.run(&api(), handle)`; with an authenticator, `Server::guarded` and `run_as`, as Auth below says.
+- `help api` answers `api().markdown()`, and `help openapi` `api().openapi::<Request, Answer>(own)`, `own` the entries of the tool's refusal table.
+
 #### Files
 
 - A command that takes a file, such as a photo, has a file parameter: a field of type `agent_cli_runtime::file::FileArg` in its clap command (`#[arg(long)] photo: FileArg`, the runtime's feature `files`, which `serve` brings). Its `Request` holds the `agent_cli_runtime::File` the binary reads from it, `photo.read(LIMIT)`: the bytes, the file's name and its content type, which `handle` takes the same however the command came.
