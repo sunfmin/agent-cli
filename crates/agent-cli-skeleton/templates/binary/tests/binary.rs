@@ -349,7 +349,11 @@ fn served() -> bool {
 
 /// `changes`'s answer to `args`, its changes of entry `id` alone: each
 /// `(from, to)`.
-fn changes_of(store: &Store, args: &[&str], id: &serde_json::Value) -> (serde_json::Value, Vec<serde_json::Value>) {
+fn changes_of(
+    store: &Store,
+    args: &[&str],
+    id: &serde_json::Value,
+) -> (serde_json::Value, Vec<serde_json::Value>) {
     let (answer, code) = run(binary(store, &[&["changes"][..], args].concat()));
     assert_eq!(code, 0, "{answer}");
     let changes = answer["changes"].as_array().expect("its changes");
@@ -369,7 +373,10 @@ fn a_read_answers_its_cursor_and_changes_since_it_answers_each_write_after_once(
     let text = format!("changes-{}-{nanos}", std::process::id());
     let (exported, code) = run(binary(&store, &["db", "export"]));
     assert_eq!(code, 0, "{exported}");
-    let before = exported["cursor"].as_str().expect("export's cursor").to_owned();
+    let before = exported["cursor"]
+        .as_str()
+        .expect("export's cursor")
+        .to_owned();
     // A dry run, a write and a write that changed nothing: only the
     // write appends a change.
     run(binary(&store, &["add", "--dry-run", &text]));
@@ -402,7 +409,10 @@ fn a_read_answers_its_cursor_and_changes_since_it_answers_each_write_after_once(
         assert_eq!(next["changes"], serde_json::json!([]), "{next}");
     }
     let (refused, code) = run(binary(&store, &["changes", "--since", "soon"]));
-    assert_eq!((refused["faults"][0]["code"].clone(), code), (serde_json::json!("bad_cursor"), 1));
+    assert_eq!(
+        (refused["faults"][0]["code"].clone(), code),
+        (serde_json::json!("bad_cursor"), 1)
+    );
 }
 
 #[test]
@@ -412,16 +422,20 @@ fn changes_follow_prints_a_write_within_a_poll_and_its_reader_ends_it() {
     let text = format!("follow-{}-{nanos}", std::process::id());
     let (exported, _) = run(binary(&store, &["db", "export"]));
     let since = exported["cursor"].as_str().expect("export's cursor");
-    let mut child = binary(&store, &["changes", "--follow", "--kind", "entry", "--since", since])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("the binary runs");
+    let mut child = binary(
+        &store,
+        &["changes", "--follow", "--kind", "entry", "--since", since],
+    )
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .expect("the binary runs");
     let (sent, received) = std::sync::mpsc::channel();
     let stdout = BufReader::new(child.stdout.take().expect("its stdout"));
     let reader = std::thread::spawn(move || {
         for line in stdout.lines() {
-            let line: serde_json::Value = serde_json::from_str(&line.expect("a line")).expect("a JSON line");
+            let line: serde_json::Value =
+                serde_json::from_str(&line.expect("a line")).expect("a JSON line");
             if sent.send(line).is_err() {
                 break;
             }
@@ -440,8 +454,15 @@ fn changes_follow_prints_a_write_within_a_poll_and_its_reader_ends_it() {
         }
     };
     // Read every 20 ms: a second is many polls, and a server's round trip.
-    assert!(written.elapsed() < std::time::Duration::from_secs(1), "{:?}", written.elapsed());
-    assert_eq!(event["event"]["to"], serde_json::json!({ "id": added["id"], "text": text }));
+    assert!(
+        written.elapsed() < std::time::Duration::from_secs(1),
+        "{:?}",
+        written.elapsed()
+    );
+    assert_eq!(
+        event["event"]["to"],
+        serde_json::json!({ "id": added["id"], "text": text })
+    );
     // Its reader closes it, as `| head -1` does: it stops at the change
     // it cannot print, quietly. The reader's thread closes its end once it
     // reads a line no one takes: a change each 100 ms comes to both.
@@ -451,7 +472,10 @@ fn changes_follow_prints_a_write_within_a_poll_and_its_reader_ends_it() {
         if let Some(status) = child.try_wait().expect("its status") {
             break status;
         }
-        assert!(start.elapsed() < std::time::Duration::from_secs(30), "still running");
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(30),
+            "still running"
+        );
         let next = format!("{text}-{}", start.elapsed().as_millis());
         run(binary(&store, &["add", &next]));
         std::thread::sleep(std::time::Duration::from_millis(100));
