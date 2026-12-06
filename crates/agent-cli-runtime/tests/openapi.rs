@@ -79,7 +79,7 @@ fn openapi_has_each_path_help_api_lists_and_no_other() {
     let mut sorted = listed.clone();
     sorted.sort();
     assert_eq!(paths, sorted);
-    assert_eq!(listed.len(), 12);
+    assert_eq!(listed.len(), 13);
     for path in &listed {
         let operation = &document["paths"][path]["post"];
         assert_eq!(operation["operationId"], path.as_str());
@@ -402,11 +402,17 @@ enum Feedback {
 
 #[test]
 fn a_repeated_file_part_is_an_array_and_only_a_needed_one_is_required() {
-    let api = Api::new(&<Filed as clap::CommandFactory>::command(), &[]).repeating("screenshot", 3);
+    let api = Api::new(&<Filed as clap::CommandFactory>::command(), &[])
+        .repeating("screenshot", 3)
+        .files_together_up_to(5000);
     let document = api.openapi::<before::Request, Answer>(&[]);
     let body = &document["paths"]["/feedback"]["post"]["requestBody"]["content"];
     let schema = &body["multipart/form-data"]["schema"];
     assert_eq!(schema["required"], json!(["request", "log"]));
+    assert_eq!(
+        schema["description"],
+        "The body's files are at most 5000 bytes together."
+    );
     let screenshot = &schema["properties"]["screenshot"];
     assert_eq!(
         (&screenshot["type"], &screenshot["maxItems"]),

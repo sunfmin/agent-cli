@@ -576,7 +576,8 @@ A tool `agent-cli new` did not make (`agent-cli add serve` answers `no_skeleton`
 
 - A command that takes a file, such as a photo, has a file parameter, the runtime's, which `serve` brings. Its `Request` holds the file the binary reads from it: the bytes, the file's name and its content type, which `handle` takes the same however the command came.
 - Locally it is a path, `--photo <path>`. Over HTTP the body is `multipart/form-data`: the part `request` is the `Request` as JSON, in which the file is the name of its part, and the part `photo`, named as the parameter is, holds the file, its `filename` and `Content-Type` the file's. The runtime's client sends it so; `help openapi` describes the command so.
-- A file parameter given several times, `--screenshot a.png --screenshot b.png`, is a list: a part of its name for each file, in order. The tool's API says how many it takes; a server refuses one more `bad_request`, and `help openapi` describes the part as an array.
+- A file parameter given several times, `--screenshot a.png --screenshot b.png`, is a list: a part of its name for each file, in order. The tool's API says how many it takes; a server refuses one more `bad_request`, and `help openapi` describes the part as an array. Each time it may be given adds a whole file's limit to the body's bound: 1000 times with files of 256 MiB lets a body be 1000 × 256 MiB.
+- A server bounds a body: 1 MiB for the `Request`'s JSON, and for its files the least of each part's limit summed, a part once for each time it may be given, and the tool's bound of them together, none unless its API says. A body whose files pass that bound is refused `too_large` (413), as soon as the server has read past it, or before a byte when the body's length says so; `help openapi` gives the bound in the body's description. Locally each file is read alone, against its own limit.
 - The tool declares how large a file may be once, a constant of its core: the binary reads with it, and its API takes it, 1 MiB unless it says. A larger file is refused `too_large` (413): locally before it is read, served as soon as the server has read past the limit, or before a byte when the body's length says so. The `Request`'s JSON is at most 1 MiB.
 - A stream or a job takes no file: a stream's input is its upload, and a job's request is kept in its store.
 
@@ -626,7 +627,7 @@ A tool scaled out runs as many `serve` processes behind a load balancer, each st
 ##### Files
 
 - A file parameter is a field of type `agent_cli_runtime::file::FileArg` in its clap command (`#[arg(long)] photo: FileArg`, the runtime's feature `files`). Its `Request` holds the `agent_cli_runtime::File` the binary reads from it, `photo.read(LIMIT)`. `serve::call` sends it as multipart.
-- One given several times is a `Vec<FileArg>`, and its `Api` says how many it takes, `repeating("screenshot", 5)`. The `Api` takes the size limit, `files_up_to(LIMIT)`.
+- One given several times is a `Vec<FileArg>`, and its `Api` says how many it takes, `repeating("screenshot", 5)`. The `Api` takes the size limit, `files_up_to(LIMIT)`, and the bound of a body's files together, `files_together_up_to(BYTES)`.
 
 ##### Listening and auth
 

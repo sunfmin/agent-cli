@@ -18,7 +18,7 @@
 ### Files
 
 - A file parameter is a field of type `agent_cli_runtime::file::FileArg` in its clap command (`#[arg(long)] photo: FileArg`, the runtime's feature `files`). Its `Request` holds the `agent_cli_runtime::File` the binary reads from it, `photo.read(LIMIT)`. `serve::call` sends it as multipart.
-- One given several times is a `Vec<FileArg>`, and its `Api` says how many it takes, `repeating("screenshot", 5)`. The `Api` takes the size limit, `files_up_to(LIMIT)`.
+- One given several times is a `Vec<FileArg>`, and its `Api` says how many it takes, `repeating("screenshot", 5)`. The `Api` takes the size limit, `files_up_to(LIMIT)`, and the bound of a body's files together, `files_together_up_to(BYTES)`.
 
 ### Listening and auth
 
