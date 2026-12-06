@@ -1,0 +1,10 @@
+{
+  "tree": "6772bdbdcaa4236d2e818adbe3983cab4a7e552e+d1fba762150c532c",
+  "lines": 59,
+  "serves": "agent-cli#145",
+  "considered": "Reusing History::read at the pin (the bug's cause); a History method that answers the commit of a skeleton (moves the rule into the effect crate); a header-hash match (cannot recover the original pin). Kept one pure lookup over first-parent changes.",
+  "reviewer": "codex:01a24dbc-d817-7b40-82da-33abb8d1fec5:default",
+  "author": "claude-code:4bb3bbb8-d2f7-502c-9f14-d3dacddc8e1a:opus",
+  "cut": "In crates/agent-cli-skeleton/src/align.rs, route edited files through the existing finding push by letting them bypass the no-diff guard and using drift::edited for their message and fix. Share the template lookup and version response across Older, Raised, and Thirteen, and run both hand-pinned upgrade cases through one rewrite-and-recheck loop with their distinct assertions. Append the gate edit in place instead of rebuilding the fixture files. In crates/agent-cli/src/history.rs, default the git output to an empty string before collecting its lines to remove the nested map.",
+  "answer": "Made all five: Edited bypasses the no-diff guard with drift::edited's text; Older/Raised/Thirteen share one held() lookup; the two hand-pinned tests run one helper over both histories; the gate is appended in place; history.rs unwraps before collecting. -23 lines net."
+}
