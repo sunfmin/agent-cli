@@ -1,0 +1,10 @@
+{
+  "tree": "9dd991612b22dc3e04646c2bb847556f846b0601+735b38ead9a5ab50",
+  "lines": 41,
+  "serves": "agent-cli#136",
+  "considered": "the existing unlogged() pass, extended in place rather than a new rule function; tasks()' existing skeleton merge, reused for changes rather than a second grouping path; the existing changes test, extended rather than a new fixture",
+  "reviewer": "codex:01a24c8f-ebae-7301-9f1e-f279e318cd85:default",
+  "author": "claude-code:751412d1-f83b-5cda-8f91-b59939717846:opus",
+  "cut": "In crates/agent-cli-skeleton/src/drift.rs, collect write paths in a BTreeSet as findings are emitted to remove the second pass and explicit sort and dedup, and extend the existing unlogged-write test fixture to cover missing, mounted, and string-or-comment-only commands while retaining the finding-order and task-grouping assertions.",
+  "answer": "Did both: write paths go into a BTreeSet as each finding is made (no second pass, no sort/dedup), and the separate test is folded into the existing unlogged-write test, keeping the order and task-grouping assertions."
+}
