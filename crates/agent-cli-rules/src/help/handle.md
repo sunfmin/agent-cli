@@ -1,6 +1,6 @@
 ## In Rust
 
-clap parses the command into the `Request`; `Request` and `Answer` are serde types in a pure crate, and `handle` is in the effect library crate. The skeleton's core crate gives each this serde shape:
+clap parses the command into the `Request`; `Request` and `Answer` are serde types in a pure crate, and `handle` is in the effect library crate. A tool that keeps them otherwise is drift, `handle` ([alignment](help:alignment)). The skeleton's core crate gives each this serde shape:
 
 - `Request` is `#[serde(tag = "command", rename_all = "snake_case")]`.
 - A command with verbs holds an enum of its own as one variant, `Session(SessionCommand)`, that enum tagged `#[serde(tag = "verb", rename_all = "snake_case")]`.
