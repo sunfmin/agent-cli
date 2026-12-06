@@ -36,7 +36,6 @@ use signal_hook::consts::SIGTERM;
 mod bodies;
 mod http;
 
-use http::Connection;
 pub(crate) use http::Request;
 
 #[cfg(feature = "stream")]
@@ -662,11 +661,8 @@ impl<Au: Authenticator> Server<Au> {
         let handler = signal_hook::flag::register(SIGTERM, Arc::clone(&draining)).ok();
         let answering = Arc::new(AtomicUsize::new(0));
         let woken = wake_on(&listener, &draining);
-        for stream in listener.incoming() {
-            if draining.load(Ordering::SeqCst) {
-                break;
-            }
-            let Ok(connection) = stream.and_then(Connection::of) else {
+        while !draining.load(Ordering::SeqCst) {
+            let Ok((stream, peer)) = listener.accept() else {
                 // Out of descriptors, say: a moment for one to be freed.
                 thread::sleep(POLL);
                 continue;
@@ -675,7 +671,7 @@ impl<Au: Authenticator> Server<Au> {
             let (ready, draining) = (Arc::clone(&ready), Arc::clone(&draining));
             let answering = Arc::clone(&answering);
             thread::spawn(move || {
-                connection.serve(&draining, POLL, |request| {
+                http::connection(&stream, peer, &draining, POLL, |request| {
                     let _answered = Answering::one(&answering);
                     let since = Instant::now();
                     let seen = seen(&request, &trusted);

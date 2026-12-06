@@ -9,17 +9,10 @@ use std::{
     time::Duration,
 };
 
+use super::Headers;
+
 /// The most bytes a request's line and headers may be together.
 const HEAD_MAX: u64 = 64 * 1024;
-
-/// One client's connection.
-pub(crate) struct Connection {
-    reader: BufReader<TcpStream>,
-    writer: TcpStream,
-    peer: SocketAddr,
-    /// Whether the connection ends after the request being answered.
-    close: bool,
-}
 
 /// What a request says before its body.
 struct Head {
@@ -36,7 +29,7 @@ pub(crate) struct Request<'c> {
     head: Head,
     peer: SocketAddr,
     body: Body<'c>,
-    writer: &'c mut TcpStream,
+    writer: &'c TcpStream,
     close: &'c mut bool,
     answered: bool,
 }
@@ -47,106 +40,95 @@ pub(crate) struct Body<'c> {
     ended: bool,
 }
 
+type Reader<'c> = BufReader<&'c TcpStream>;
+
 enum Framing<'c> {
-    Length(io::Take<&'c mut BufReader<TcpStream>>),
-    Chunked(chunked_transfer::Decoder<&'c mut BufReader<TcpStream>>),
+    Length(io::Take<&'c mut dyn BufRead>),
+    Chunked(chunked_transfer::Decoder<&'c mut dyn BufRead>),
 }
 
-impl Connection {
-    /// The connection `stream` accepted.
-    pub(crate) fn of(stream: TcpStream) -> io::Result<Connection> {
-        Ok(Connection {
-            peer: stream.peer_addr()?,
-            writer: stream.try_clone()?,
-            reader: BufReader::new(stream),
-            close: false,
-        })
-    }
-
-    /// Answers each request of the connection with `serve` until it ends:
-    /// its client closes it or says `close`, a request is not HTTP/1.x
-    /// (answered 400), or, while no request is begun, `draining` is set,
-    /// looked at every `poll`.
-    pub(crate) fn serve(
-        mut self,
-        draining: &AtomicBool,
-        poll: Duration,
-        serve: impl Fn(Request<'_>),
-    ) {
-        while !self.close && self.begun(draining, poll) {
-            let head = match head(&mut self.reader) {
-                Ok(head) => head,
-                Err(_) => {
-                    let _ = self.writer.write_all(
-                        b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                    );
-                    return;
-                }
-            };
-            self.close = head.close;
-            if head
-                .header("Expect")
-                .is_some_and(|value| value.eq_ignore_ascii_case("100-continue"))
-            {
-                let _ = self.writer.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
-            }
-            let framing = if head.chunked {
-                Framing::Chunked(chunked_transfer::Decoder::new(&mut self.reader))
-            } else {
-                Framing::Length((&mut self.reader).take(head.length.unwrap_or(0)))
-            };
-            serve(Request {
-                head,
-                peer: self.peer,
-                body: Body {
-                    framing,
-                    ended: false,
-                },
-                writer: &mut self.writer,
-                close: &mut self.close,
-                answered: false,
-            });
-        }
-    }
-
-    /// Whether a request has begun: its first byte is here, before the
-    /// client closed the connection or the server began to drain.
-    fn begun(&mut self, draining: &AtomicBool, poll: Duration) -> bool {
-        let stream = self.reader.get_ref();
-        if stream.set_read_timeout(Some(poll)).is_err() {
-            return false;
-        }
-        let begun = loop {
-            match self.reader.fill_buf() {
-                Ok(bytes) => break !bytes.is_empty(),
-                Err(error)
-                    if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
-                {
-                    if draining.load(Ordering::SeqCst) {
-                        break false;
-                    }
-                }
-                Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                Err(_) => break false,
-            }
+/// Answers each request of the connection `stream`, from `peer`, with
+/// `serve` until it ends: its client closes it or says `close`, a request
+/// is not HTTP/1.x (answered 400), or, while no request is begun,
+/// `draining` is set, looked at every `poll`.
+pub(crate) fn connection(
+    stream: &TcpStream,
+    peer: SocketAddr,
+    draining: &AtomicBool,
+    poll: Duration,
+    serve: impl Fn(Request<'_>),
+) {
+    let mut reader = BufReader::new(stream);
+    let mut writer = stream;
+    let mut close = false;
+    while !close && begun(&mut reader, draining, poll) {
+        let Ok(head) = head(&mut reader) else {
+            let _ = writer.write_all(
+                b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+            return;
         };
-        begun && self.reader.get_ref().set_read_timeout(None).is_ok()
+        close = head.close;
+        if Headers(&head.headers)
+            .get("Expect")
+            .is_some_and(|value| value.eq_ignore_ascii_case("100-continue"))
+        {
+            let _ = writer.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
+        }
+        let framing = if head.chunked {
+            Framing::Chunked(chunked_transfer::Decoder::new(
+                &mut reader as &mut dyn BufRead,
+            ))
+        } else {
+            Framing::Length((&mut reader as &mut dyn BufRead).take(head.length.unwrap_or(0)))
+        };
+        serve(Request {
+            head,
+            peer,
+            body: Body {
+                framing,
+                ended: false,
+            },
+            writer: stream,
+            close: &mut close,
+            answered: false,
+        });
     }
+}
+
+/// Whether a request has begun on `reader`: its first byte is here, before
+/// the client closed the connection or the server began to drain.
+fn begun(reader: &mut Reader<'_>, draining: &AtomicBool, poll: Duration) -> bool {
+    if reader.get_ref().set_read_timeout(Some(poll)).is_err() {
+        return false;
+    }
+    let begun = loop {
+        match reader.fill_buf() {
+            Ok(bytes) => break !bytes.is_empty(),
+            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                if draining.load(Ordering::SeqCst) {
+                    break false;
+                }
+            }
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(_) => break false,
+        }
+    };
+    begun && reader.get_ref().set_read_timeout(None).is_ok()
 }
 
 /// Reads a request's line and headers, refusing any that is not HTTP/1.x,
 /// is past [`HEAD_MAX`], or frames its body two ways or in a way not known.
-fn head(reader: &mut BufReader<TcpStream>) -> io::Result<Head> {
+fn head(reader: &mut Reader<'_>) -> io::Result<Head> {
     let bad = |what: &str| io::Error::new(ErrorKind::InvalidData, what.to_owned());
     let mut limited = reader.take(HEAD_MAX);
     let mut line = || -> io::Result<String> {
-        let mut bytes = Vec::new();
-        limited.read_until(b'\n', &mut bytes)?;
-        let line = bytes
-            .strip_suffix(b"\n")
+        let mut line = String::new();
+        limited.read_line(&mut line)?;
+        let line = line
+            .strip_suffix('\n')
             .ok_or_else(|| bad("a head cut short"))?;
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
-        String::from_utf8(line.to_vec()).map_err(|_| bad("a head that is not UTF-8"))
+        Ok(line.strip_suffix('\r').unwrap_or(line).to_owned())
     };
     let first = line()?;
     let mut words = first.split(' ');
@@ -155,19 +137,12 @@ fn head(reader: &mut BufReader<TcpStream>) -> io::Result<Head> {
     else {
         return Err(bad("a request line that is not three words"));
     };
-    let close = match version {
+    let mut close = match version {
         "HTTP/1.1" => false,
         "HTTP/1.0" => true,
         _ => return Err(bad("a version that is not HTTP/1.x")),
     };
-    let mut head = Head {
-        method: method.to_owned(),
-        url: url.to_owned(),
-        headers: Vec::new(),
-        length: None,
-        chunked: false,
-        close,
-    };
+    let mut headers = Vec::new();
     loop {
         let line = line()?;
         if line.is_empty() {
@@ -179,38 +154,30 @@ fn head(reader: &mut BufReader<TcpStream>) -> io::Result<Head> {
         if name.is_empty() || name.contains(char::is_whitespace) {
             return Err(bad("a header's name with a space"));
         }
-        head.headers
-            .push((name.to_owned(), value.trim().to_owned()));
+        headers.push((name.to_owned(), value.trim().to_owned()));
     }
-    if head
-        .header("Connection")
-        .is_some_and(|value| value.to_ascii_lowercase().contains("close"))
-    {
-        head.close = true;
-    }
-    match (
-        head.header("Transfer-Encoding"),
-        head.header("Content-Length"),
-    ) {
+    let said = Headers(&headers);
+    close |= said
+        .get("Connection")
+        .is_some_and(|value| value.to_ascii_lowercase().contains("close"));
+    let (length, chunked) = match (said.get("Transfer-Encoding"), said.get("Content-Length")) {
         (Some(_), Some(_)) => return Err(bad("a body framed both ways")),
-        (Some(coding), None) if coding.eq_ignore_ascii_case("chunked") => head.chunked = true,
+        (Some(coding), None) if coding.eq_ignore_ascii_case("chunked") => (None, true),
         (Some(_), None) => return Err(bad("a transfer coding not known")),
-        (None, Some(length)) => {
-            head.length = Some(length.parse().map_err(|_| bad("a length not a number"))?);
-        }
-        (None, None) => {}
-    }
-    Ok(head)
-}
-
-impl Head {
-    /// The first value of the header `name`, its case ignored.
-    fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(field, _)| field.eq_ignore_ascii_case(name))
-            .map(|(_, value)| value.as_str())
-    }
+        (None, Some(length)) => (
+            Some(length.parse().map_err(|_| bad("a length not a number"))?),
+            false,
+        ),
+        (None, None) => (None, false),
+    };
+    Ok(Head {
+        method: method.to_owned(),
+        url: url.to_owned(),
+        headers,
+        length,
+        chunked,
+        close,
+    })
 }
 
 impl<'c> Request<'c> {
@@ -268,11 +235,11 @@ impl<'c> Request<'c> {
         &mut self,
         status: u16,
         headers: &[(&str, &str)],
-    ) -> (&mut Body<'c>, &mut TcpStream) {
+    ) -> (&mut Body<'c>, &'c TcpStream) {
         *self.close = true;
         let head = self.head(status, headers, &[("Transfer-Encoding", "chunked")]);
         let _ = self.writer.write_all(head.as_bytes());
-        (&mut self.body, &mut *self.writer)
+        (&mut self.body, self.writer)
     }
 
     /// The head of an answer under `status`, with `headers` and `framing`,
