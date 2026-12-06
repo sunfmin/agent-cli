@@ -1,0 +1,22 @@
+{
+  "tree": "0694ba1063509c19fe27b46ff0c8a03725eec979+70ade142e7b32666",
+  "picker": "codex:01a24cd5-a236-70e0-93a9-06977a8fd354:default",
+  "author": "claude-code:23ea3430-5270-535d-8b16-a898c4c19924:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:775:45: replace || with && in typed_request",
+        "why": "The fixtures use the exact name Request, so they may miss a derived type named RequestBuilder or Request_Internal satisfying the rule.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:776:17: replace && with || in typed_request",
+        "why": "The fixtures cover a derived Request in a pure crate and a misplaced Request, leaving a pure-crate Request without Deserialize untested.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 283
+}
