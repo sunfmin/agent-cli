@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use agent_cli_runtime::{
     File, Outcome, REDACTED, Refusal, Refused,
     operator::{self, Mode, Needs, Operated, Operator, Operators},
-    support::{self, Push, Pushed, Support, SupportRequest, Tx, Who},
+    support::{self, Push, Pushed, Support, SupportRequest, Tx, UserDeleted, Who},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -113,9 +113,8 @@ impl Push for Down {
     }
 }
 
-/// Runs a write with a transaction of the tool's own, then commits it, or
-/// rolls it back.
-type Within = dyn Fn(bool, &mut dyn FnMut(Tx<'_>));
+/// Deletes a user's support in a tool's own transaction, committed or not.
+type Within = dyn Fn(bool, &str) -> UserDeleted;
 
 /// A tool with support, in one store: its operators and its support.
 struct Tool {
@@ -123,8 +122,8 @@ struct Tool {
     support: Support,
     /// How many pushes its table holds.
     pushes: Box<dyn Fn() -> i64>,
-    /// Runs its argument in a transaction of the tool's own, on a fresh
-    /// connection, then commits it, or rolls it back.
+    /// Deletes a user's support in a transaction of the tool's own, on a
+    /// fresh connection, then commits it, or rolls it back.
     within: Box<Within>,
 }
 
@@ -451,23 +450,15 @@ fn support_deletes_one_user(tool: &Tool) {
     let bo = held(tool, "bo");
     assert_eq!((ada.0.len(), ada.0[0].1.len(), ada.1), (1, 2, 2), "{ada:?}");
 
-    let mut deleted = None;
-    (tool.within)(false, &mut |tx| {
-        deleted = Some(Support::delete_user_in(tx, "ada").unwrap());
-    });
-    let expected = support::UserDeleted {
+    let expected = UserDeleted {
         tickets: 1,
         attachments: 2,
         messages: 2,
     };
-    assert_eq!(deleted, Some(expected));
-    assert_eq!(held(tool, "ada"), ada, "rolled back with the tool's own");
-
-    (tool.within)(true, &mut |tx| {
-        deleted = Some(Support::delete_user_in(tx, "ada").unwrap());
-    });
-    assert_eq!(deleted, Some(expected));
-    assert_eq!(held(tool, "ada"), (Vec::new(), 0));
+    for (commit, left) in [(false, ada.clone()), (true, (Vec::new(), 0))] {
+        assert_eq!((tool.within)(commit, "ada"), expected);
+        assert_eq!(held(tool, "ada"), left, "goes with the tool's commit");
+    }
     for attachment in &ada.0[0].1 {
         let gone = tool.support.attachment(&Who::Operator, *attachment);
         assert_eq!(
@@ -484,7 +475,7 @@ fn support_deletes_one_user(tool: &Tool) {
     assert_eq!(deleted, expected);
     assert_eq!(held(tool, "bo"), (Vec::new(), 0));
     let nothing = tool.support.delete_user("bo").unwrap();
-    assert_eq!(nothing, support::UserDeleted::default());
+    assert_eq!(nothing, UserDeleted::default());
 }
 
 /// A fresh directory of this test's own.
@@ -514,13 +505,14 @@ fn sqlite(dir: &Path, push: impl Push + 'static) -> Tool {
                 .query_row("SELECT count(*) FROM push", [], |row| row.get(0))
                 .unwrap()
         }),
-        within: Box::new(move |commit, write| {
+        within: Box::new(move |commit, user| {
             let mut store = agent_cli_runtime::db::Store::open("shop", Some(&at), SQLITE).unwrap();
             let connection = store.connection();
             connection.execute_batch("BEGIN IMMEDIATE").unwrap();
-            write(Tx::Sqlite(connection));
+            let deleted = Support::delete_user_in(Tx::Sqlite(connection), user).unwrap();
             let end = if commit { "COMMIT" } else { "ROLLBACK" };
             connection.execute_batch(end).unwrap();
+            deleted
         }),
     }
 }
@@ -543,15 +535,16 @@ fn postgres(url: &str, push: impl Push + 'static) -> Tool {
                 .query_one("SELECT count(*) FROM push", &[]);
             row.unwrap().get(0)
         }),
-        within: Box::new(move |commit, write| {
+        within: Box::new(move |commit, user| {
             let store =
                 agent_cli_runtime::pg::Store::open("shop", Some(Path::new(&within)), SQLITE);
             let mut store = store.unwrap();
             let client = store.client();
             client.batch_execute("BEGIN").unwrap();
-            write(Tx::Postgres(&mut *client));
+            let deleted = Support::delete_user_in(Tx::Postgres(&mut *client), user).unwrap();
             let end = if commit { "COMMIT" } else { "ROLLBACK" };
             client.batch_execute(end).unwrap();
+            deleted
         }),
     }
 }

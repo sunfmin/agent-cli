@@ -1,0 +1,10 @@
+{
+  "tree": "ef34c5055b64750e5016a60b4063c912974b4e27+22501dd444faaec8",
+  "lines": 0,
+  "serves": "agent-cli#130",
+  "considered": "Support::transaction and the Sql trait (reused: delete_user runs in Support::transaction and hands store.tx() to delete_user_in, so the deletes are written once over Tx); the existing support tests' Tool, sqlite() and postgres() fixtures and their Queued Push's Tx match (reused, the new test adds only a within closure per store and a held() reader through the public API)",
+  "reviewer": "codex:01a24c34-31c7-71f1-ad24-c819f7bf210f:default",
+  "author": "claude-code:9b7476fc-965a-5d18-af4f-eba4dab1de06:opus",
+  "cut": "In crates/agent-cli-runtime/src/support/store.rs, bind the same `$1` parameters on SQLite and Postgres and drop the SQL rewrite. In crates/agent-cli-runtime/tests/support.rs, have `Within` return the deletion counts and run rollback and commit through one assertion loop, keeping the attachment, other-user, and repeat-delete checks.",
+  "answer": "Did both: SQLite binds $1 as a named parameter, so the rewrite is gone; Within now deletes and returns UserDeleted, and rollback then commit run through one loop. The rest is the acceptance's two users with tickets, files, replies and system messages on both stores."
+}

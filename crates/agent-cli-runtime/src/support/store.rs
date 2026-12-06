@@ -661,7 +661,7 @@ fn delete(tx: &mut Tx<'_>, sql: &str, user: &str) -> Result<u64, Refusal> {
     match tx {
         #[cfg(feature = "db")]
         Tx::Sqlite(connection) => connection
-            .execute(&sql.replace('$', "?"), [user])
+            .execute(sql, [user])
             .map(|deleted| u64::try_from(deleted).unwrap_or(0))
             .map_err(crate::store_failed),
         #[cfg(feature = "postgres")]
