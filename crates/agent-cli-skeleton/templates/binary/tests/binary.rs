@@ -899,5 +899,14 @@ fn help_openapi_has_each_path_help_api_lists_and_no_other() {
     let schemas = &openapi["components"]["schemas"];
     assert!(schemas["Request"]["oneOf"].is_array());
     assert!(schemas["Answer"]["anyOf"].is_array());
+    // {{#operators}}
+    // Each command takes an operator's credential, and names its role.
+    let scheme = &openapi["components"]["securitySchemes"]["operator"];
+    assert_eq!(scheme["name"], "X-Operator-Token");
+    let purge = &openapi["paths"]["/purge"]["post"];
+    assert_eq!(purge["security"][0]["operator"], serde_json::json!([]));
+    assert_eq!(purge["x-role"], "admin");
+    assert_eq!(openapi["paths"]["/add"]["post"]["x-role"], "support");
+    // {{/operators}}
 }
 // {{/serve}}

@@ -51,6 +51,10 @@ use {{crate}}_core::BINARY;
 use {{crate}}_core::Caller;
 // {{/operators}}
 // {{/session}}
+// {{#session|operators}}
+#[cfg(any(feature = "serve", feature = "remote"))]
+use {{crate}}_core::OPEN;
+// {{/session|operators}}
 // {{#serve}}
 #[cfg(feature = "remote")]
 use {{crate}}_core::SERVER;
@@ -410,6 +414,27 @@ fn api() -> agent_cli_runtime::serve::Api {
         .repeating("screenshot", SUPPORT.screenshots)
     // {{/support}}
 }
+// {{#session|operators}}
+
+/// The credentials a guarded server takes, as `help openapi` declares them.
+#[cfg(any(feature = "serve", feature = "remote"))]
+// {{#operators}}
+// {{^session}}
+const SCHEMES: &[agent_cli_runtime::serve::Scheme] = &[agent_cli_runtime::serve::Scheme::Operator(
+    agent_cli_runtime::operator::needs_of::<Request>,
+)];
+// {{/session}}
+// {{#session}}
+const SCHEMES: &[agent_cli_runtime::serve::Scheme] = &[
+    agent_cli_runtime::serve::Scheme::Operator(agent_cli_runtime::operator::needs_of::<Request>),
+    agent_cli_runtime::serve::Scheme::Bearer,
+];
+// {{/session}}
+// {{/operators}}
+// {{^operators}}
+const SCHEMES: &[agent_cli_runtime::serve::Scheme] = &[agent_cli_runtime::serve::Scheme::Bearer];
+// {{/operators}}
+// {{/session|operators}}
 // {{/serve}}
 
 /// What the binary prints: Markdown help, or one JSON answer.
@@ -615,7 +640,12 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
                 Some("api") => return Printed::Help(api().markdown()),
                 Some("openapi") => {
                     let own = <Refusal as agent_help::Table>::ENTRIES;
+                    // {{^session|operators}}
                     let openapi = api().openapi::<Request, Answer>(own);
+                    // {{/session|operators}}
+                    // {{#session|operators}}
+                    let openapi = api().guarded(SCHEMES, OPEN).openapi::<Request, Answer>(own);
+                    // {{/session|operators}}
                     return Printed::Help(format!("{openapi}\n"));
                 }
                 _ => {}

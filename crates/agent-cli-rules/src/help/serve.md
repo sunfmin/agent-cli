@@ -13,7 +13,7 @@
 - The API, one function: `Api::new(&Cli::command(), &["help", "serve"])`. Its second argument names the commands the binary answers itself, never served, each a path without its leading `/`.
 - The client: `serve::call(server, &Api::path(&matches), &request)`, `matches` what clap parsed; it answers the `Answer` or the refusal. With no `--server`, the binary calls `handle` in the process.
 - The server: `Server::bind(&listen)`, then `server.run(&api(), handle)`; with an authenticator, `Server::guarded` and `run_as`, as Auth says.
-- `help api` answers `api().markdown()`, and `help openapi` `api().openapi::<Request, Answer>(own)`, `own` the entries of the tool's refusal table.
+- `help api` answers `api().markdown()`, and `help openapi` `api().openapi::<Request, Answer>(own)`, `own` the entries of the tool's refusal table. A guarded tool's is `api().guarded(SCHEMES, OPEN).openapi::<Request, Answer>(own)`: `SCHEMES` the credentials its server takes, `Scheme::Operator(operator::needs_of::<Request>)` with operators and `Scheme::Bearer` with sessions, and `OPEN` the paths its authenticator opens, the same const its `guard` and `bearer` take.
 
 ### Files
 

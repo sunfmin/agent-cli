@@ -103,6 +103,14 @@ pub trait Operated {
     fn confirm(&mut self) -> Option<String>;
 }
 
+/// The needs of `request`, a body of a command of the tool whose `Request`
+/// is `Q`, as `Q` declares them; none when it is not one. A guarded
+/// [`crate::serve::Api`] names each command's role by it
+/// ([`crate::serve::Scheme::Operator`]).
+pub fn needs_of<Q: Operated + serde::de::DeserializeOwned>(request: &Value) -> Option<Needs> {
+    Q::deserialize(request).ok().map(|request| request.needs())
+}
+
 /// `--confirm <plan-id>`, which an irreversible command takes: the tool
 /// flattens it into the command (`#[command(flatten)] #[serde(flatten)]
 /// confirm: Confirm`).
