@@ -1,0 +1,7 @@
+{
+  "tree": "3c56163e34cedfbcc536b2c586f7d741eaa38de5+d1fba762150c532c",
+  "picker": "codex:01a24bb4-a246-7041-9942-71ab2d377556:default",
+  "author": "claude-code:3b21d11f-6ff0-5fe5-bef3-e2998970ee50:opus",
+  "none": "The Rust candidate list is empty, and the change removes no tests whose coverage needs probing.",
+  "added_lines": 34
+}
