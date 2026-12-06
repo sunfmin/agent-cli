@@ -347,20 +347,23 @@ fn served() -> bool {
     std::env::var_os("{{env}}SERVER").is_some()
 }
 
-/// `changes`'s answer to `args`, its changes of entry `id` alone: each
-/// `(from, to)`.
+/// `changes`'s answer to `args`, its changes of `entry` alone: each
+/// `(from, to)`. A change is the entry's by its id and its text, since a
+/// served store every test shares hands a removed entry's id to the next
+/// test's add.
 fn changes_of(
     store: &Store,
     args: &[&str],
-    id: &serde_json::Value,
+    entry: &serde_json::Value,
 ) -> (serde_json::Value, Vec<serde_json::Value>) {
     let (answer, code) = run(binary(store, &[&["changes"][..], args].concat()));
     assert_eq!(code, 0, "{answer}");
     let changes = answer["changes"].as_array().expect("its changes");
-    let id = id.to_string();
+    let id = entry["id"].to_string();
     let ours = changes
         .iter()
         .filter(|change| change["kind"] == "entry" && change["id"] == id.as_str())
+        .filter(|change| [&change["from"], &change["to"]].contains(&entry))
         .map(|change| serde_json::json!([change["from"], change["to"]]))
         .collect();
     (answer, ours)
@@ -386,7 +389,7 @@ fn a_read_answers_its_cursor_and_changes_since_it_answers_each_write_after_once(
     assert_eq!(again["changed"], false, "{again}");
     let id = added["id"].clone();
     let entry = serde_json::json!({ "id": id, "text": text });
-    let (since_export, ours) = changes_of(&store, &["--since", &before], &id);
+    let (since_export, ours) = changes_of(&store, &["--since", &before], &entry);
     assert_eq!(ours, [serde_json::json!([null, entry])], "{since_export}");
 
     // A read, then a write after it: `changes --since` the read's cursor
@@ -399,10 +402,10 @@ fn a_read_answers_its_cursor_and_changes_since_it_answers_each_write_after_once(
     run(binary(&store, &["remove", "--dry-run", &id_arg]));
     let (removed, code) = run(binary(&store, &["remove", &id_arg]));
     assert_eq!((removed["changed"].as_bool(), code), (Some(true), 0));
-    let (page, ours) = changes_of(&store, &["--since", &read, "--kind", "entry"], &id);
+    let (page, ours) = changes_of(&store, &["--since", &read, "--kind", "entry"], &entry);
     assert_eq!(ours, [serde_json::json!([entry, null])], "{page}");
     let cursor = page["cursor"].as_str().expect("its cursor");
-    let (next, ours) = changes_of(&store, &["--since", cursor], &id);
+    let (next, ours) = changes_of(&store, &["--since", cursor], &entry);
     assert!(ours.is_empty(), "{next}");
     if !served() {
         assert_eq!(page["changes"].as_array().map(Vec::len), Some(1), "{page}");
