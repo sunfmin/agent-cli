@@ -1,0 +1,12 @@
+{
+  "tree": "249ddd1fb7118da643ad39ed952ed72882a42cb9+d1fba762150c532c",
+  "picker": "codex:01a24c3a-f13b-7812-be5b-c9d9cc853134:default",
+  "author": "claude-code:1b233788-2ffa-59a5-9267-bd6dbabbaea9:opus",
+  "none": "Both candidates replace every generated command path with a constant, which the renamed test still catches when it looks up /note/add and /note/count.",
+  "removed_tests": {
+    "rust": [
+      "crates/agent-cli-runtime/tests/openapi.rs:90: each_operation_takes_the_request_and_answers_the_answer_or_a_refusal"
+    ]
+  },
+  "added_lines": 0
+}
