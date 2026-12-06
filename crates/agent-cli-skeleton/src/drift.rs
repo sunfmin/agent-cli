@@ -939,21 +939,14 @@ fn skeleton(
         }
         match surveyed.kind {
             Kind::Current | Kind::Own => {}
-            Kind::Missing | Kind::Stale => drifts.push(Drift::new(
+            Kind::Missing | Kind::Stale | Kind::Copied => drifts.push(Drift::new(
                 Rule::Skeleton,
                 match surveyed.kind {
                     Kind::Missing => format!("{path} of the skeleton is missing"),
+                    Kind::Copied => format!("{path} is agent-cli's, copied without its header: nothing keeps it at the tool's pin"),
                     _ => format!("{path} is as an older skeleton wrote it"),
                 },
                 String::from("run `agent-cli upgrade`"),
-                &[path],
-            )),
-            Kind::Copied => drifts.push(Drift::new(
-                Rule::Skeleton,
-                format!(
-                    "{path} is a copy of agent-cli's without its header: the tests of the cluster a manifest takes from agent-cli-runtime run it, and nothing keeps it at the commit the tool pins"
-                ),
-                String::from("run `agent-cli upgrade`, which writes it headed as the skeleton's"),
                 &[path],
             )),
             Kind::Edited => drifts.push(Drift::new(

@@ -669,27 +669,6 @@ fn sections_diff(
     None
 }
 
-/// The files kept for a tool choosing `chosen`, of `shape`, only by the
-/// cluster its manifest takes: no choice of its wrote them, so a copy of one
-/// is agent-cli's, never the tool's own.
-fn by_manifest(chosen: &[Capability], shape: Shape) -> Vec<&'static str> {
-    let mut kept = Vec::new();
-    if !shape.cluster {
-        return kept;
-    }
-    for (capability, _) in chosen {
-        if *capability == POSTGRES {
-            return kept;
-        }
-    }
-    for (at, _, _, mode) in TEMPLATES {
-        if mode == Mode::Cluster {
-            kept.push(at);
-        }
-    }
-    kept
-}
-
 /// The capability whose tests start a throwaway Postgres cluster.
 const POSTGRES: &str = "postgres";
 

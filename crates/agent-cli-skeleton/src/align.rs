@@ -7,7 +7,7 @@
 
 use crate::{
     Capability, Fault, File, Finding, History, Name, Pins, Plan, Refusal, Shape, Tree, VERSION,
-    by_manifest, capabilities, diff, drift, files, generated,
+    capabilities, diff, drift, files, generated,
     generated::State,
     headed,
     record::{self, Record},
@@ -145,7 +145,17 @@ pub(crate) fn survey(
     let manifest = tree.read("Cargo.toml").unwrap_or_default();
     let then = files(&tool.name(), &tool.chosen, tool.shape(), &pinned(&manifest));
     let unheaded = tool.record.skeleton.unwrap_or(VERSION) < HEADED_SINCE;
-    let copied = by_manifest(&tool.chosen, tool.shape());
+    // What its choice keeps without the cluster its manifest takes: a file
+    // only that cluster keeps is agent-cli's, never the tool's own.
+    let chosen = files(
+        &tool.name(),
+        &tool.chosen,
+        Shape {
+            cluster: false,
+            ..tool.shape()
+        },
+        pins,
+    );
     let mut surveyed = Vec::new();
     for file in current {
         if file.seed {
@@ -169,7 +179,7 @@ pub(crate) fn survey(
                 // still, as a pin set by hand leaves it; so is one whose rest
                 // is what the tool's older skeleton wrote at those pins.
                 if !headed {
-                    if copied.contains(&file.path.as_str()) {
+                    if !chosen.iter().any(|kept| kept.path == file.path) && old.is_some() {
                         Kind::Copied
                     } else if unheaded && then {
                         Kind::Stale
