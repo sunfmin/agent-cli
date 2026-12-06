@@ -76,7 +76,9 @@
 //!   irreversible and so planned first, is a message of the user's inbox,
 //!   beside the tool's own system messages ([`support::Support::notify`]),
 //!   and its push is queued by the tool's own [`support::Push`], inside the
-//!   reply's transaction; what the user gave is marked personal.
+//!   reply's transaction; what the user gave is marked personal; a user's
+//!   support is deleted with their account
+//!   ([`support::Support::delete_user`]).
 //! - `support-command` (in `support`): [`support::SupportCommand`], its
 //!   request and its answers alone, with no store, for a client build.
 //! - `input`: [`input::read`], the one reader of another command's answer,

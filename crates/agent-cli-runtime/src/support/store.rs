@@ -110,6 +110,28 @@ pub struct Pushed {
     pub text: String,
 }
 
+/// What [`Support::delete_user`] deleted of one user's support.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UserDeleted {
+    /// Their tickets.
+    pub tickets: u64,
+    /// Those tickets' files.
+    pub attachments: u64,
+    /// Their inbox's messages: support's replies and the tool's own.
+    pub messages: u64,
+}
+
+/// The deletes of one user's support, `$1` the user, in the order the
+/// tables' references allow: the messages (theirs, and any naming a ticket
+/// of theirs), the files of their tickets, then the tickets.
+const DELETE_USER: [&str; 3] = [
+    "DELETE FROM support_message WHERE user_id = $1 \
+     OR ticket IN (SELECT id FROM support_ticket WHERE user_id = $1)",
+    "DELETE FROM support_attachment \
+     WHERE ticket IN (SELECT id FROM support_ticket WHERE user_id = $1)",
+    "DELETE FROM support_ticket WHERE user_id = $1",
+];
+
 /// The tool's own push, which the runtime has none of: called once for
 /// each reply sent, inside its transaction before it commits, so the push
 /// is queued if and only if the reply is. A plan never calls it. Its
@@ -562,6 +584,31 @@ impl Support {
         )?)
     }
 
+    /// Deletes every row of `user`'s support, their tickets, those tickets'
+    /// files and their inbox, in one transaction of its own: what a tool
+    /// deleting the user's account calls, when it deletes nothing else of
+    /// theirs in the same store. A user with none deletes nothing.
+    pub fn delete_user(&self, user: &str) -> Result<UserDeleted, Refusal> {
+        self.transaction(|store| Support::delete_user_in(store.tx(), user))
+    }
+
+    /// The same as [`Support::delete_user`], written with `tx`, a
+    /// transaction of the tool's own on its store, beside the rest of the
+    /// account it deletes: the tool commits or rolls it back, and the
+    /// support rows go with it. On SQLite a `rusqlite::Transaction` lends
+    /// its connection; on Postgres a `postgres::Transaction` lends no
+    /// client, so the tool begins it on the client itself (`BEGIN`, then
+    /// `COMMIT`). A connection outside a transaction deletes each table on
+    /// its own.
+    pub fn delete_user_in(mut tx: Tx<'_>, user: &str) -> Result<UserDeleted, Refusal> {
+        let [messages, attachments, tickets] = DELETE_USER;
+        Ok(UserDeleted {
+            messages: delete(&mut tx, messages, user)?,
+            attachments: delete(&mut tx, attachments, user)?,
+            tickets: delete(&mut tx, tickets, user)?,
+        })
+    }
+
     /// The user of `ticket`, and its state; `no_ticket` when there is none.
     fn ticket(&self, store: &mut dyn Sql, ticket: i64) -> Result<(String, State), Refusal> {
         let found = rows(
@@ -605,6 +652,20 @@ impl Support {
     /// Its store, open: one connection, held for one read or write.
     fn store(&self) -> Result<Box<dyn Sql>, Refusal> {
         self.place.open(&self.name, self.steps)
+    }
+}
+
+/// Runs `sql`, one of [`DELETE_USER`], for `user` with `tx`: how many rows
+/// it deleted.
+fn delete(tx: &mut Tx<'_>, sql: &str, user: &str) -> Result<u64, Refusal> {
+    match tx {
+        #[cfg(feature = "db")]
+        Tx::Sqlite(connection) => connection
+            .execute(&sql.replace('$', "?"), [user])
+            .map(|deleted| u64::try_from(deleted).unwrap_or(0))
+            .map_err(crate::store_failed),
+        #[cfg(feature = "postgres")]
+        Tx::Postgres(client) => client.execute(sql, &[&user]).map_err(crate::store_failed),
     }
 }
 

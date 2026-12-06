@@ -29,7 +29,7 @@ pub(crate) use store::SQLITE_STEPS;
 #[cfg(feature = "support")]
 pub(crate) use store::VERSION;
 #[cfg(feature = "support")]
-pub use store::{Push, Pushed, Support, Tx};
+pub use store::{Push, Pushed, Support, Tx, UserDeleted};
 
 /// Why feedback cannot be undone, as its answer's `irreversible` says.
 pub const FEEDBACK_IRREVERSIBLE: &str =
