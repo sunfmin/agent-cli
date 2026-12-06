@@ -45,6 +45,14 @@ fn oas_schema() -> (boon::Schemas, boon::SchemaIndex) {
     (schemas, index)
 }
 
+/// Panics, saying why, unless `document` is an OpenAPI 3.1 document.
+fn assert_openapi(document: &Value) {
+    let (schemas, index) = oas_schema();
+    if let Err(error) = schemas.validate(document, index) {
+        panic!("not an OpenAPI 3.1 document: {error:#}");
+    }
+}
+
 #[test]
 fn notes_openapi_is_an_openapi_3_1_document_and_a_broken_one_is_not() {
     let (schemas, index) = oas_schema();
@@ -87,18 +95,45 @@ fn openapi_has_each_path_help_api_lists_and_no_other() {
 }
 
 #[test]
-fn each_operation_takes_the_request_and_answers_the_answer_or_a_refusal() {
+fn each_operation_takes_its_command_s_request_and_answers_the_answer_or_a_refusal() {
     let document = openapi();
     let add = &document["paths"]["/note/add"]["post"];
     assert_eq!(add["summary"], "Adds a note.");
     let json = |schema: &str| serde_json::json!({ "application/json": { "schema": { "$ref": format!("#/components/schemas/{schema}") } } });
-    assert_eq!(add["requestBody"]["content"], json("Request"));
+    assert_eq!(add["requestBody"]["content"], json("NoteAdd"));
     assert_eq!(add["responses"]["200"]["content"], json("Answer"));
     assert_eq!(add["responses"]["4XX"]["content"], json("Refusal"));
     assert_eq!(add["responses"]["5XX"]["content"], json("Refusal"));
     let count = &document["paths"]["/note/count"]["post"];
     let ndjson = &count["requestBody"]["content"]["application/x-ndjson"]["schema"];
-    assert_eq!(ndjson["$ref"], "#/components/schemas/Request");
+    assert_eq!(ndjson["$ref"], "#/components/schemas/NoteCount");
+    let schemas = &document["components"]["schemas"];
+    assert_eq!(schemas["NoteAdd"]["title"], "note add");
+    assert_eq!(
+        schemas["NoteAdd"]["properties"]["command"]["const"],
+        "note_add"
+    );
+    // A verb of a group mounted as a newtype: `job show`.
+    let show = &schemas["JobShow"]["properties"];
+    assert_eq!(
+        (&show["command"]["const"], &show["verb"]["const"]),
+        (&json!("job"), &json!("show"))
+    );
+    // No two operations take the same body.
+    let paths = document["paths"].as_object().unwrap();
+    let bodies: std::collections::HashSet<&str> = paths
+        .values()
+        .map(|path| {
+            let content = path["post"]["requestBody"]["content"].as_object().unwrap();
+            let (_, body) = content.iter().next().unwrap();
+            let schema = &body["schema"];
+            let reference = schema
+                .get("$ref")
+                .unwrap_or(&schema["properties"]["request"]["$ref"]);
+            reference.as_str().unwrap()
+        })
+        .collect();
+    assert_eq!(bodies.len(), paths.len(), "{bodies:?}");
     let request = &document["components"]["schemas"]["Request"]["oneOf"][0];
     assert_eq!(request["properties"]["command"]["const"], "note_add");
     assert_eq!(request["properties"]["text"]["type"], "string");
@@ -115,7 +150,7 @@ fn a_command_with_a_file_parameter_takes_multipart_the_request_and_the_file() {
     assert_eq!(schema["required"], serde_json::json!(["request", "photo"]));
     assert_eq!(
         schema["properties"]["request"]["$ref"],
-        "#/components/schemas/Request"
+        "#/components/schemas/NoteAttach"
     );
     let photo = &schema["properties"]["photo"];
     assert_eq!(photo["type"], "string");
@@ -229,15 +264,14 @@ fn a_field_added_to_the_request_is_in_the_document_and_nothing_else() {
     let add = &mut after["components"]["schemas"]["Request"]["oneOf"][0]["properties"];
     let tag = add.as_object_mut().unwrap().remove("tag").unwrap();
     assert_eq!(tag["type"], serde_json::json!(["string", "null"]));
+    let add = &mut after["components"]["schemas"]["Add"]["properties"];
+    assert_eq!(add.as_object_mut().unwrap().remove("tag").unwrap(), tag);
     assert_eq!(after, before);
     // The answer's field marked personal is marked so in the document.
     let fields = &after["components"]["schemas"]["Answer"]["properties"];
     assert_eq!(fields["phone"]["x-personal"], "phone");
     assert!(fields["id"].get("x-personal").is_none());
-    let (schemas, index) = oas_schema();
-    if let Err(error) = schemas.validate(&after, index) {
-        panic!("not an OpenAPI 3.1 document: {error:#}");
-    }
+    assert_openapi(&after);
     assert_eq!(after["info"]["title"], "tool");
     assert_eq!(after["info"]["version"], "1.2.3");
     assert_eq!(after["paths"]["/add"]["post"]["summary"], "Adds one.");
@@ -293,10 +327,7 @@ fn no_property_or_item_is_a_boolean_schema_a_client_generator_refuses() {
     let fields = &document["components"]["schemas"]["Exported"]["properties"];
     assert_eq!(fields["version"], serde_json::json!({}));
     assert_eq!(fields["tables"]["items"], serde_json::json!({}));
-    let (schemas, index) = oas_schema();
-    if let Err(error) = schemas.validate(&document, index) {
-        panic!("not an OpenAPI 3.1 document: {error:#}");
-    }
+    assert_openapi(&document);
 }
 
 /// A write's answer: its `undo` beside `changed`, and no other field.
@@ -423,4 +454,137 @@ fn a_repeated_file_part_is_an_array_and_only_a_needed_one_is_required() {
         "application/octet-stream"
     );
     assert_eq!(schema["properties"]["diagnostics"]["type"], "string");
+}
+
+/// A tool of two groups, `a` and `b`, each with its verbs.
+#[derive(clap::Parser)]
+struct Grouped {
+    #[command(subcommand)]
+    command: Group,
+}
+
+#[derive(clap::Subcommand)]
+enum Group {
+    #[command(subcommand)]
+    A(AVerbs),
+    #[command(subcommand)]
+    B(BVerbs),
+}
+
+#[derive(clap::Subcommand)]
+enum AVerbs {
+    /// Does x.
+    X {
+        #[arg(long)]
+        photo: agent_cli_runtime::file::FileArg,
+        n: i64,
+    },
+    /// Does y.
+    Y,
+}
+
+#[derive(clap::Subcommand)]
+enum BVerbs {
+    /// Does z.
+    Z { flag: bool },
+}
+
+/// Its `Request`, tagged as the skeleton's is: `command` the group, `verb`
+/// the verb, a group's verbs mounted as a newtype or flattened beside the
+/// group's own fields.
+mod grouped {
+    #[derive(schemars::JsonSchema)]
+    #[serde(tag = "command", rename_all = "snake_case")]
+    #[allow(dead_code)]
+    pub enum Request {
+        A(AVerb),
+        B {
+            #[serde(flatten)]
+            verb: BVerb,
+            dir: Option<String>,
+        },
+    }
+
+    #[derive(schemars::JsonSchema)]
+    #[serde(tag = "verb", rename_all = "snake_case")]
+    #[allow(dead_code)]
+    pub enum AVerb {
+        /// Does x.
+        X {
+            photo: String,
+            n: i64,
+        },
+        Y,
+    }
+
+    #[derive(schemars::JsonSchema)]
+    #[serde(tag = "verb", rename_all = "snake_case")]
+    #[allow(dead_code)]
+    pub enum BVerb {
+        Z { flag: bool },
+    }
+}
+
+#[test]
+fn each_operation_s_body_is_its_own_command_s_part_of_the_request() {
+    let api = Api::new(&<Grouped as clap::CommandFactory>::command(), &[]);
+    let document = api.openapi::<grouped::Request, Answer>(&[]);
+    let schemas = &document["components"]["schemas"];
+    let body = |path: &str| &document["paths"][path]["post"]["requestBody"]["content"];
+    // `a x`, with a file parameter: its multipart `request` part.
+    let x = &body("/a/x")["multipart/form-data"]["schema"]["properties"]["request"];
+    assert_eq!(x["$ref"], "#/components/schemas/AX");
+    let ax = &schemas["AX"];
+    assert_eq!(ax["title"], "a x");
+    assert_eq!(ax["description"], "Does x.");
+    let mut fields: Vec<&String> = ax["properties"].as_object().unwrap().keys().collect();
+    fields.sort();
+    assert_eq!(fields, ["command", "n", "photo", "verb"]);
+    assert_eq!(ax["properties"]["command"]["const"], "a");
+    assert_eq!(ax["properties"]["verb"]["const"], "x");
+    let mut required: Vec<&str> = ax["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|field| field.as_str().unwrap())
+        .collect();
+    required.sort();
+    assert_eq!(required, ["command", "n", "photo", "verb"]);
+    // `a y` and `b z` as JSON, each its own; `b`'s fields beside its verb's.
+    let y = &body("/a/y")["application/json"]["schema"];
+    assert_eq!(y["$ref"], "#/components/schemas/AY");
+    let z = &body("/b/z")["application/json"]["schema"];
+    assert_eq!(z["$ref"], "#/components/schemas/BZ");
+    let mut fields: Vec<&String> = schemas["BZ"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .collect();
+    fields.sort();
+    assert_eq!(fields, ["command", "dir", "flag", "verb"]);
+    // A body of each is what serde writes; one of another command is not.
+    let ax = "/components/schemas/AX";
+    let sent = json!({ "command": "a", "verb": "x", "photo": "photo", "n": 1 });
+    assert!(valid_at(&document, ax, &sent));
+    assert!(!valid_at(
+        &document,
+        ax,
+        &json!({ "command": "a", "verb": "y" })
+    ));
+    let bz = "/components/schemas/BZ";
+    let sent = json!({ "command": "b", "verb": "z", "flag": true, "dir": null });
+    assert!(valid_at(&document, bz, &sent));
+    // The `Request` stays, the union of them; the document is still OpenAPI.
+    assert!(schemas["Request"]["oneOf"].is_array());
+    assert_openapi(&document);
+}
+
+#[test]
+fn a_path_whose_command_the_request_does_not_tag_takes_the_whole_request() {
+    let document = Api::new(&tool(), &[]).openapi::<grouped::Request, Answer>(&[]);
+    let add = &document["paths"]["/add"]["post"]["requestBody"]["content"];
+    assert_eq!(
+        add["application/json"]["schema"]["$ref"],
+        "#/components/schemas/Request"
+    );
 }

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use agent_cli_runtime::{
     File, Outcome, REDACTED, Refusal, Refused,
     operator::{self, Mode, Needs, Operated, Operator, Operators},
-    support::{self, Push, Pushed, Support, SupportRequest, Tx, Who},
+    support::{self, Push, Pushed, Support, SupportRequest, Tx, UserDeleted, Who},
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -113,12 +113,18 @@ impl Push for Down {
     }
 }
 
+/// Deletes a user's support in a tool's own transaction, committed or not.
+type Within = dyn Fn(bool, &str) -> UserDeleted;
+
 /// A tool with support, in one store: its operators and its support.
 struct Tool {
     operators: Operators,
     support: Support,
     /// How many pushes its table holds.
     pushes: Box<dyn Fn() -> i64>,
+    /// Deletes a user's support in a transaction of the tool's own, on a
+    /// fresh connection, then commits it, or rolls it back.
+    within: Box<Within>,
 }
 
 impl Tool {
@@ -393,6 +399,85 @@ fn support_refuses(tool: &Tool, down: &Support) {
     );
 }
 
+/// What `user` has in support, as an operator reads it: their tickets,
+/// each with its attachments' ids, and their inbox's messages.
+fn held(tool: &Tool, user: &str) -> (Vec<(i64, Vec<i64>)>, usize) {
+    let support = &tool.support;
+    let tickets = support
+        .tickets(&Who::Operator, None, Some(user), 100)
+        .unwrap();
+    let tickets = tickets
+        .tickets
+        .iter()
+        .map(|ticket| {
+            let shown = support.show(&Who::Operator, ticket.id).unwrap().ticket;
+            (ticket.id, shown.attachments.iter().map(|a| a.id).collect())
+        })
+        .collect();
+    let inbox = support.inbox(&Who::Operator, Some(user)).unwrap();
+    (tickets, inbox.messages.len())
+}
+
+/// Ada and Bo each with a ticket with files, a reply to it and a system
+/// message; deleting Ada's support, in the tool's transaction rolled back
+/// then committed, then again on its own, deletes all of hers, and none of
+/// Bo's.
+fn support_deletes_one_user(tool: &Tool) {
+    let operator = by("grace", "support");
+    for user in ["ada", "bo"] {
+        let who = Who::User(user.to_owned());
+        let feedback = SupportRequest::Feedback {
+            text: format!("{user}'s scale"),
+            screenshot: vec![file("screenshot", "one.png", "image/png", b"\x89PNG")],
+            diagnostics: Some(file("diagnostics", "log.txt", "text/plain", b"log")),
+        };
+        let ticket = json!(tool.run(&as_user(user), &who, feedback))["submitted"]
+            .as_i64()
+            .expect("its ticket");
+        let reply = |confirm: Option<&str>| SupportRequest::Reply {
+            ticket,
+            text: "fixed".to_owned(),
+            confirm: operator::Confirm {
+                confirm: confirm.map(str::to_owned),
+            },
+        };
+        let plan = json!(tool.run(&operator, &Who::Operator, reply(None)));
+        let sent = tool.run(&operator, &Who::Operator, reply(plan["plan_id"].as_str()));
+        assert_eq!(json!(sent)["replied"], ticket, "{}", json!(sent));
+        tool.support.notify(user, "renew soon").unwrap();
+    }
+    let ada = held(tool, "ada");
+    let bo = held(tool, "bo");
+    assert_eq!((ada.0.len(), ada.0[0].1.len(), ada.1), (1, 2, 2), "{ada:?}");
+
+    let expected = UserDeleted {
+        tickets: 1,
+        attachments: 2,
+        messages: 2,
+    };
+    for (commit, left) in [(false, ada.clone()), (true, (Vec::new(), 0))] {
+        assert_eq!((tool.within)(commit, "ada"), expected);
+        assert_eq!(held(tool, "ada"), left, "goes with the tool's commit");
+    }
+    for attachment in &ada.0[0].1 {
+        let gone = tool.support.attachment(&Who::Operator, *attachment);
+        assert_eq!(
+            gone.unwrap_err(),
+            Refusal::NoAttachment {
+                attachment: *attachment
+            }
+        );
+    }
+    assert_eq!(held(tool, "bo"), bo, "another user's support is kept");
+
+    // Bo's, in support's own transaction; again, nothing left to delete.
+    let deleted = tool.support.delete_user("bo").unwrap();
+    assert_eq!(deleted, expected);
+    assert_eq!(held(tool, "bo"), (Vec::new(), 0));
+    let nothing = tool.support.delete_user("bo").unwrap();
+    assert_eq!(nothing, UserDeleted::default());
+}
+
 /// A fresh directory of this test's own.
 fn tempdir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("support-{name}-{}", std::process::id()));
@@ -406,6 +491,7 @@ fn tempdir(name: &str) -> PathBuf {
 fn sqlite(dir: &Path, push: impl Push + 'static) -> Tool {
     let db = dir.join("shop.db");
     let count = db.clone();
+    let at = db.clone();
     Tool {
         operators: Operators::new("shop", Some(&db), SQLITE).unwrap(),
         support: Support::new("shop", Some(&db), SQLITE)
@@ -419,6 +505,15 @@ fn sqlite(dir: &Path, push: impl Push + 'static) -> Tool {
                 .query_row("SELECT count(*) FROM push", [], |row| row.get(0))
                 .unwrap()
         }),
+        within: Box::new(move |commit, user| {
+            let mut store = agent_cli_runtime::db::Store::open("shop", Some(&at), SQLITE).unwrap();
+            let connection = store.connection();
+            connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+            let deleted = Support::delete_user_in(Tx::Sqlite(connection), user).unwrap();
+            let end = if commit { "COMMIT" } else { "ROLLBACK" };
+            connection.execute_batch(end).unwrap();
+            deleted
+        }),
     }
 }
 
@@ -426,6 +521,7 @@ fn sqlite(dir: &Path, push: impl Push + 'static) -> Tool {
 fn postgres(url: &str, push: impl Push + 'static) -> Tool {
     let at = Path::new(url);
     let count = url.to_owned();
+    let within = url.to_owned();
     Tool {
         operators: Operators::postgres("shop", Some(at), SQLITE).unwrap(),
         support: Support::postgres("shop", Some(at), SQLITE)
@@ -438,6 +534,17 @@ fn postgres(url: &str, push: impl Push + 'static) -> Tool {
                 .client()
                 .query_one("SELECT count(*) FROM push", &[]);
             row.unwrap().get(0)
+        }),
+        within: Box::new(move |commit, user| {
+            let store =
+                agent_cli_runtime::pg::Store::open("shop", Some(Path::new(&within)), SQLITE);
+            let mut store = store.unwrap();
+            let client = store.client();
+            client.batch_execute("BEGIN").unwrap();
+            let deleted = Support::delete_user_in(Tx::Postgres(&mut *client), user).unwrap();
+            let end = if commit { "COMMIT" } else { "ROLLBACK" };
+            client.batch_execute(end).unwrap();
+            deleted
         }),
     }
 }
@@ -470,6 +577,19 @@ fn on_postgres_what_support_refuses_changes_nothing() {
     let tool = postgres(&cluster.url(), Queued);
     let down = postgres(&cluster.url(), Down).support;
     support_refuses(&tool, &down);
+}
+
+#[test]
+fn on_sqlite_deleting_a_user_s_support_deletes_theirs_alone() {
+    let dir = tempdir("delete");
+    support_deletes_one_user(&sqlite(&dir, Queued));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn on_postgres_deleting_a_user_s_support_deletes_theirs_alone() {
+    let cluster = cluster::start("delete");
+    support_deletes_one_user(&postgres(&cluster.url(), Queued));
 }
 
 #[test]

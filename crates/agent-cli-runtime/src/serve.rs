@@ -33,6 +33,8 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use signal_hook::consts::SIGTERM;
 
+mod bodies;
+
 #[cfg(feature = "stream")]
 use crate::stream::Events;
 use crate::{
@@ -177,13 +179,18 @@ impl Api {
     /// `<name> help openapi`: the same paths as an OpenAPI 3.1 document. Its
     /// schemas are derived by `schemars` from the tool's types, `Q` its
     /// `Request` and `A` its `Answer`: each command's operation, its id the
-    /// path and its summary the line, takes a `Q` and answers an `A`, and
+    /// path and its summary the line, takes its command's part of `Q` and
+    /// answers an `A`, and
     /// any status from 400 up a `Refusal`, the runtime's refused shape, its
     /// codes the runtime's and then `own`, the tool's refusal table. A
-    /// stream's bodies are NDJSON: the `Q` as the first line, then its
+    /// stream's bodies are NDJSON: that part as the first line, then its
     /// input; its events, then the `A` as the last line. A command with a
-    /// file parameter takes `multipart/form-data`: the `Q` as the part
-    /// `request`, each file the part its parameter names.
+    /// file parameter takes `multipart/form-data`: that part as the part
+    /// `request`, each file the part its parameter names. A command's part
+    /// is the variant of `Q` its path names, by its `command` and `verb`
+    /// tags (`bodies::Variants::at`), a schema of its own titled with the
+    /// command's words; a path whose variant is not found takes the whole
+    /// `Q`, which stays among the schemas, the union of them.
     /// A schema `schemars` derives as the boolean `true` (a field of any
     /// JSON) is written `{}`, the same schema: a client generator
     /// (swift-openapi-generator) refuses the document for a boolean one.
@@ -195,10 +202,11 @@ impl Api {
             })
             .with_transform(AnyAsEmpty);
         let mut generator = settings.into_generator();
-        let request = generator.subschema_for::<Q>();
+        let request = generator.subschema_for::<Q>().to_value();
         let answer = generator.subschema_for::<A>();
         let mut schemas = generator.take_definitions(true);
         schemas.insert("Refusal".to_owned(), refusal_schema(own));
+        let variants = bodies::Variants::of(&request, &schemas);
         let refused = json!({
             "description": "The command was refused.",
             "content": { JSON: { "schema": { "$ref": "#/components/schemas/Refusal" } } },
@@ -212,6 +220,16 @@ impl Api {
         } in &self.commands
         {
             let content = if self.is_stream(path) { NDJSON } else { JSON };
+            let request = match variants.at(path) {
+                Some(variant) => {
+                    let name = bodies::name(path, &schemas);
+                    let mut variant = variant.clone();
+                    variant.insert("title".to_owned(), json!(bodies::title(path)));
+                    schemas.insert(name.clone(), Value::Object(variant));
+                    json!({ "$ref": format!("#/components/schemas/{name}") })
+                }
+                None => request.clone(),
+            };
             let body = if files.is_empty() {
                 json!({ content: { "schema": request } })
             } else {
