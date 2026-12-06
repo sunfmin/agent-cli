@@ -59,6 +59,12 @@ impl Store {
             crate::operator::POSTGRES_STEPS,
             Kept::Config(crate::operator::VERSION),
         )?;
+        #[cfg(feature = "support")]
+        migrate(
+            &mut client,
+            crate::support::POSTGRES_STEPS,
+            Kept::Config(crate::support::VERSION),
+        )?;
         Ok(Store { client })
     }
 
@@ -138,7 +144,12 @@ enum Kept {
     StoreVersion,
     /// The row of `runtime_config` with this key: the runtime's.
     #[cfg_attr(
-        not(any(feature = "jobs", feature = "session", feature = "operators")),
+        not(any(
+            feature = "jobs",
+            feature = "session",
+            feature = "operators",
+            feature = "support"
+        )),
         allow(dead_code)
     )]
     Config(&'static str),

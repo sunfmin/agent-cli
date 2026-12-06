@@ -1,8 +1,53 @@
-//! The operator tables, and the one way the runtime reads and writes them
-//! on either store: [`Sql`], each statement written once, with `$1`, `$2`…
-//! for its parameters, which SQLite reads as `?1`, `?2`….
+//! The operator tables, and the one way the runtime reads and writes its
+//! own tables on either store, the operators' and support's: [`Sql`], each
+//! statement written once, with `$1`, `$2`… for its parameters, which
+//! SQLite reads as `?1`, `?2`….
+
+#[cfg(feature = "db")]
+use std::path::PathBuf;
 
 use crate::Refusal;
+
+/// Where a store is: what the runtime's own tables open, one connection
+/// for each read or write.
+#[derive(Clone, Debug)]
+pub(crate) enum Place {
+    #[cfg(feature = "db")]
+    Sqlite(PathBuf),
+    #[cfg(feature = "postgres")]
+    Postgres(String),
+}
+
+impl Place {
+    /// Tool `name`'s SQLite store, found as [`crate::db::Store::open`]
+    /// finds it from `db`.
+    #[cfg(feature = "db")]
+    pub(crate) fn sqlite(name: &str, db: Option<&std::path::Path>) -> Result<Place, Refusal> {
+        Ok(Place::Sqlite(crate::db::Store::path(name, db)?))
+    }
+
+    /// Tool `name`'s Postgres store, at the connection string
+    /// [`crate::pg::Store::url`] finds from `db`.
+    #[cfg(feature = "postgres")]
+    pub(crate) fn postgres(name: &str, db: Option<&std::path::Path>) -> Result<Place, Refusal> {
+        Ok(Place::Postgres(crate::pg::Store::url(name, db)?))
+    }
+
+    /// Tool `name`'s store here, open and migrated by `steps`, then by the
+    /// runtime's own: one connection, held for one read or write.
+    pub(crate) fn open(&self, name: &str, steps: &[&str]) -> Result<Box<dyn Sql>, Refusal> {
+        Ok(match self {
+            #[cfg(feature = "db")]
+            Place::Sqlite(path) => Box::new(crate::db::Store::open(name, Some(path), steps)?),
+            #[cfg(feature = "postgres")]
+            Place::Postgres(url) => Box::new(crate::pg::Store::open(
+                name,
+                Some(std::path::Path::new(url)),
+                steps,
+            )?),
+        })
+    }
+}
 
 /// The key of `runtime_config` that holds the version of the operator
 /// tables' steps, each store's own.
@@ -99,25 +144,43 @@ pub(crate) const POSTGRES_STEPS: &[&str] = &[
 
 /// A statement's parameter.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Param<'a> {
+pub(crate) enum Param<'a> {
     Text(&'a str),
     Maybe(Option<&'a str>),
     Int(i64),
     Bool(bool),
+    #[cfg_attr(not(feature = "support"), allow(dead_code))]
+    Bytes(&'a [u8]),
 }
 
 /// One row read, its columns by index, each through the driver's own typed
 /// getter: the runtime's own tables, so a column is always of the type
 /// asked.
-pub(super) trait Got {
+pub(crate) trait Got {
     fn text(&self, column: usize) -> String;
     fn maybe(&self, column: usize) -> Option<String>;
     fn int(&self, column: usize) -> i64;
+    #[cfg_attr(not(feature = "support"), allow(dead_code))]
+    fn maybe_int(&self, column: usize) -> Option<i64>;
     fn bool(&self, column: usize) -> bool;
+    #[cfg_attr(not(feature = "support"), allow(dead_code))]
+    fn bytes(&self, column: usize) -> Vec<u8>;
 }
 
-/// One open store, read and written one statement at a time.
-pub(super) trait Sql {
+/// One open store, read and written one statement at a time, or several
+/// in one transaction, between [`Sql::begin`] and [`Sql::end`].
+pub(crate) trait Sql {
+    /// Begins a transaction that takes the store's write lock at once, so
+    /// no other write comes between its reads and its writes.
+    #[cfg_attr(not(feature = "support"), allow(dead_code))]
+    fn begin(&mut self) -> Result<(), Refusal>;
+    /// Ends the transaction: commits it, or rolls it back.
+    #[cfg_attr(not(feature = "support"), allow(dead_code))]
+    fn end(&mut self, commit: bool) -> Result<(), Refusal>;
+    /// The connection itself, inside its transaction, for a tool's own
+    /// writes beside the runtime's.
+    #[cfg(feature = "support")]
+    fn tx(&mut self) -> crate::support::Tx<'_>;
     /// Runs `sql`, a write: how many rows it changed.
     fn write(&mut self, sql: &str, params: &[Param<'_>]) -> Result<u64, Refusal>;
     /// Runs `sql`, a read, handing `each` its rows in order.
@@ -130,7 +193,7 @@ pub(super) trait Sql {
 }
 
 /// The rows `sql` reads from `store`, each decoded by `decode`.
-pub(super) fn rows<T>(
+pub(crate) fn rows<T>(
     store: &mut dyn Sql,
     sql: &str,
     params: &[Param<'_>],
@@ -157,11 +220,28 @@ mod sqlite {
                 Param::Maybe(None) => ToSqlOutput::Owned(Value::Null),
                 Param::Int(int) => ToSqlOutput::Owned(Value::Integer(*int)),
                 Param::Bool(bool) => ToSqlOutput::Owned(Value::Integer(i64::from(*bool))),
+                Param::Bytes(bytes) => ToSqlOutput::Borrowed(ValueRef::Blob(bytes)),
             })
         }
     }
 
     impl Sql for Store {
+        fn begin(&mut self) -> Result<(), Refusal> {
+            self.connection()
+                .execute_batch("BEGIN IMMEDIATE")
+                .map_err(failed)
+        }
+
+        fn end(&mut self, commit: bool) -> Result<(), Refusal> {
+            let end = if commit { "COMMIT" } else { "ROLLBACK" };
+            self.connection().execute_batch(end).map_err(failed)
+        }
+
+        #[cfg(feature = "support")]
+        fn tx(&mut self) -> crate::support::Tx<'_> {
+            crate::support::Tx::Sqlite(self.connection())
+        }
+
         fn write(&mut self, sql: &str, params: &[Param<'_>]) -> Result<u64, Refusal> {
             let sql = sql.replace('$', "?");
             let changed = self
@@ -203,7 +283,15 @@ mod sqlite {
             self.get(column).unwrap_or_default()
         }
 
+        fn maybe_int(&self, column: usize) -> Option<i64> {
+            self.get(column).unwrap_or_default()
+        }
+
         fn bool(&self, column: usize) -> bool {
+            self.get(column).unwrap_or_default()
+        }
+
+        fn bytes(&self, column: usize) -> Vec<u8> {
             self.get(column).unwrap_or_default()
         }
     }
@@ -226,12 +314,27 @@ mod postgres {
                     Param::Maybe(maybe) => maybe,
                     Param::Int(int) => int,
                     Param::Bool(bool) => bool,
+                    Param::Bytes(bytes) => bytes,
                 }
             })
             .collect()
     }
 
     impl Sql for Store {
+        fn begin(&mut self) -> Result<(), Refusal> {
+            self.client().batch_execute("BEGIN").map_err(failed)
+        }
+
+        fn end(&mut self, commit: bool) -> Result<(), Refusal> {
+            let end = if commit { "COMMIT" } else { "ROLLBACK" };
+            self.client().batch_execute(end).map_err(failed)
+        }
+
+        #[cfg(feature = "support")]
+        fn tx(&mut self) -> crate::support::Tx<'_> {
+            crate::support::Tx::Postgres(self.client())
+        }
+
         fn write(&mut self, sql: &str, params: &[Param<'_>]) -> Result<u64, Refusal> {
             self.client().execute(sql, &bound(params)).map_err(failed)
         }
@@ -262,7 +365,15 @@ mod postgres {
             self.try_get(column).unwrap_or_default()
         }
 
+        fn maybe_int(&self, column: usize) -> Option<i64> {
+            self.try_get(column).unwrap_or_default()
+        }
+
         fn bool(&self, column: usize) -> bool {
+            self.try_get(column).unwrap_or_default()
+        }
+
+        fn bytes(&self, column: usize) -> Vec<u8> {
             self.try_get(column).unwrap_or_default()
         }
     }

@@ -7,8 +7,6 @@
 //! A credential is 32 random bytes in base64url after `op_`; the store
 //! holds only its SHA-256. A plan's id is 16 random bytes in base64url.
 
-#[cfg(feature = "db")]
-use std::path::PathBuf;
 use std::{path::Path, time::Duration};
 
 use schemars::JsonSchema;
@@ -19,7 +17,7 @@ use super::{
     AI_MODEL_HEADER, AI_SESSION_HEADER, Audit, Credentials, Held, ISSUED_IRREVERSIBLE, Issued,
     Mode, Operated, Operator, OperatorCommand, Planned, REVEAL_HEADER, REVOKED_IRREVERSIBLE, Reply,
     Revoked, Row, TOKEN_HEADER, ai_model, ai_session, redact,
-    sql::{Param, Sql, rows},
+    sql::{Param, Place, Sql, rows},
 };
 use crate::{
     Credential, HeldPlan, Kind, OPERATOR_MS, Outcome, PLAN_MS, Plan, ROLES, Refusal, Refused, Undo,
@@ -29,15 +27,6 @@ use crate::{
     summary_len,
     token::{fresh_token, hash, now},
 };
-
-/// Where the store is.
-#[derive(Clone, Debug)]
-enum Place {
-    #[cfg(feature = "db")]
-    Sqlite(PathBuf),
-    #[cfg(feature = "postgres")]
-    Postgres(String),
-}
 
 /// A tool's operators, in its store: what its `operator` command answers,
 /// what its [`Guard`] verifies, and what [`Operators::dispatch`] checks
@@ -65,7 +54,7 @@ impl Operators {
         db: Option<&Path>,
         steps: &'static [&'static str],
     ) -> Result<Operators, Refusal> {
-        let place = Place::Sqlite(crate::db::Store::path(name, db)?);
+        let place = Place::sqlite(name, db)?;
         Ok(Operators::at(name, place, steps))
     }
 
@@ -79,7 +68,7 @@ impl Operators {
         db: Option<&Path>,
         steps: &'static [&'static str],
     ) -> Result<Operators, Refusal> {
-        let place = Place::Postgres(crate::pg::Store::url(name, db)?);
+        let place = Place::postgres(name, db)?;
         Ok(Operators::at(name, place, steps))
     }
 
@@ -523,18 +512,7 @@ impl Operators {
 
     /// Its store, open: one connection, held for one read or write.
     fn store(&self) -> Result<Box<dyn Sql>, Refusal> {
-        Ok(match &self.place {
-            #[cfg(feature = "db")]
-            Place::Sqlite(path) => {
-                Box::new(crate::db::Store::open(&self.name, Some(path), self.steps)?)
-            }
-            #[cfg(feature = "postgres")]
-            Place::Postgres(url) => Box::new(crate::pg::Store::open(
-                &self.name,
-                Some(Path::new(url)),
-                self.steps,
-            )?),
-        })
+        self.place.open(&self.name, self.steps)
     }
 }
 

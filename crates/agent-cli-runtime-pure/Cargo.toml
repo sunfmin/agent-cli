@@ -1,7 +1,7 @@
 [package]
 name = "agent-cli-runtime-pure"
 version = "0.1.0"
-description = "What agent-cli-runtime decides, with no I/O: the store's next migration step and path, the listen address, the routes, what a session and an operator admit, and the refusals"
+description = "What agent-cli-runtime decides, with no I/O: the store's next migration step and path, the listen address, the routes, what a session and an operator admit, what support takes, and the refusals"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
