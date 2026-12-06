@@ -65,6 +65,18 @@ fn feedback_takes_its_screenshots_as_images_and_each_file_to_its_limit() {
 }
 
 #[test]
+fn feedback_takes_five_screenshots_and_files_of_eight_mib_and_no_more() {
+    const MIB_8: u64 = 8 * 1024 * 1024;
+    let at = |bytes| Attaching { bytes, ..PNG };
+    assert_eq!(admits_files(LIMITS, &[at(MIB_8); 5], None), Ok(()));
+    let large = Refusal::TooLarge {
+        what: "the file a.png".to_owned(),
+        limit: MIB_8,
+    };
+    assert_eq!(admits_files(LIMITS, &[at(MIB_8 + 1)], None), Err(large));
+}
+
+#[test]
 fn a_reply_answers_a_ticket_and_leaves_a_closed_one_closed() {
     for state in [State::Open, State::Answered, State::Closed] {
         assert_eq!(State::named(state.name()), Some(state));

@@ -1,0 +1,29 @@
+{
+  "tip": "86d1a57578c3629eccffe8adf574d2cc4c5003f2",
+  "from": "21750292a47467e3c8dc5476d842b08a8b34e1e7",
+  "pool": 62,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:446:5: replace status_of -> u16 with 0",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:475:5: replace capabilities -> Vec<Capability> with vec![]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:450:9: delete match arm \"empty_text\" | \"text_too_long\" | \"too_many_screenshots\" | \"not_an_image\" | \"no_user\" in status_of",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/support.rs:57:5: replace text_of -> Result<String, Refusal> with Ok(String::new())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/support.rs:80:26: replace > with < in admits_files",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
