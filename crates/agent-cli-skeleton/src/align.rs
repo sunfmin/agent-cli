@@ -59,6 +59,24 @@ impl Tool {
         Name(&self.name)
     }
 
+    /// The `agent-cli new` that writes it, `with` chosen, into a scratch
+    /// directory.
+    pub(crate) fn new_command(&self, with: &[&str]) -> String {
+        format!(
+            "agent-cli new {}{} --dir <scratch>{}",
+            self.name,
+            match with {
+                [] => String::new(),
+                names => format!(" --with {}", names.join(",")),
+            },
+            if self.record.in_repo {
+                " --in-repo"
+            } else {
+                ""
+            }
+        )
+    }
+
     /// What it chose beyond its capabilities, as its record says.
     pub(crate) fn shape(&self) -> Shape {
         Shape {
@@ -69,9 +87,9 @@ impl Tool {
     }
 }
 
-/// The tool `record` describes in `tree`, or every fault.
+/// The tool `record` describes in `tree`, made by `agent-cli new`, or every
+/// fault.
 pub(crate) fn tool(record: Record, tree: &impl Tree) -> Result<Tool, Vec<Fault>> {
-    let manifest = tree.read("Cargo.toml").unwrap_or_default();
     let mut faults = Vec::new();
     match record.skeleton {
         None => faults.push(Fault {
@@ -94,6 +112,17 @@ pub(crate) fn tool(record: Record, tree: &impl Tree) -> Result<Tool, Vec<Fault>>
         }),
         Some(_) => {}
     }
+    described(record, tree, faults)
+}
+
+/// The tool `record` describes in `tree`, made by `new` or by hand, or every
+/// fault, `faults` found before among them.
+pub(crate) fn described(
+    record: Record,
+    tree: &impl Tree,
+    mut faults: Vec<Fault>,
+) -> Result<Tool, Vec<Fault>> {
+    let manifest = tree.read("Cargo.toml").unwrap_or_default();
     let name = record
         .name
         .as_deref()
@@ -363,17 +392,8 @@ pub fn align(
                         "apply `diff`, what `--with {capability}` changes there in what `agent-cli new` writes, {apply}"
                     ),
                     _ => format!(
-                        "bring in by hand what `agent-cli new {}{} --dir <scratch>{}` writes there",
-                        tool.name,
-                        match new_names.as_slice() {
-                            [] => String::new(),
-                            names => format!(" --with {}", names.join(",")),
-                        },
-                        if tool.record.in_repo {
-                            " --in-repo"
-                        } else {
-                            ""
-                        }
+                        "bring in by hand what `{}` writes there",
+                        tool.new_command(&new_names)
                     ),
                 };
                 plan.findings.push(Finding { finding, fix, diff });
