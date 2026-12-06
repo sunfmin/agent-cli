@@ -1,0 +1,10 @@
+{
+  "tree": "e04dfdb84a0a9ed5f7de4844eb10d68477ba805e+d1fba762150c532c",
+  "lines": 201,
+  "serves": "agent-cli#140",
+  "considered": "Reusing bodies::Variants for each path's body (done: the sample is built from the variant openapi already finds); a per-path role table in the tool instead of synthesizing a body (rejected: a second home of Operated::needs); folding the open list into the authenticator (it needs the store, which help openapi must not open)",
+  "reviewer": "codex:01a24d47-205b-7031-911a-023a5f7b0ffd:default",
+  "author": "claude-code:6f4d8918-9b75-5105-83ae-2c025fb54491:opus",
+  "cut": "In crates/agent-cli-runtime/src/serve/guarded.rs, collect the configured and scheme-provided open paths directly since the membership check ignores duplicates, and build the scheme definitions and ordered security requirements in one pass for reuse across operations in crates/agent-cli-runtime/src/serve.rs. In crates/agent-cli-skeleton/templates/binary/src/lib.rs, use one SCHEMES array with independently conditional operator and bearer entries, and gate only the .guarded(...) call so all configurations share one OpenAPI rendering call.",
+  "answer": "Made: open paths collected directly without dedup; scheme declarations, the security requirement and the roles function built once in Security::new and reused for every operation; the template gates only .guarded(...) and shares one openapi call. Not made: one SCHEMES array with conditional entries, because rustfmt writes a one-entry array of the operator scheme differently from a two-entry one (the skeleton's fmt test over every capability set failed on exactly that), so each set keeps the form rustfmt leaves."
+}

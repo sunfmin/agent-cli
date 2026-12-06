@@ -34,8 +34,10 @@ use serde_json::{Map, Value, json};
 use signal_hook::consts::SIGTERM;
 
 mod bodies;
+mod guarded;
 mod http;
 
+pub use guarded::Scheme;
 pub(crate) use http::Request;
 
 #[cfg(feature = "stream")]
@@ -63,6 +65,9 @@ pub struct Api {
     repeats: Vec<(String, usize)>,
     /// The most bytes a body's files may be together, when the tool says.
     files_together: Option<u64>,
+    /// The credentials its server takes, and the paths it opens to anyone:
+    /// none unless it is [`Api::guarded`].
+    security: guarded::Security,
 }
 
 /// One command of the API.
@@ -98,6 +103,7 @@ impl Api {
             file_limit: REQUEST_MAX,
             repeats: Vec::new(),
             files_together: None,
+            security: guarded::Security::default(),
         }
     }
 
@@ -135,6 +141,17 @@ impl Api {
     /// `help api` says so.
     pub fn streams(mut self, paths: &[&str]) -> Api {
         self.streams = paths.iter().map(|path| (*path).to_owned()).collect();
+        self
+    }
+
+    /// The same API, its server guarded by an authenticator that takes any
+    /// of `schemes`, the commands at `open` (`/health`) and those the
+    /// schemes open themselves taking none, as the authenticator's own
+    /// [`Authenticator::open`] says: `help openapi` declares each scheme,
+    /// gives each other operation `security`, and with operators names the
+    /// least role each command needs.
+    pub fn guarded(mut self, schemes: &[Scheme], open: &[&str]) -> Api {
+        self.security = guarded::Security::new(schemes, open);
         self
     }
 
@@ -197,6 +214,8 @@ impl Api {
     /// A schema `schemars` derives as the boolean `true` (a field of any
     /// JSON) is written `{}`, the same schema: a client generator
     /// (swift-openapi-generator) refuses the document for a boolean one.
+    /// A [`Api::guarded`] API declares its credentials, and each command
+    /// not open takes one of them, with operators naming the role it needs.
     pub fn openapi<Q: JsonSchema, A: JsonSchema>(&self, own: &[Entry]) -> Value {
         let settings = SchemaSettings::draft2020_12()
             .with(|settings| {
@@ -223,7 +242,9 @@ impl Api {
         } in &self.commands
         {
             let content = if self.is_stream(path) { NDJSON } else { JSON };
-            let request = match variants.at(path) {
+            let variant = variants.at(path);
+            let sample = variant.and_then(|variant| bodies::sample(variant, &schemas));
+            let request = match variant {
                 Some(variant) => {
                     let name = bodies::name(path, &schemas);
                     let mut variant = variant.clone();
@@ -238,7 +259,7 @@ impl Api {
             } else {
                 self.multipart(&request, files, required)
             };
-            let operation = json!({
+            let mut operation = json!({
                 "operationId": path,
                 "summary": line,
                 "requestBody": { "required": true, "content": body },
@@ -251,13 +272,19 @@ impl Api {
                     "5XX": refused,
                 },
             });
+            self.security
+                .secure(path, sample.as_ref(), files, &mut operation);
             paths.insert(path.clone(), json!({ METHOD.to_lowercase(): operation }));
+        }
+        let mut components = json!({ "schemas": schemas });
+        if let Some(schemes) = self.security.schemes() {
+            components["securitySchemes"] = schemes;
         }
         json!({
             "openapi": "3.1.0",
             "info": self.info,
             "paths": paths,
-            "components": { "schemas": schemas },
+            "components": components,
         })
     }
 

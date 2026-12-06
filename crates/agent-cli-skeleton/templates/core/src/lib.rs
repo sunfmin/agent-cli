@@ -49,6 +49,13 @@ pub const SERVER: &str = "{{env}}SERVER";
 /// `--token` does.
 pub const TOKEN: &str = "{{env}}TOKEN";
 // {{/session}}
+// {{#session|operators}}
+
+/// The paths a guarded server opens to anyone, without a credential: its
+/// authenticator's, and `help openapi`'s. None yet; a health check or the
+/// tool's own login is listed here.
+pub const OPEN: &[&str] = &[];
+// {{/session|operators}}
 // {{#support}}
 
 /// The most feedback takes, which the binary reads its files with and the
