@@ -1136,17 +1136,27 @@ fn skeleton(
                 String::from("run `agent-cli upgrade`"),
                 &[path],
             )),
-            Kind::Edited => drifts.push(Drift::new(
-                Rule::Edited,
-                format!("{path} was edited under its `{}` header", generated::MARK.trim_end()),
-                String::from(
-                    "delete its header line to make it the tool's own, or undo the edit to keep it the skeleton's",
-                ),
-                &[path],
-            )),
+            Kind::Edited => drifts.push(edited(path)),
         }
     }
     generated
+}
+
+/// The drift of the file at `path`, headed as the skeleton's and edited
+/// under its header: `doctor`'s finding, and `upgrade`'s for the file it
+/// leaves.
+pub(crate) fn edited(path: &str) -> Drift {
+    Drift::new(
+        Rule::Edited,
+        format!(
+            "{path} was edited under its `{}` header",
+            generated::MARK.trim_end()
+        ),
+        String::from(
+            "delete its header line to make it the tool's own, or undo the edit to keep it the skeleton's",
+        ),
+        &[path],
+    )
 }
 
 /// The root manifest and each of `crates/`, by path.
@@ -1161,13 +1171,15 @@ pub(crate) fn manifests(tree: &impl Tree) -> Vec<(String, String)> {
         .collect()
 }
 
-/// A drift for each manifest the tool owns, none of `generated`, that pins
-/// agent-help or agent-cli-runtime to a commit other than `pins`'.
+/// A drift for each manifest the tool owns, none of `generated` nor one
+/// headed as the skeleton's, that pins agent-help or agent-cli-runtime to a
+/// commit other than `pins`'. A headed manifest's pin is the skeleton's to
+/// move: a pin set by hand there is one more edit under its header.
 pub(crate) fn pins(tree: &impl Tree, generated: &[String], pins: &Pins) -> Vec<Drift> {
     let current = &pins.agent_cli;
     let mut drifts = Vec::new();
     for (path, text) in manifests(tree) {
-        if generated.contains(&path) {
+        if generated.contains(&path) || generated::state(&text).0 != generated::State::Own {
             continue;
         }
         let stale = text.lines().any(|line| {

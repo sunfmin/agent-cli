@@ -40,20 +40,38 @@ impl Cargo {
     }
 }
 
-impl History for Cargo {
-    fn read(&self, commit: &str, path: &str) -> Option<String> {
-        // A commit is hex: nothing else reaches git's arguments.
+impl Cargo {
+    /// What git answers to `args` in the first clone where it exits 0: none
+    /// for a `commit` that is not hex, so nothing else reaches git's
+    /// arguments.
+    fn git(&self, commit: &str, args: &[&str]) -> Option<String> {
         if commit.is_empty() || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
             return None;
         }
-        let object = format!("{commit}:{path}");
         self.0.iter().find_map(|clone| {
-            match run(clone, "git", &["--git-dir", ".", "show", &object]) {
+            let mut all = vec!["--git-dir", "."];
+            all.extend(args);
+            match run(clone, "git", &all) {
                 Ok(Ran {
                     ok: true, stdout, ..
                 }) => Some(stdout),
                 _ => None,
             }
         })
+    }
+}
+
+impl History for Cargo {
+    fn read(&self, commit: &str, path: &str) -> Option<String> {
+        self.git(commit, &["show", &format!("{commit}:{path}")])
+    }
+
+    fn changes(&self, commit: &str, path: &str) -> Vec<String> {
+        self.git(
+            commit,
+            &["log", "--first-parent", "--format=%H", commit, "--", path],
+        )
+        .map(|log| log.lines().map(String::from).collect())
+        .unwrap_or_default()
     }
 }

@@ -267,11 +267,16 @@ pub trait Tree {
 }
 
 /// agent-cli's own repository, as far as this machine holds it: what an
-/// older skeleton's templates were, at the commit a tool is pinned to.
+/// older skeleton's templates were, found from the commit a tool is pinned
+/// to by the skeleton each commit writes ([`skeleton_template`]).
 pub trait History {
     /// The file at `path` from agent-cli's root as `commit` holds it: none
     /// when this machine lacks the commit, or the commit lacks the file.
     fn read(&self, commit: &str, path: &str) -> Option<String>;
+    /// The commits that changed the file at `path`, from `commit` back
+    /// along its first parents, newest first: none when this machine lacks
+    /// the commit.
+    fn changes(&self, commit: &str, path: &str) -> Vec<String>;
 }
 
 /// A machine that holds none of agent-cli's history: no older skeleton's
@@ -282,6 +287,44 @@ impl History for Lacking {
     fn read(&self, _: &str, _: &str) -> Option<String> {
         None
     }
+
+    fn changes(&self, _: &str, _: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// The file of agent-cli's tree that holds the skeleton's [`VERSION`].
+pub const VERSION_FILE: &str = "crates/agent-cli-skeleton/src/lib.rs";
+
+/// The skeleton `text`, [`VERSION_FILE`] at a commit, writes.
+fn skeleton_of(text: &str) -> Option<u32> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("pub const VERSION: u32 = "))
+        .and_then(|rest| rest.strip_suffix(';'))
+        .and_then(|number| number.parse().ok())
+}
+
+/// The template at `path` as skeleton `skeleton` last wrote it, as `history`
+/// holds it from `from` back: at the newest commit that changed it whose
+/// skeleton is no newer than `skeleton`. A pin set by hand may name a commit
+/// of a newer skeleton, whose template is not what the tool's skeleton
+/// wrote. None when `history` holds no such commit.
+fn skeleton_template(
+    history: &impl History,
+    from: &str,
+    skeleton: u32,
+    path: &str,
+) -> Option<String> {
+    history
+        .changes(from, path)
+        .into_iter()
+        .find(|commit| {
+            history
+                .read(commit, VERSION_FILE)
+                .and_then(|text| skeleton_of(&text))
+                .is_some_and(|at| at <= skeleton)
+        })
+        .and_then(|commit| history.read(&commit, path))
 }
 
 /// What a tool's files are pinned to.
@@ -614,9 +657,9 @@ fn values(
 
 /// What an older skeleton, `skeleton`, wrote at `path` for `tool` choosing
 /// `chosen`, of `shape`, pinned to `pins`, unheaded: its template as
-/// `history` holds it at the agent-cli commit of `pins`, filled and its
-/// sections kept as this skeleton keeps them. None when `history` holds no
-/// such template.
+/// `history` holds it from the agent-cli commit of `pins` back
+/// ([`skeleton_template`]), filled and its sections kept as this skeleton
+/// keeps them. None when `history` holds no such template.
 fn written_at(
     tool: &Name,
     chosen: &[Capability],
@@ -630,7 +673,7 @@ fn written_at(
     let (_, template, _, _) = TEMPLATES
         .iter()
         .find(|(at, ..)| fill(at, &values) == path)?;
-    let text = history.read(&pins.agent_cli, template)?;
+    let text = skeleton_template(history, &pins.agent_cli, skeleton, template)?;
     Some(sections(&fill(&text, &values), &keeps(chosen, shape)))
 }
 
@@ -888,6 +931,17 @@ mod tests {
         CAPABILITIES, Capability, IN_REPO, Name, Pins, RELEASE, Shape, TEMPLATES, capabilities,
         files, sections, sections_diff,
     };
+
+    /// The file a commit's skeleton is read from holds this one's, as it
+    /// is read: a move of `VERSION` breaks reading every older skeleton.
+    #[test]
+    fn the_version_file_names_this_skeleton() {
+        assert_eq!(super::VERSION_FILE, "crates/agent-cli-skeleton/src/lib.rs");
+        assert_eq!(
+            super::skeleton_of(include_str!("lib.rs")),
+            Some(super::VERSION)
+        );
+    }
 
     /// A section is kept when one of its names is chosen, and its inverse
     /// when none is: no other capability chosen keeps it.
