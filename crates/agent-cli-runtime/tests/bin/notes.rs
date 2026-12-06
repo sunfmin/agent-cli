@@ -2,7 +2,8 @@
 //! `serve`, `jobs` and `stream` is: clap parses a `Request`, `handle`
 //! answers it from the store, and the binary carries the two in-process or,
 //! with `--server`, over HTTP to a served copy. `note import` is a job,
-//! `note count` and `job follow` are streams, `note attach` takes a file;
+//! `note count` and `job follow` are streams, `note attach` takes a file
+//! and `note album` several, its pages bounded together;
 //! `tests/tool.rs` runs the binary. It runs on SQLite, or with
 //! `NOTES_STORE=postgres` on Postgres, as the same tool built with
 //! `postgres` would: its store is `--db`.
@@ -107,6 +108,14 @@ enum NoteCommand {
         #[arg(long)]
         photo: FileArg,
     },
+    /// Answers the name and size of each page it is given.
+    #[command(verbatim_doc_comment)]
+    Album {
+        /// A page, at most 1 MiB; given up to 3 times, the pages
+        /// together at most 1.5 MiB.
+        #[arg(long)]
+        page: Vec<FileArg>,
+    },
     /// Counts the lines and bytes of stdin: a stream.
     ///
     /// Emits `{"lines": <n>}` each `--every` lines, then answers the
@@ -148,6 +157,9 @@ enum Request {
     },
     NoteAttach {
         photo: File,
+    },
+    NoteAlbum {
+        page: Vec<File>,
     },
     DbExport,
     Job(JobCommand),
@@ -200,6 +212,10 @@ impl From<Refusal> for Answer {
 
 /// The most bytes a file may be, read here or served.
 const PHOTO_MAX: u64 = 1024 * 1024;
+
+/// The most pages `note album` takes, and their most bytes together.
+const PAGES: usize = 3;
+const ALBUM_MAX: u64 = PHOTO_MAX * 3 / 2;
 
 /// The store's schema, in its steps.
 const STEPS: &[&str] = &[
@@ -467,6 +483,13 @@ fn answer(
                 "bytes": hex,
             })
         }
+        Request::NoteAlbum { page } => {
+            let pages: Vec<Value> = page
+                .iter()
+                .map(|page| json!({ "name": page.name, "bytes": page.bytes.len() }))
+                .collect();
+            json!({ "pages": pages })
+        }
         Request::NoteCount { .. } | Request::Job(_) => {
             unreachable!("handle answers a stream and a job command")
         }
@@ -493,6 +516,8 @@ fn api() -> Api {
     Api::new(&Cli::command(), &["help", "serve", "job/run"])
         .streams(&["/note/count", "/job/follow"])
         .files_up_to(PHOTO_MAX)
+        .repeating("page", PAGES)
+        .files_together_up_to(ALBUM_MAX)
 }
 
 fn print(answer: &impl Serialize) {
@@ -565,6 +590,12 @@ fn main() -> ExitCode {
             Ok(photo) => transport(&path, Request::NoteAttach { photo }),
             Err(refusal) => refusal.into(),
         },
+        Command::Note(NoteCommand::Album { page }) => {
+            match page.iter().map(|page| page.read(PHOTO_MAX)).collect() {
+                Ok(page) => transport(&path, Request::NoteAlbum { page }),
+                Err(refusal) => refusal.into(),
+            }
+        }
         Command::Db(DbCommand::Export) => transport(&path, Request::DbExport),
         Command::Job(command @ JobCommand::Run { .. }) => handle(
             db,

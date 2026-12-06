@@ -1,7 +1,8 @@
 //! A command's body with files, `multipart/form-data`: [`body`] writes one,
 //! as [`serve::call`](crate::serve::call) sends it, and [`read`] reads a
 //! request's body, JSON or multipart, a chunk at a time, refusing
-//! `too_large` as soon as a part is past its limit, before the rest is read.
+//! `too_large` as soon as a part is past its limit, or the files together
+//! past theirs, before the rest is read.
 
 use std::io::{self, Read};
 
@@ -57,13 +58,14 @@ fn quoted(value: &str) -> String {
 /// A request's body, its content type `content_type` and its length
 /// `length` when it says one: the `Request`'s JSON, and each file of the
 /// parts named in `files`, a name once for each time its part may be sent,
-/// at most `limit` bytes each.
+/// at most `limit` bytes each and `together` bytes all of them.
 pub(crate) fn read(
     body: &mut dyn Read,
     content_type: Option<&str>,
     length: Option<usize>,
     files: &[String],
     limit: u64,
+    together: u64,
 ) -> Result<(Vec<u8>, Vec<File>), Refusal> {
     let boundary = content_type.and_then(boundary);
     let most = match boundary {
@@ -72,7 +74,7 @@ pub(crate) fn read(
             let parts = files.len() as u64 + 1;
             let headers = parts * (HEADERS_MAX as u64 + 256);
             REQUEST_MAX
-                .saturating_add(limit.saturating_mul(files.len() as u64))
+                .saturating_add(limit.saturating_mul(files.len() as u64).min(together))
                 .saturating_add(headers)
         }
     };
@@ -96,7 +98,7 @@ pub(crate) fn read(
                 })?;
             Ok((json, Vec::new()))
         }
-        Some(boundary) => reader.parts(&boundary, files, limit),
+        Some(boundary) => reader.parts(&boundary, files, limit, together),
     }
 }
 
@@ -162,13 +164,14 @@ impl Reader<'_> {
         boundary: &str,
         files: &[String],
         limit: u64,
+        together: u64,
     ) -> Result<(Vec<u8>, Vec<File>), Refusal> {
         // The first boundary is the start of the body or of a line.
         self.pending.extend_from_slice(b"\r\n");
         let delimiter = format!("\r\n--{boundary}").into_bytes();
         self.until(&delimiter, HEADERS_MAX)?
             .ok_or_else(|| bad("no boundary starts the body"))?;
-        let (mut json, mut read) = (None, Vec::new());
+        let (mut json, mut read, mut sum) = (None, Vec::new(), 0u64);
         loop {
             match &self.exactly(2)?[..] {
                 b"--" => break,
@@ -179,8 +182,10 @@ impl Reader<'_> {
                 .until(b"\r\n\r\n", HEADERS_MAX)?
                 .ok_or_else(|| bad("a part's headers are too long"))?;
             let part = headers_of(&String::from_utf8_lossy(&headers))?;
-            let (cap, what) = if part.name == REQUEST_PART {
-                (REQUEST_MAX, "the request's JSON".to_owned())
+            // How much of the part is read, and what a part past it is
+            // refused as.
+            let (cap, what, bound) = if part.name == REQUEST_PART {
+                (REQUEST_MAX, "the request's JSON".to_owned(), REQUEST_MAX)
             } else if files.contains(&part.name) {
                 let given = read
                     .iter()
@@ -191,20 +196,26 @@ impl Reader<'_> {
                     let message = format!("the file {} is sent more than {times} times", part.name);
                     return Err(bad(&message));
                 }
-                (limit, format!("the file {}", part.name))
+                let left = together - sum;
+                if left < limit {
+                    (left, "the sum of the body's files".to_owned(), together)
+                } else {
+                    (limit, format!("the file {}", part.name), limit)
+                }
             } else {
                 let message = format!("the command has no file parameter {}", part.name);
                 return Err(bad(&message));
             };
             let bytes = self
                 .until(&delimiter, usize::try_from(cap).unwrap_or(usize::MAX))?
-                .ok_or(Refusal::TooLarge { what, limit: cap })?;
+                .ok_or(Refusal::TooLarge { what, limit: bound })?;
             if part.name == REQUEST_PART {
                 if json.replace(bytes).is_some() {
                     return Err(bad("the part request is sent twice"));
                 }
                 continue;
             }
+            sum += bytes.len() as u64;
             read.push(File {
                 name: part.filename.unwrap_or_else(|| part.name.clone()),
                 content_type: part.content_type.unwrap_or_else(|| OCTETS.to_owned()),

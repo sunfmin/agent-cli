@@ -56,6 +56,8 @@ pub struct Api {
     /// The file parameters given more than once, each with the most times
     /// it may be: any other is given at most once.
     repeats: Vec<(String, usize)>,
+    /// The most bytes a body's files may be together, when the tool says.
+    files_together: Option<u64>,
 }
 
 /// One command of the API.
@@ -90,6 +92,7 @@ impl Api {
             streams: Vec::new(),
             file_limit: REQUEST_MAX,
             repeats: Vec::new(),
+            files_together: None,
         }
     }
 
@@ -105,9 +108,20 @@ impl Api {
     /// The same API, the file parameter `part` (`screenshot` of
     /// `--screenshot`, a `Vec<FileArg>`) given up to `times` times, each
     /// time a part of that name; a server refuses one more `bad_request`,
-    /// and its body's bound counts each.
+    /// and its body's bound counts each, a whole file's limit for each
+    /// time: [`Api::files_together_up_to`] bounds them together.
     pub fn repeating(mut self, part: &str, times: usize) -> Api {
         self.repeats.push((part.to_owned(), times));
+        self
+    }
+
+    /// The same API, the files of a body at most `limit` bytes together,
+    /// apart from each file's [`Api::files_up_to`]: a body's bound is the
+    /// least of it and every part's limit summed, and a server refuses a
+    /// body whose files pass it `too_large`, 413, as soon as it has read
+    /// past it. A server holds it; the local build reads each file alone.
+    pub fn files_together_up_to(mut self, limit: u64) -> Api {
+        self.files_together = Some(limit);
         self
     }
 
@@ -253,8 +267,15 @@ impl Api {
         let required: Vec<&str> = std::iter::once(REQUEST_PART)
             .chain(required.iter().map(String::as_str))
             .collect();
+        let mut schema =
+            json!({ "type": "object", "required": required, "properties": properties });
+        if let Some(limit) = self.files_together {
+            schema["description"] = json!(format!(
+                "The body's files are at most {limit} bytes together."
+            ));
+        }
         json!({ MULTIPART: {
-            "schema": { "type": "object", "required": required, "properties": properties },
+            "schema": schema,
             "encoding": { REQUEST_PART: { "contentType": JSON } },
         } })
     }
@@ -820,6 +841,7 @@ fn served<Au: Authenticator, Q: DeserializeOwned, A>(
         length,
         &files,
         api.file_limit,
+        api.files_together.unwrap_or(u64::MAX),
     )?;
     let request = file::receiving(parts, || serde_json::from_slice(&json)).map_err(bad_request)?;
     Ok(handle(&call, request))

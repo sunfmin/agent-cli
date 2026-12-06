@@ -334,6 +334,7 @@ fn help_api_lists_a_path_per_command_from_clap_s_tree() {
          - `POST /note/list`: Lists every note.\n\
          - `POST /note/import`: Imports notes, one step each: a job.\n\
          - `POST /note/attach`: Answers the file it is given, its bytes in hex.\n\
+         - `POST /note/album`: Answers the name and size of each page it is given.\n\
          - `POST /note/count`, a stream: Counts the lines and bytes of stdin: a stream.\n\
          - `POST /db/export`: Answers the whole store as JSON.\n\
          - `POST /job/list`: Lists every job, oldest first, each as `job show` answers it.\n\
@@ -1143,6 +1144,90 @@ fn an_upload_far_over_the_limit_is_refused_413_in_bounded_memory() {
     // The server goes on answering.
     let client = Via::Served(server);
     assert_eq!(client.run(&["note", "list"]), (json!({"notes": []}), 0));
+}
+
+/// `notes`'s bound of `note album`'s pages together, `ALBUM_MAX`.
+const ALBUM_MAX: usize = PHOTO_MAX * 3 / 2;
+
+#[test]
+fn a_body_s_files_are_bounded_together_apart_from_each_file_s_limit() {
+    let dir = scratch("album");
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = |name: &str, len: usize| {
+        let path = dir.join(name);
+        std::fs::write(&path, vec![1; len]).unwrap();
+        path.to_str().unwrap().to_owned()
+    };
+    let server = served(&Db::at(&dir.join("served.db")), &[]);
+    let url = server.url.clone();
+    let client = Via::Served(server);
+
+    // Three pages, each within a file's limit and together within the
+    // bound, are taken.
+    let each = ALBUM_MAX / 3;
+    let (a, b, c) = (page("a", each), page("b", each), page("c", each));
+    let (answer, code) = client.run(&["note", "album", "--page", &a, "--page", &b, "--page", &c]);
+    let pages: Vec<Value> = ["a", "b", "c"]
+        .iter()
+        .map(|name| json!({"name": name, "bytes": each}))
+        .collect();
+    assert_eq!((answer, code), (json!({ "pages": pages }), 0));
+
+    // Two pages, each within a file's limit, together past the bound, are
+    // refused: the second as soon as the server has read past the bound.
+    let (one, two) = (page("one", PHOTO_MAX), page("two", PHOTO_MAX));
+    let (answer, code) = client.run(&["note", "album", "--page", &one, "--page", &two]);
+    assert_eq!(code, REFUSED);
+    assert_eq!(answer["faults"][0]["code"], "too_large", "{answer}");
+    assert_eq!(
+        answer["faults"][0]["message"],
+        format!("the sum of the body's files is larger than the {ALBUM_MAX} bytes it may be")
+    );
+
+    // A length past the bound, though within the files' limits one by
+    // one, is refused before a byte of the body is read.
+    let multipart = "Content-Type: multipart/form-data; boundary=b\r\n";
+    let head = format!("{multipart}Content-Length: {}\r\n", 3 * PHOTO_MAX);
+    let (status, answer, _) = post_raw(&url, "/note/album", &head, |_| 0);
+    assert_eq!(status, 413, "{answer}");
+
+    // A chunked body is read no further than the request's JSON and the
+    // bound: the first page whole, the second until the bound, never the
+    // [`stream_mib`] MiB sent after it.
+    let mib = stream_mib();
+    let head = format!("{multipart}Transfer-Encoding: chunked\r\n");
+    let (status, answer, sent) = post_raw(&url, "/note/album", &head, move |out| {
+        let chunk =
+            |bytes: &[u8]| [format!("{:x}\r\n", bytes.len()).as_bytes(), bytes, b"\r\n"].concat();
+        let json = r#"{"command":"note_album","page":["page","page"]}"#;
+        let part = |name| {
+            format!(
+                "--b\r\nContent-Disposition: form-data; name=\"page\"; filename=\"{name}\"\r\n\r\n"
+            )
+        };
+        let mut first = format!(
+            "--b\r\nContent-Disposition: form-data; name=\"request\"\r\n\r\n{json}\r\n{}",
+            part("one")
+        )
+        .into_bytes();
+        first.extend(vec![0; PHOTO_MAX]);
+        first.extend(format!("\r\n{}", part("two")).into_bytes());
+        let mut sent = 0;
+        if out.write_all(&chunk(&first)).is_err() {
+            return sent;
+        }
+        let block = chunk(&vec![0; 64 * 1024]);
+        for _ in 0..mib * 16 {
+            if out.write_all(&block).is_err() {
+                return sent;
+            }
+            sent += 64 * 1024;
+        }
+        sent
+    });
+    assert_eq!(status, 413, "{answer}");
+    assert_eq!(answer["faults"][0]["code"], "too_large");
+    assert!(sent < mib << 20, "the whole body went out: {sent}");
 }
 
 /// What `GET path` of the server at `url` answers: its status and body.
