@@ -2,7 +2,7 @@ A tool is one workspace: pure packages decide, one effect package acts, a thin b
 
 - **Pure packages**, as many as the domain has parts. No I/O. Clock, environment and randomness arrive as arguments. None is published.
 - **One effect package**, a library holding `handle(Request) -> Answer` ([handle](help:handle)). It reads the world, asks the pure packages what to do, and does it.
-- **One binary package**: parse, `Request`, the transport, `Answer`, print, exit code; its build options choose the build ([serve](help:serve)). Its entry point is one line calling `main(args) -> ExitCode`. A workspace split otherwise is drift, `crates` ([alignment](help:alignment)).
+- **One binary package**: parse, `Request`, the transport, `Answer`, print, exit code; its build options choose the build ([serve](help:serve)). Its entry point is one line calling `main(args) -> ExitCode`.
 
 ## Pure and effect
 

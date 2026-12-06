@@ -1,6 +1,6 @@
 ## In Rust
 
-The workspace is one cargo workspace in Rust, and each package a crate: the pure crates, each `publish = false`, the effect crate and the binary crate, whose cargo features choose the build. `main.rs` is one line calling `main(args) -> ExitCode`.
+The workspace is one cargo workspace in Rust, and each package a crate: the pure crates, each `publish = false`, the effect crate and the binary crate, whose cargo features choose the build. `main.rs` is one line calling `main(args) -> ExitCode`. A workspace split otherwise is drift, `crates` ([alignment](help:alignment)).
 
 - A reader fed a chunk at a time never calls `read_to_end` on stdin.
 - The answer is written with `writeln!` on `stdout().lock()`, a broken pipe a quiet end: `println!` panics, exit 101, when the reader closes early.
