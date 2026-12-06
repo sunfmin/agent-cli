@@ -71,7 +71,9 @@ impl History for Cargo {
             commit,
             &["log", "--first-parent", "--format=%H", commit, "--", path],
         )
-        .map(|log| log.lines().map(String::from).collect())
         .unwrap_or_default()
+        .lines()
+        .map(String::from)
+        .collect()
     }
 }

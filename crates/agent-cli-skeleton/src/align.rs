@@ -1069,45 +1069,6 @@ mod tests {
         assert!(upgraded.findings.is_empty(), "{:?}", upgraded.findings);
     }
 
-    /// A root Cargo.toml as the skeleton before this one wrote it at one
-    /// agent-cli commit, its `rev` then set by hand to another commit of
-    /// that skeleton, whose root template this one changes: still the
-    /// skeleton's, where the older templates are at hand. `upgrade` rewrites
-    /// it as this skeleton writes it, with no `edited` nor
-    /// `workspace_dependency` finding; `doctor` calls it `skeleton`, not
-    /// `edited`. Without them, it stays edited.
-    #[test]
-    fn the_older_skeleton_s_manifest_with_a_pin_set_by_hand_is_the_skeleton_s() {
-        let pins = Pins::current();
-        let (made_at, set_to) = (MADE_AT, SET_TO);
-        let mut files = hand_pinned();
-        let history = Older(String::from(set_to));
-        assert_eq!(root_rules(&files, &history), ["skeleton"]);
-        let lacking = Older(String::from(made_at));
-        assert!(root_rules(&files, &lacking).contains(&"edited"));
-        agree(&files, &lacking);
-        let upgraded = align(&Written(&files), None, &pins, &history).unwrap();
-        let rules = ["was edited", "takes `", "is the tool's own"];
-        assert!(
-            !upgraded
-                .findings
-                .iter()
-                .any(|f| rules.iter().any(|rule| f.finding.contains(rule))),
-            "{:?}",
-            upgraded.findings
-        );
-        let expected = root_as_new(&pins);
-        assert_eq!(
-            upgraded.files.iter().find(|f| f.path == "Cargo.toml"),
-            Some(&expected)
-        );
-        for file in upgraded.files {
-            files.retain(|f| f.path != file.path);
-            files.push(file);
-        }
-        assert_eq!(root_rules(&files, &history), [] as [&str; 0]);
-    }
-
     /// The agent-cli commits a tool's root Cargo.toml was written at, by
     /// the skeleton before this one, and then pinned to by hand.
     const MADE_AT: &str = "0000000000000000000000000000000000000001";
@@ -1205,20 +1166,34 @@ mod tests {
     }
 
     /// A root Cargo.toml the skeleton before this one wrote, its `rev` then
-    /// set by hand to a commit of this skeleton, which changes the root's
-    /// template: the skeleton's still, read from the older skeleton's last
-    /// commit, not from the one it is pinned to. `doctor` answers
-    /// `skeleton` for it, never `edited`; `upgrade` rewrites it as this
-    /// skeleton writes it, and `doctor` then answers nothing for it.
+    /// set by hand to another commit, of that skeleton or of this one,
+    /// which changes the root's template: the skeleton's still, read from
+    /// the older skeleton's last commit, not from the one it is pinned to.
+    /// `doctor` answers `skeleton` for it, never `edited`; `upgrade`
+    /// rewrites it as this skeleton writes it, with no `edited`,
+    /// `workspace_dependency` or own-file finding, and `doctor` then answers
+    /// nothing for it.
     #[test]
-    fn a_pin_set_by_hand_past_a_skeleton_raise_leaves_the_manifest_the_skeleton_s() {
+    fn a_manifest_with_a_pin_set_by_hand_stays_the_skeleton_s() {
+        rewritten_as_this_skeleton_s(&Older(String::from(SET_TO)));
+        rewritten_as_this_skeleton_s(&Raised(String::from(MADE_AT), String::from(SET_TO)));
+    }
+
+    fn rewritten_as_this_skeleton_s(history: &impl History) {
         let pins = Pins::current();
         let mut files = hand_pinned();
-        let history = Raised(String::from(MADE_AT), String::from(SET_TO));
-        assert_eq!(root_rules(&files, &history), ["skeleton"]);
-        agree(&files, &history);
-        let upgraded = align(&Written(&files), None, &pins, &history).unwrap();
-        assert!(upgraded.findings.is_empty(), "{:?}", upgraded.findings);
+        assert_eq!(root_rules(&files, history), ["skeleton"]);
+        agree(&files, history);
+        let upgraded = align(&Written(&files), None, &pins, history).unwrap();
+        let rules = ["was edited", "takes `", "is the tool's own"];
+        assert!(
+            !upgraded
+                .findings
+                .iter()
+                .any(|f| rules.iter().any(|rule| f.finding.contains(rule))),
+            "{:?}",
+            upgraded.findings
+        );
         assert_eq!(
             upgraded.files.iter().find(|f| f.path == "Cargo.toml"),
             Some(&root_as_new(&pins))
@@ -1227,7 +1202,7 @@ mod tests {
             files.retain(|f| f.path != file.path);
             files.push(file);
         }
-        assert_eq!(root_rules(&files, &history), [] as [&str; 0]);
+        assert_eq!(root_rules(&files, history), [] as [&str; 0]);
     }
 
     /// A headed root Cargo.toml `doctor` calls `edited`, wherever no
