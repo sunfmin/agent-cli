@@ -292,20 +292,23 @@ fn released<T: Tree>(
 /// for (`check)`, `build | x)`): `build` and `check`, and `serves` for a tool
 /// with `serve`, as one drift naming each.
 fn unanswered(script: &str, serve: bool) -> Option<Drift> {
-    let modes = ["build", "check", "serves"];
-    let missing: Vec<&str> = modes
-        .into_iter()
-        .filter(|mode| serve || *mode != "serves")
-        .filter(|mode| !script.lines().any(|line| arm(line, mode)))
-        .collect();
-    if missing.is_empty() {
+    let mut named = Vec::new();
+    for mode in ["build", "check", "serves"] {
+        if mode == "serves" && !serve {
+            continue;
+        }
+        let mut answered = false;
+        for line in script.lines() {
+            answered = answered || arm(line, mode);
+        }
+        if !answered {
+            named.push(format!("`{mode}`"));
+        }
+    }
+    if named.is_empty() {
         return None;
     }
-    let named = missing
-        .iter()
-        .map(|mode| format!("`{mode}`"))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let named = named.join(", ");
     Some(Drift::new(
         Rule::Release,
         format!("{RELEASE} answers no mode {named}"),
@@ -319,22 +322,27 @@ fn unanswered(script: &str, serve: bool) -> Option<Drift> {
 /// Whether `line` opens a shell `case` arm one of whose patterns is `mode`.
 fn arm(line: &str, mode: &str) -> bool {
     let line = line.trim_start();
-    !line.starts_with('#')
-        && line.split_once(')').is_some_and(|(patterns, _)| {
-            patterns
-                .trim_start_matches('(')
-                .split('|')
-                .any(|pattern| pattern.trim().trim_matches(['"', '\'']) == mode)
-        })
+    if line.starts_with('#') {
+        return false;
+    }
+    let Some((patterns, _)) = line.split_once(')') else {
+        return false;
+    };
+    let mut armed = false;
+    for pattern in patterns.trim_start_matches('(').split('|') {
+        armed = armed || pattern.trim().trim_matches(['"', '\'']) == mode;
+    }
+    armed
 }
 
 /// The drift of a `gate` that runs no `packaging/release.sh check` on a line
 /// of its own, not a comment.
 fn unchecked(gate: &str) -> Option<Drift> {
-    let runs = gate.lines().any(|line| {
+    let mut runs = false;
+    for line in gate.lines() {
         let line = line.trim_start();
-        !line.starts_with('#') && line.contains("release.sh check")
-    });
+        runs = runs || !line.starts_with('#') && line.contains("release.sh check");
+    }
     (!runs).then(|| {
         Drift::new(
             Rule::Release,
