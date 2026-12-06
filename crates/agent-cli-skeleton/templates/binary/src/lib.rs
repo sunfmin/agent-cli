@@ -640,12 +640,11 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
                 Some("api") => return Printed::Help(api().markdown()),
                 Some("openapi") => {
                     let own = <Refusal as agent_help::Table>::ENTRIES;
-                    // {{^session|operators}}
-                    let openapi = api().openapi::<Request, Answer>(own);
-                    // {{/session|operators}}
+                    let api = api();
                     // {{#session|operators}}
-                    let openapi = api().guarded(SCHEMES, OPEN).openapi::<Request, Answer>(own);
+                    let api = api.guarded(SCHEMES, OPEN);
                     // {{/session|operators}}
+                    let openapi = api.openapi::<Request, Answer>(own);
                     return Printed::Help(format!("{openapi}\n"));
                 }
                 _ => {}

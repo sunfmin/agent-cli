@@ -56,7 +56,12 @@ impl Scheme {
 /// The credentials a guarded server takes, and the paths open to anyone.
 #[derive(Clone, Default)]
 pub(super) struct Security {
-    schemes: Vec<Scheme>,
+    /// Each scheme by its name, as `securitySchemes` declares it.
+    declared: Map<String, Value>,
+    /// An operation's `security`: any one of them.
+    any: Vec<Value>,
+    /// What answers a command's needs, with operators.
+    roles: Option<fn(&Value) -> Option<Needs>>,
     open: Vec<String>,
 }
 
@@ -65,27 +70,23 @@ impl Security {
     /// open themselves taking none.
     pub(super) fn new(schemes: &[Scheme], open: &[&str]) -> Security {
         let opened = schemes.iter().flat_map(|scheme| scheme.open().iter());
-        let mut paths: Vec<String> = Vec::new();
-        for path in open.iter().chain(opened) {
-            if !paths.iter().any(|known| known == path) {
-                paths.push((*path).to_owned());
-            }
-        }
+        let declared = schemes.iter().map(|scheme| scheme.declared());
         Security {
-            schemes: schemes.to_vec(),
-            open: paths,
+            any: declared
+                .clone()
+                .map(|(name, _)| json!({ name: [] }))
+                .collect(),
+            declared: declared
+                .map(|(name, scheme)| (name.to_owned(), scheme))
+                .collect(),
+            roles: schemes.iter().find_map(|scheme| scheme.roles()),
+            open: open.iter().chain(opened).map(ToString::to_string).collect(),
         }
     }
 
     /// The document's `securitySchemes`, none when nothing is guarded.
     pub(super) fn schemes(&self) -> Option<Value> {
-        let schemes: Map<String, Value> = self
-            .schemes
-            .iter()
-            .map(|scheme| scheme.declared())
-            .map(|(name, scheme)| (name.to_owned(), scheme))
-            .collect();
-        (!schemes.is_empty()).then_some(Value::Object(schemes))
+        (!self.declared.is_empty()).then(|| Value::Object(self.declared.clone()))
     }
 
     /// Writes into `operation`, the command at `path` whose body may be
@@ -98,17 +99,12 @@ impl Security {
         files: &[String],
         operation: &mut Value,
     ) {
-        if self.schemes.is_empty() || self.open.iter().any(|open| open == path) {
+        if self.any.is_empty() || self.open.iter().any(|open| open == path) {
             return;
         }
-        let any: Vec<Value> = self
-            .schemes
-            .iter()
-            .map(|scheme| json!({ scheme.declared().0: [] }))
-            .collect();
-        operation["security"] = Value::Array(any);
-        let roles = self.schemes.iter().find_map(|scheme| scheme.roles());
-        let needs = roles
+        operation["security"] = Value::Array(self.any.clone());
+        let needs = self
+            .roles
             .zip(body)
             .and_then(|(roles, body)| needs_of(roles, body, files));
         if let Some(needs) = needs {
