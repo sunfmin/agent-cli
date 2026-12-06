@@ -1,0 +1,10 @@
+{
+  "tree": "93b529ebbaa7260853db7c9d37e4c2f6a9074c67+d1fba762150c532c",
+  "lines": 233,
+  "serves": "agent-cli#138",
+  "considered": "keeping tiny_http with its pool vendored and fixed (~3.4k lines), a git fork carrying tiny-http#291; reused serve.rs's Headers for header lookup and chunked_transfer for chunked bodies; deleted stream.rs's Half/Rc/RefCell upgrade wrapper",
+  "reviewer": "codex:01a24d1f-7a2e-75a0-a4ee-96fb7c5c17e8:default",
+  "author": "claude-code:ad7f4940-7cd9-5b54-ae7f-1dba85aceeaa:opus",
+  "cut": "In crates/agent-cli-runtime/src/serve/http.rs, reuse serve.rs’s Headers::get and delete Head::header, read bounded header lines directly into a String with BufRead::read_line, and use one TcpStream with BufReader<&TcpStream> and the standard Write implementation for &TcpStream. In crates/agent-cli-runtime/src/serve.rs, pass the peer address returned by TcpListener::accept into the connection worker so http.rs can delete Connection::of and its socket clone and peer lookup.",
+  "answer": "Made every cut: Head::header is gone for Headers::get; head lines are read with read_line; one TcpStream, read through BufReader<&TcpStream> and written as &TcpStream; the peer comes from accept, and Connection with its clone and peer lookup is deleted."
+}

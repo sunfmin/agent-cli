@@ -84,10 +84,8 @@ pub use http::{call, call_with};
 #[cfg(feature = "serve")]
 mod http {
     use std::{
-        cell::RefCell,
         io::{self, BufRead, BufReader, Read, Write},
         net::{Shutdown, TcpStream},
-        rc::Rc,
         thread,
     };
 
@@ -330,34 +328,13 @@ mod http {
         }
     }
 
-    /// One half of a connection both read and written by one thread.
-    struct Half(Rc<RefCell<Box<dyn tiny_http::ReadWrite + Send>>>);
-
-    impl Read for Half {
-        fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-            self.0.borrow_mut().read(bytes)
-        }
-    }
-
-    impl Write for Half {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            self.0.borrow_mut().write(bytes)
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            self.0.borrow_mut().flush()
-        }
-    }
-
     /// Serves `request`, routed to a stream command: its body's first line
     /// is the `Request` (`bad_request` otherwise, answered as any refusal
     /// is), the rest the command's reader; the answer, status 200, is its
     /// events and its answer as chunks, each written as it is emitted.
     /// Answers the status: 200, or the refusal's.
-    /// tiny_http answers only once a request's body is read; the
-    /// connection, taken whole as an upgrade, is read and written at once.
     pub(crate) fn serve<Q, A>(
-        mut request: tiny_http::Request,
+        mut request: crate::serve::Request<'_>,
         request_id: &str,
         handle: &dyn Fn(Q, &mut dyn BufRead, &mut Events<'_>) -> A,
     ) -> u16
@@ -365,7 +342,7 @@ mod http {
         Q: DeserializeOwned,
         A: Serialize + Outcome,
     {
-        let parsed = first_line(request.as_reader()).and_then(|line| {
+        let parsed = first_line(request.body()).and_then(|line| {
             serde_json::from_slice::<Q>(&line).map_err(|error| io::Error::other(error.to_string()))
         });
         let query = match parsed {
@@ -377,16 +354,10 @@ mod http {
                 return crate::serve::respond::<A>(request, Err(refusal), request_id);
             }
         };
-        let response = tiny_http::Response::empty(200)
-            .with_header(crate::serve::header("Content-Type", NDJSON))
-            .with_header(crate::serve::header(REQUEST_ID, request_id));
-        // tiny_http drops a `Transfer-Encoding` a response names, and writes
-        // no body of an upgrade: the header goes in as the line after the
-        // upgrade's, and the body's chunks are this crate's.
-        let upgrade = "ndjson\r\nTransfer-Encoding: chunked";
-        let connection = Rc::new(RefCell::new(request.upgrade(upgrade, response)));
-        let mut input = BufReader::with_capacity(CHUNK, Half(Rc::clone(&connection)));
-        let mut output = Chunked(Half(connection));
+        let headers = [("Content-Type", NDJSON), (REQUEST_ID, request_id)];
+        let (body, connection) = request.chunked(200, &headers);
+        let mut input = BufReader::with_capacity(CHUNK, body);
+        let mut output = Chunked(connection);
         here(&mut input, &mut output, |input, events| {
             handle(query, input, events)
         });
