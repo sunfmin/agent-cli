@@ -113,16 +113,16 @@ A field of an answer that holds personal information, marked so in its type's JS
 _Avoid_: PII, sensitive field, secret (a credential, which no answer carries)
 
 **Ticket**:
-A user's feedback to support, with its screenshots and diagnostics: open, answered once support replied, closed once support closed it; never withdrawn.
-_Avoid_: issue, case, request (a command as data)
+A user's feedback: open, answered or closed.
+_Avoid_: issue
 
 **Inbox**:
-A user's messages from the backend, support's replies and the tool's own system messages, with whether each is read: kept by the backend, so every device reads the same.
-_Avoid_: notifications, messages (its items)
+A user's replies and system messages, kept by the backend.
+_Avoid_: notifications
 
 **Push**:
-The tool's own delivery of a reply to a user's devices, which the runtime has none of: queued by the tool's `support::Push` inside the reply's transaction.
-_Avoid_: notification, callback
+A reply sent by the tool to a user's devices, queued as it commits.
+_Avoid_: callback
 
 **Event**:
 One line of a stream before its answer, `{"event": …}`; a job's events are rows of its database.
