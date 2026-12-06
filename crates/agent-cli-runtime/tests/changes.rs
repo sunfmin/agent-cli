@@ -323,3 +323,139 @@ fn every_store_migrates_the_table_of_changes() {
     assert_eq!(export["tables"]["changes"], json!([]));
     assert_eq!(export["cursor"], "0");
 }
+
+/// The runtime's tables this build's store holds: its features `jobs`,
+/// `session`, `operators` and `support` included, as the tests build them.
+const RUNTIME_TABLES: &[&str] = &[
+    "changes",
+    "job",
+    "job_event",
+    "job_step",
+    "operator_audit",
+    "operator_credential",
+    "operator_plan",
+    "runtime_config",
+    "session_refresh",
+    "session_revoked",
+    "support_attachment",
+    "support_message",
+    "support_ticket",
+];
+
+#[test]
+fn on_sqlite_a_wipe_of_the_tool_s_tables_and_changes_leaves_a_store_that_opens_again() {
+    let db = scratch("wipe");
+    let mut store = db::Store::open("notes", Some(&db), STEPS).unwrap();
+    assert_eq!(store.tables().unwrap(), ["note"]);
+    assert_eq!(store.runtime_tables().unwrap(), RUNTIME_TABLES);
+    let mut transaction = store.connection().transaction().unwrap();
+    transaction
+        .execute("INSERT INTO note VALUES (1, 'one')", [])
+        .unwrap();
+    transaction.append(&[created(1, "one")]).unwrap();
+    transaction.commit().unwrap();
+
+    // A wipe by the store's schema, every table of it, is refused at
+    // `runtime_config` and leaves the store whole.
+    let every: Vec<String> = store
+        .tables()
+        .unwrap()
+        .into_iter()
+        .chain(store.runtime_tables().unwrap())
+        .collect();
+    let transaction = store.connection().transaction().unwrap();
+    let refused = every
+        .iter()
+        .find_map(|table| {
+            transaction
+                .execute(&format!("DELETE FROM {table}"), [])
+                .err()
+        })
+        .unwrap();
+    assert!(
+        refused
+            .to_string()
+            .contains("runtime_config is the runtime's: a tool never deletes its rows"),
+        "{refused}"
+    );
+    drop(transaction);
+
+    // The wipe help database says: the tool's tables, and `changes`.
+    let tables = store.tables().unwrap();
+    let transaction = store.connection().transaction().unwrap();
+    for table in tables.iter().chain(&["changes".to_owned()]) {
+        transaction
+            .execute(&format!("DELETE FROM {table}"), [])
+            .unwrap();
+    }
+    transaction.commit().unwrap();
+    drop(store);
+
+    let mut store = db::Store::open("notes", Some(&db), STEPS).unwrap();
+    let export = store.export().unwrap();
+    assert_eq!(export["tables"]["note"], json!([]));
+    assert_eq!(export["tables"]["changes"], json!([]));
+    let cursor = export["cursor"].as_str().unwrap().to_owned();
+    let mut transaction = store.connection().transaction().unwrap();
+    transaction.append(&[created(2, "two")]).unwrap();
+    transaction.commit().unwrap();
+    let changes = Changes::new("notes", Some(&db), STEPS).unwrap();
+    assert_eq!(ids(&page(&changes, since(&cursor))), ["2"]);
+}
+
+#[test]
+fn on_postgres_a_wipe_of_the_tool_s_tables_and_changes_leaves_a_store_that_opens_again() {
+    let cluster = cluster::start("wipe");
+    let url = cluster.url();
+    let at = Some(Path::new(&url));
+    let mut store = pg::Store::open("notes", at, PG_STEPS).unwrap();
+    assert_eq!(store.tables().unwrap(), ["note"]);
+    let mut runtime = RUNTIME_TABLES.to_vec();
+    runtime.push("store_version");
+    runtime.sort_unstable();
+    assert_eq!(store.runtime_tables().unwrap(), runtime);
+    let mut transaction = store.client().transaction().unwrap();
+    transaction
+        .execute("INSERT INTO note VALUES (1, 'one')", &[])
+        .unwrap();
+    transaction.append(&[created(1, "one")]).unwrap();
+    transaction.commit().unwrap();
+
+    // A wipe by the store's schema is refused at the tables of the
+    // runtime's versions, deleted or truncated, and leaves the store whole.
+    for kept in ["runtime_config", "store_version"] {
+        for wipe in [format!("DELETE FROM {kept}"), format!("TRUNCATE {kept}")] {
+            let refused = store.client().batch_execute(&wipe).unwrap_err();
+            let refused = refused.as_db_error().unwrap().message().to_owned();
+            assert_eq!(
+                refused,
+                format!(
+                    "{kept} is the runtime's: a tool never deletes its rows (agent-cli help database)"
+                ),
+                "{wipe}"
+            );
+        }
+    }
+
+    // The wipe help database says: the tool's tables, and `changes`.
+    let tables = store.tables().unwrap();
+    let mut transaction = store.client().transaction().unwrap();
+    for table in tables.iter().chain(&["changes".to_owned()]) {
+        transaction
+            .batch_execute(&format!("DELETE FROM {table}"))
+            .unwrap();
+    }
+    transaction.commit().unwrap();
+    drop(store);
+
+    let mut store = pg::Store::open("notes", at, PG_STEPS).unwrap();
+    let export = store.export().unwrap();
+    assert_eq!(export["tables"]["note"], json!([]));
+    assert_eq!(export["tables"]["changes"], json!([]));
+    let cursor = export["cursor"].as_str().unwrap().to_owned();
+    let mut transaction = store.client().transaction().unwrap();
+    transaction.append(&[created(2, "two")]).unwrap();
+    transaction.commit().unwrap();
+    let changes = Changes::postgres("notes", at, PG_STEPS).unwrap();
+    assert_eq!(ids(&page(&changes, since(&cursor))), ["2"]);
+}

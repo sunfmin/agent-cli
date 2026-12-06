@@ -298,6 +298,7 @@ fn in_process_and_served_answer_the_same() {
             "operator_plan": [],
             "ran": [],
             "runtime_config": [
+                {"key": "runtime_config.version", "value": "1"},
                 {"key": "changes.version", "value": "1"},
                 {"key": "jobs.version", "value": "2"},
                 {"key": "session.version", "value": "1"},

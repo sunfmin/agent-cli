@@ -30,13 +30,9 @@ impl Store {
     /// its version in one transaction, so a kill leaves it at one version or
     /// the next and the next open goes on. A store already at the last
     /// step's version is not written; one past it is refused,
-    /// `store_newer`. Steps are only ever appended. The runtime's table
-    /// `changes` is migrated after the tool's, its version kept in the table
-    /// `runtime_config`. With `jobs`, the
-    /// runtime's own steps, its job tables, are migrated the same way after
-    /// the tool's, their version kept in the table `runtime_config`; with
-    /// `session`, its session tables, with `operators`, its operator
-    /// tables, and with `support`, its support tables, likewise.
+    /// `store_newer`. Steps are only ever appended. The runtime's own steps
+    /// ([`RUNTIME`]) are migrated after the tool's, each list's version kept
+    /// in the table `runtime_config`, whose rows a delete is refused.
     pub fn open(name: &str, db: Option<&Path>, steps: &[&str]) -> Result<Store, Refusal> {
         let path = Store::path(name, db)?;
         if let Some(directory) = path.parent() {
@@ -46,35 +42,9 @@ impl Store {
         connection.busy_timeout(BUSY).map_err(failed)?;
         wal(&connection)?;
         migrate(&mut connection, steps, Kept::UserVersion)?;
-        migrate(
-            &mut connection,
-            crate::changes::SQLITE_STEPS,
-            Kept::Config(crate::changes::VERSION),
-        )?;
-        #[cfg(feature = "jobs")]
-        migrate(
-            &mut connection,
-            crate::jobs::SQLITE_STEPS,
-            Kept::Config(crate::jobs::VERSION),
-        )?;
-        #[cfg(feature = "session")]
-        migrate(
-            &mut connection,
-            crate::session::STEPS,
-            Kept::Config(crate::session::VERSION),
-        )?;
-        #[cfg(feature = "operators")]
-        migrate(
-            &mut connection,
-            crate::operator::SQLITE_STEPS,
-            Kept::Config(crate::operator::VERSION),
-        )?;
-        #[cfg(feature = "support")]
-        migrate(
-            &mut connection,
-            crate::support::SQLITE_STEPS,
-            Kept::Config(crate::support::VERSION),
-        )?;
+        for (steps, key) in RUNTIME {
+            migrate(&mut connection, steps, Kept::Config(key))?;
+        }
         Ok(Store { connection })
     }
 
@@ -103,15 +73,31 @@ impl Store {
         let mut transaction = self.connection.unchecked_transaction().map_err(failed)?;
         let version = version(&self.connection)?;
         let mut tables = Map::new();
-        for name in self.tables()? {
+        for name in self.every_table()? {
             tables.insert(name.clone(), Value::Array(self.rows(&name)?));
         }
         let cursor = crate::changes::Log::cursor(&mut transaction)?;
         Ok(serde_json::json!({ "version": version, "tables": tables, "cursor": cursor }))
     }
 
-    /// The name of every table the tool made, by name.
-    fn tables(&self) -> Result<Vec<String>, Refusal> {
+    /// The name of every table the tool's own steps made, by name: the
+    /// store's tables but [`Store::runtime_tables`]. A tool's "delete all
+    /// the user's data" deletes the rows of these, and of `changes` alone
+    /// of the runtime's (`agent-cli help database`, "The runtime's tables").
+    pub fn tables(&self) -> Result<Vec<String>, Refusal> {
+        Ok(crate::split(self.every_table()?, &["runtime_config"], RUNTIME).0)
+    }
+
+    /// The name of every table of the runtime's the store holds, by name:
+    /// `runtime_config`, and those its steps for this build's features
+    /// make (`changes`, and the tables of jobs, sessions, operators and
+    /// support).
+    pub fn runtime_tables(&self) -> Result<Vec<String>, Refusal> {
+        Ok(crate::split(self.every_table()?, &["runtime_config"], RUNTIME).1)
+    }
+
+    /// The name of every table of the store, by name.
+    fn every_table(&self) -> Result<Vec<String>, Refusal> {
         let mut statement = self
             .connection
             .prepare(
@@ -146,6 +132,31 @@ impl Store {
         Ok(rows)
     }
 }
+
+/// The runtime's own steps, each list and the key of `runtime_config` that
+/// keeps its version, migrated in this order after the tool's: the one home
+/// of which tables are the runtime's.
+const RUNTIME: &[(&[&str], &str)] = &[
+    (KEPT_STEPS, crate::KEPT_VERSION),
+    (crate::changes::SQLITE_STEPS, crate::changes::VERSION),
+    #[cfg(feature = "jobs")]
+    (crate::jobs::SQLITE_STEPS, crate::jobs::VERSION),
+    #[cfg(feature = "session")]
+    (crate::session::STEPS, crate::session::VERSION),
+    #[cfg(feature = "operators")]
+    (crate::operator::SQLITE_STEPS, crate::operator::VERSION),
+    #[cfg(feature = "support")]
+    (crate::support::SQLITE_STEPS, crate::support::VERSION),
+];
+
+/// The guard of `runtime_config`: a delete of its rows is refused, since a
+/// store whose versions were deleted would migrate the runtime's tables
+/// again over the ones it holds. The runtime itself only inserts and
+/// replaces them, which fires no delete trigger.
+const KEPT_STEPS: &[&str] = &["CREATE TRIGGER runtime_config_kept BEFORE DELETE ON runtime_config
+    BEGIN
+        SELECT RAISE(ABORT, 'runtime_config is the runtime''s: a tool never deletes its rows (agent-cli help database)');
+    END;"];
 
 /// Puts the store in WAL. SQLite answers a connection that changes the
 /// journal mode while another holds the file busy at once, without waiting

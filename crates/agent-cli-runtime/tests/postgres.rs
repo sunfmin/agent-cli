@@ -38,6 +38,7 @@ fn the_first_open_makes_and_migrates_the_store_and_the_next_writes_nothing() {
             "operator_credential": [],
             "operator_plan": [],
             "runtime_config": [
+                {"key": "runtime_config.version", "value": "1"},
                 {"key": "changes.version", "value": "1"},
                 {"key": "jobs.version", "value": "1"},
                 {"key": "session.version", "value": "1"},
