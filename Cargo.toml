@@ -25,7 +25,7 @@ repository = "https://github.com/sunfmin/agent-cli"
 # Flux's refinements of the standard library: without them a slice has no
 # length Flux knows of, and an index into one goes unchecked. Both are empty
 # under a plain `cargo build`.
-flux-alloc = { git = "https://github.com/flux-rs/flux.git", rev = "d1df86961db05fbba7f7c57e2f55e4399adfbc56" }
-flux-core = { git = "https://github.com/flux-rs/flux.git", rev = "d1df86961db05fbba7f7c57e2f55e4399adfbc56" }
+flux-alloc = { git = "https://github.com/flux-rs/flux.git", rev = "6f28665babc3ee1b37868e40e410e635985060ba" }
+flux-core = { git = "https://github.com/flux-rs/flux.git", rev = "6f28665babc3ee1b37868e40e410e635985060ba" }
 # A crate that writes specs adds `flux-rs`, the refinement attributes, here
 # at the same revision.
