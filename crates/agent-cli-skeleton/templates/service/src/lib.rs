@@ -36,6 +36,12 @@
 //! checks the caller's role against what the command needs, audits every
 //! write, and plans `purge`, which is irreversible, before it runs.
 // {{/operators}}
+// {{#support}}
+//!
+//! `support` answers a user's feedback and the operators' tickets with
+//! `agent_cli_runtime::support::Support`; [`Queued`] queues each reply's
+//! push in its transaction, a row of the table `push`.
+// {{/support}}
 
 // {{#operators}}
 // {{#stream|jobs}}
@@ -87,6 +93,9 @@ use agent_cli_runtime::session::{Bearer, Reply, SessionCommand, Sessions};
 // {{#stream|jobs}}
 use agent_cli_runtime::stream::Events;
 // {{/stream|jobs}}
+// {{#support}}
+use agent_cli_runtime::support::{Push, Pushed, Support, Tx, Who};
+// {{/support}}
 // {{#db}}
 use rusqlite::OptionalExtension;
 use rusqlite::TransactionBehavior::{Deferred, Immediate};
@@ -100,6 +109,9 @@ use postgres::{GenericClient, Transaction};
 // {{#session}}
 use {{crate}}_core::Caller;
 // {{/session}}
+// {{#support}}
+use {{crate}}_core::SUPPORT;
+// {{/support}}
 // {{#db|postgres}}
 use {{crate}}_core::{Added, BINARY, Finding, STEPS};
 // {{/db|postgres}}
@@ -226,6 +238,12 @@ pub fn handle(
             Err(refusal) => refusal.into(),
         },
         // {{/operators}}
+        // {{#support}}
+        Request::Support(request) => match support(process) {
+            Ok(support) => support.answer(&who(caller), request, mode),
+            Err(refusal) => refusal.into(),
+        },
+        // {{/support}}
     }
 }
 // {{#db|postgres}}
@@ -770,6 +788,59 @@ pub fn authenticator(process: &Process) -> Result<Either, Refusal> {
 }
 // {{/session}}
 // {{/operators}}
+// {{#support}}
+
+/// The tool's support, in its store, held to `SUPPORT`, each reply's push
+/// queued by [`Queued`].
+fn support(process: &Process) -> Result<Support, Refusal> {
+    // {{#db}}
+    let support = Support::new(BINARY, process.db.as_deref(), STEPS)?;
+    // {{/db}}
+    // {{#postgres}}
+    let support = Support::postgres(BINARY, process.db.as_deref(), STEPS)?;
+    // {{/postgres}}
+    Ok(support.limited_to(SUPPORT).pushing(Queued))
+}
+
+/// Who calls a `support` command, as support takes it.
+fn who(caller: &Caller) -> Who {
+    match caller {
+        Caller::Operator => Who::Operator,
+        Caller::Anyone => Who::Anyone,
+        Caller::User(user) => Who::User(user.clone()),
+    }
+}
+
+/// The pattern's push: each reply sent is a row of the table `push`,
+/// written in the reply's transaction, so it is queued if and only if the
+/// reply is. The tool's own sends what it queued to the user's devices, as
+/// a job of its own (`agent-cli help support`).
+struct Queued;
+
+impl Push for Queued {
+    fn queue(&self, tx: Tx<'_>, reply: &Pushed) -> Result<(), Refusal> {
+        // {{#db}}
+        let Tx::Sqlite(connection) = tx;
+        connection
+            .execute(
+                "INSERT INTO push (user_id, message, text) VALUES (?1, ?2, ?3)",
+                rusqlite::params![reply.user, reply.message, reply.text],
+            )
+            .map_err(failed)?;
+        // {{/db}}
+        // {{#postgres}}
+        let Tx::Postgres(client) = tx;
+        client
+            .execute(
+                "INSERT INTO push (user_id, message, text) VALUES ($1, $2, $3)",
+                &[&reply.user, &reply.message, &reply.text],
+            )
+            .map_err(failed)?;
+        // {{/postgres}}
+        Ok(())
+    }
+}
+// {{/support}}
 // {{#stream}}
 
 /// `count`: the lines and bytes of `input`, read a chunk at a time, an

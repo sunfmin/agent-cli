@@ -863,10 +863,12 @@ fn a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40() {
 fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
     let names = ["a".to_owned(), format!("{}c", "ab-".repeat(13))];
     // A tool has one store: `db` and `postgres` together are refused;
-    // `session` and `operators` bring `serve` and a store, so they are
-    // chosen with them.
-    let served = |chosen: &usize| chosen & 96 == 0 || chosen & 7 > 4;
-    let chosen = (0..128).filter(|chosen| chosen & 3 != 3 && served(chosen));
+    // `session`, `operators` and `support` bring `serve` and a store, and
+    // `support` brings `session` and `operators`, so they are chosen with
+    // them.
+    let served = |chosen: &usize| chosen & 224 == 0 || chosen & 7 > 4;
+    let supported = |chosen: &usize| chosen & 128 == 0 || chosen & 96 == 96;
+    let chosen = (0..256).filter(|chosen| chosen & 3 != 3 && served(chosen) && supported(chosen));
     let cases: Vec<(&str, usize)> = names
         .iter()
         .flat_map(|name| chosen.clone().map(move |chosen| (name.as_str(), chosen)))
@@ -897,8 +899,9 @@ fn formatted(name: &str, chosen: usize) {
         "stream",
         "session",
         "operators",
+        "support",
     ];
-    let with: Vec<&str> = (0..7)
+    let with: Vec<&str> = (0..8)
         .filter(|bit| chosen & (1 << bit) != 0)
         .map(|bit| capabilities[bit])
         .collect();

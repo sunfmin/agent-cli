@@ -48,10 +48,11 @@ clap = { version = "4.5", features = ["derive"] }
 ## agent-cli-runtime
 
 `crates/agent-cli-runtime` is what a tool with `db`, `serve`, `jobs`,
-`stream`, `session` or `operators` would otherwise write again: its SQLite
-store (or, with `postgres`, its Postgres one), its HTTP server and client, its
-jobs, its NDJSON streams, its users' sessions and its operators' credentials,
-audit, plans and masked personal fields (`agent-cli help capabilities`).
+`stream`, `session`, `operators` or `support` would otherwise write again: its
+SQLite store (or, with `postgres`, its Postgres one), its HTTP server and
+client, its jobs, its NDJSON streams, its users' sessions, its operators'
+credentials, audit, plans and masked personal fields, and its support's
+tickets and inbox (`agent-cli help capabilities`, `agent-cli help support`).
 
 A tool depends on it as on agent-help, with
 only the features it chose; what it decides is in
@@ -69,4 +70,4 @@ newest the tap has: `brew install sunfmin/tap/flux-toolchain`. The runtime's
 `postgres` tests need PostgreSQL at the major version `tests/postgres.sh`
 names, which says how to install it.
 
-Last, `./gate.sh` writes the bare sample, `agent-cli new demo`, the full ones on each store (the Postgres one with `session` and `operators`), and one `--in-repo` into a scratch repository's `server/`, into a temp dir and runs each one's own `./gate.sh`: a broken template cannot land.
+Last, `./gate.sh` writes the bare sample, `agent-cli new demo`, the full ones on each store, each with `support` and so `session` and `operators`, and one `--in-repo` into a scratch repository's `server/`, into a temp dir and runs each one's own `./gate.sh`: a broken template cannot land.

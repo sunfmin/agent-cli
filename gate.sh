@@ -56,12 +56,13 @@ slimfit check
 
 # The skeleton `agent-cli new` writes passes its own gate as written, so a
 # broken template cannot land: the bare sample, with no capability, and the
-# full one on each store, SQLite's `db` and `postgres`, with the other three,
-# whose gate also runs its tests against a server, from its client build and
-# from its all-in-one build; the Postgres one's on throwaway clusters, as the
-# runtime's tests are, and with `session` and `operators`, its server
-# guarded, each served test sent with a session and an operator's credential
-# issued in its own process. Their agent-help and
+# full one on each store, SQLite's `db` and `postgres`, with the other three
+# and `support`, which brings `session` and `operators`, whose gate also runs
+# its tests against a server, from its client build and from its all-in-one
+# build; the Postgres one's on throwaway clusters, as the runtime's tests
+# are; its server guarded, each served test sent with a session and an
+# operator's credential issued in its own process, and support's served as a
+# user and as each role. Their agent-help and
 # agent-cli-runtime are this tree's: the commit the skeleton pins them to is
 # not on GitHub until it lands, and cargo fetches a pinned commit even when
 # it is patched.
@@ -105,7 +106,7 @@ sample() {
     sed -i.pinned "s|$pinned|\1 = { path = \"$PWD/crates/\1\" }|" "$sample/Cargo.toml"
     CARGO_TARGET_DIR="$PWD/target/sample" "$sample/gate.sh"
 }
-for with in "" db,serve,jobs,stream postgres,serve,jobs,stream,session,operators; do
+for with in "" db,serve,jobs,stream,support postgres,serve,jobs,stream,session,operators,support; do
     sample "$samples/demo${with:+-${with%%,*}}" agent-help${with:+,agent-cli-runtime} ${with:+--with "$with"}
 done
 

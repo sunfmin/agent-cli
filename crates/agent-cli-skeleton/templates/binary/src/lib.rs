@@ -28,6 +28,9 @@ use agent_cli_runtime::session::SessionCommand;
 // {{#stream|jobs}}
 use agent_cli_runtime::stream;
 // {{/stream|jobs}}
+// {{#support}}
+use agent_cli_runtime::support::SupportCommand;
+// {{/support}}
 use agent_help::Help;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, error::ErrorKind};
 
@@ -49,6 +52,9 @@ use {{crate}}_core::Caller;
 #[cfg(feature = "remote")]
 use {{crate}}_core::SERVER;
 // {{/serve}}
+// {{#support}}
+use {{crate}}_core::SUPPORT;
+// {{/support}}
 // {{#session}}
 #[cfg(feature = "remote")]
 use {{crate}}_core::TOKEN;
@@ -258,6 +264,17 @@ enum Command {
     )]
     Operator(OperatorCommand),
     // {{/operators}}
+    // {{#support}}
+    /// Sends support a user's feedback, lists their inbox, and lists, shows, replies to and closes tickets.
+    ///
+    /// A user sends feedback and reads their inbox with their session; an operator answers tickets with their credential (`agent-cli help support`). What the user gave is masked to an operator unless `--reveal`.
+    #[command(
+        subcommand,
+        next_help_heading = "Run by the agent",
+        verbatim_doc_comment
+    )]
+    Support(SupportCommand),
+    // {{/support}}
     // {{#serve}}
     /// Serves every command over HTTP until it is killed.
     ///
@@ -336,7 +353,13 @@ fn api() -> agent_cli_runtime::serve::Api {
     // {{/stream|jobs}}
     // {{#stream}}
     // {{^jobs}}
+    // {{^support}}
     agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve"]).streams(&["/count"])
+    // {{/support}}
+    // {{#support}}
+    agent_cli_runtime::serve::Api::new(&Cli::command(), &["help", "serve"])
+        .streams(&["/count"])
+    // {{/support}}
     // {{/jobs}}
     // {{/stream}}
     // {{#jobs}}
@@ -349,6 +372,10 @@ fn api() -> agent_cli_runtime::serve::Api {
         .streams(&["/count", "/job/follow"])
     // {{/stream}}
     // {{/jobs}}
+    // {{#support}}
+        .files_up_to(SUPPORT.file)
+        .repeating("screenshot", SUPPORT.screenshots)
+    // {{/support}}
 }
 // {{/serve}}
 
@@ -626,6 +653,12 @@ fn run(args: impl IntoIterator<Item = OsString>) -> Printed {
         Command::Purge { id, confirm } => Request::Purge { id, confirm },
         Command::Operator(command) => Request::Operator(command),
         // {{/operators}}
+        // {{#support}}
+        Command::Support(command) => match command.request(SUPPORT) {
+            Ok(request) => Request::Support(request),
+            Err(refusal) => return Printed::Answer(refusal.into()),
+        },
+        // {{/support}}
         // {{#serve}}
         #[cfg(feature = "serve")]
         // {{^db|postgres}}

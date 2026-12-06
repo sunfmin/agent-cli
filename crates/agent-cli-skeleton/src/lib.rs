@@ -190,7 +190,7 @@ const TEMPLATES: [(&str, &str, &str, Mode); 22] = templates![
 pub enum Refusal {
     /// The name is not one a tool can have: lowercase ASCII letters, digits and single `-` between them, starting with a letter, at most {const:MAX_NAME} characters, since it names the binary and its crates.
     BadName,
-    /// `--with` names a capability there is not: the capabilities are `db`, `postgres`, `serve`, `jobs`, `stream`, `session` and `operators`.
+    /// `--with` names a capability there is not: the capabilities are `db`, `postgres`, `serve`, `jobs`, `stream`, `session`, `operators` and `support`.
     UnknownCapability,
     /// `--with` names both stores, `db` and `postgres`, or `add` adds one to a tool that has the other: a tool has one store, its migration steps written in one SQL dialect. Choose `db`, SQLite, for data on the machine the tool runs on, or `postgres` for many servers sharing one database.
     TwoStores,
@@ -345,7 +345,7 @@ pub enum Target {
 /// Each capability a tool may choose beyond the core, in the order
 /// `agent-cli.toml` lists them: its name, as `--with` writes it, and the
 /// topic of agent-cli's manual that says how to make it the tool's own.
-const CAPABILITIES: [Capability; 7] = [
+const CAPABILITIES: [Capability; 8] = [
     ("db", "database"),
     ("postgres", "database"),
     ("serve", "serve"),
@@ -353,6 +353,7 @@ const CAPABILITIES: [Capability; 7] = [
     ("stream", "streams"),
     ("session", "sessions"),
     ("operators", "operators"),
+    ("support", "support"),
 ];
 
 /// A capability's name and topic.
@@ -466,9 +467,10 @@ pub fn plan(
 }
 
 /// The capabilities `with` names, in their order, `db` added for `jobs`,
-/// `session` or `operators` without `postgres`, and `serve` for `session`
-/// or `operators`; a fault for each name that is none, and one when it
-/// names both stores.
+/// `session`, `operators` or `support` without `postgres`, `serve` for
+/// `session`, `operators` or `support`, and `session` and `operators` for
+/// `support`; a fault for each name that is none, and one when it names
+/// both stores.
 fn capabilities(with: &[String], faults: &mut Vec<Fault>) -> Vec<Capability> {
     for name in with {
         if !CAPABILITIES
@@ -479,7 +481,7 @@ fn capabilities(with: &[String], faults: &mut Vec<Fault>) -> Vec<Capability> {
                 code: Refusal::UnknownCapability,
                 message: format!("--with names `{name}`, which is no capability"),
                 fix: String::from(
-                    "choose from db, postgres, serve, jobs, stream, session and operators, comma-separated",
+                    "choose from db, postgres, serve, jobs, stream, session, operators and support, comma-separated",
                 ),
             });
         }
@@ -498,12 +500,16 @@ fn capabilities(with: &[String], faults: &mut Vec<Fault>) -> Vec<Capability> {
     }
     let mut chosen = Vec::new();
     for capability in CAPABILITIES {
-        // `jobs`, `session` and `operators` bring a store, `db`, unless it
-        // has `postgres`; `session` and `operators` bring `serve`.
-        let served = names(with, "session") || names(with, "operators");
+        // `jobs`, `session`, `operators` and `support` bring a store, `db`,
+        // unless it has `postgres`; `session`, `operators` and `support`
+        // bring `serve`; `support` brings `session` and `operators`, its
+        // users and those who answer them.
+        let supported = names(with, "support");
+        let served = names(with, "session") || names(with, "operators") || supported;
         let stored = names(with, "jobs") || served;
-        let brought =
-            (capability.0 == "db" && stored && !postgres) || (capability.0 == "serve" && served);
+        let brought = (capability.0 == "db" && stored && !postgres)
+            || (capability.0 == "serve" && served)
+            || (matches!(capability.0, "session" | "operators") && supported);
         if names(with, capability.0) || brought {
             chosen.push(capability);
         }
@@ -930,6 +936,14 @@ mod tests {
             chosen(&["postgres", "operators"]),
             ["postgres", "serve", "operators"]
         );
+        assert_eq!(
+            chosen(&["support"]),
+            ["db", "serve", "session", "operators", "support"]
+        );
+        assert_eq!(
+            chosen(&["postgres", "support"]),
+            ["postgres", "serve", "session", "operators", "support"]
+        );
     }
 
     /// Only `help openapi` reads a JSON Schema, and only a tool with serve
@@ -940,9 +954,12 @@ mod tests {
         let tool = Name("demo");
         let pins = Pins::current();
         // A tool has one store: `db` and `postgres` together are refused;
-        // `session` and `operators` come with `serve` and a store.
-        let served = |set: u32| set & 96 == 0 || set & 7 > 4;
-        for set in (0..128u32).filter(|set| set & 3 != 3 && served(*set)) {
+        // `session`, `operators` and `support` come with `serve` and a
+        // store, and `support` with `session` and `operators`.
+        let served = |set: u32| set & 224 == 0 || set & 7 > 4;
+        let supported = |set: u32| set & 128 == 0 || set & 96 == 96;
+        let valid = |set: &u32| set & 3 != 3 && served(*set) && supported(*set);
+        for set in (0..256u32).filter(valid) {
             let chosen: Vec<_> = CAPABILITIES
                 .iter()
                 .enumerate()
@@ -962,7 +979,7 @@ mod tests {
                 if !serve {
                     assert!(
                         !file.contents.contains("schemars"),
-                        "{} with {set:07b}",
+                        "{} with {set:08b}",
                         file.path
                     );
                 }
@@ -974,7 +991,7 @@ mod tests {
             assert_eq!(
                 core.contents.contains("derive(schemars::JsonSchema)"),
                 serve,
-                "{set:07b}"
+                "{set:08b}"
             );
         }
     }
@@ -1032,7 +1049,7 @@ mod tests {
         let pins = Pins::current();
         let stores =
             |set: &[Capability]| set.iter().filter(|(_, topic)| *topic == "database").count();
-        for set in 0..128u32 {
+        for set in 0..256u32 {
             let then: Vec<_> = CAPABILITIES
                 .iter()
                 .enumerate()

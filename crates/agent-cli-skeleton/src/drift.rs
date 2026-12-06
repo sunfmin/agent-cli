@@ -1461,7 +1461,7 @@ mod tests {
         for with in [
             &[][..],
             &["db"],
-            &["db", "serve", "jobs", "stream"],
+            &["db", "serve", "jobs", "stream", "support"],
             &[
                 "postgres",
                 "serve",
@@ -1469,6 +1469,7 @@ mod tests {
                 "stream",
                 "session",
                 "operators",
+                "support",
             ],
         ] {
             let with: Vec<String> = with.iter().map(|it| String::from(*it)).collect();
