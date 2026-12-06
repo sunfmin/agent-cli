@@ -35,6 +35,52 @@ pub fn blanked(text: &str, piece: Piece) -> String {
     kept
 }
 
+/// `text` with its comments blanked, as `blanked` does, and each item under
+/// `#[cfg(test)]` blanked too, attribute and all: up to its `;`, or to the
+/// brace that closes its body (and a `;` right after). The code after such
+/// an item is kept, and every line is numbered as in `text`. An attribute
+/// or a brace in a comment or a literal is none.
+pub fn untested(text: &str) -> String {
+    const TEST: &str = "#[cfg(test)]";
+    let code = blanked(text, Piece::Comment);
+    let bare = blanked(&code, Piece::Literal);
+    let mut kept = String::with_capacity(code.len());
+    // How much of `TEST` the code just read ends with, outside a test item.
+    let mut matched = 0;
+    // Inside a test item: its open brackets, and whether its body closed.
+    let mut hiding: Option<(usize, bool)> = None;
+    for (c, b) in code.chars().zip(bare.chars()) {
+        if let Some((depth, closed)) = hiding {
+            let ends_here = closed && !b.is_whitespace();
+            if !ends_here || b == ';' {
+                kept.push(if c == '\n' { c } else { ' ' });
+                hiding = match b {
+                    ';' if depth == 0 => None,
+                    '{' | '(' | '[' => Some((depth.saturating_add(1), closed)),
+                    '}' if depth == 1 => Some((0, true)),
+                    '}' | ')' | ']' => Some((depth.saturating_sub(1), closed)),
+                    _ => Some((depth, closed)),
+                };
+                continue;
+            }
+            hiding = None;
+        }
+        kept.push(c);
+        matched = if TEST.chars().nth(matched) == Some(b) {
+            matched.saturating_add(1)
+        } else {
+            usize::from(b == '#')
+        };
+        if matched == TEST.len() {
+            kept.truncate(kept.len().saturating_sub(TEST.len()));
+            kept.push_str(&" ".repeat(TEST.len()));
+            matched = 0;
+            hiding = Some((0, false));
+        }
+    }
+    kept
+}
+
 /// The piece a token of `kind` is, `None` for code.
 fn piece_of(kind: TokenKind) -> Option<Piece> {
     match kind {
@@ -75,6 +121,50 @@ mod tests {
         assert_eq!(
             blanked(source, Piece::Literal),
             "let n = 1 + 0x2f + 2.5e3 + 7u8; let s =    ;\n"
+        );
+    }
+
+    #[test]
+    fn a_test_item_is_blanked_and_the_code_after_it_kept() {
+        let source =
+            "#[cfg(test)]\nfn helper() { if x { tx.commit(); } }\nfn write() { tx.commit(); }\n";
+        assert_eq!(
+            untested(source),
+            "            \n                                     \nfn write() { tx.commit(); }\n"
+        );
+        // Up to its `;`, brackets and all; a `use` group and its `;`.
+        let source = "#[cfg(test)]\nconst N: [u8; 2] = [1, 2];\nfn a() {}\n#[cfg(test)] use x::{y, z};\nfn b() {}\n";
+        assert_eq!(
+            untested(source),
+            "            \n                          \nfn a() {}\n                           \nfn b() {}\n"
+        );
+        // Further attributes are part of the item.
+        let source = "#[cfg(test)]\n#[derive(Debug)]\nstruct T { a: u8 }\nfn c() {}\n";
+        assert_eq!(
+            untested(source),
+            "            \n                \n                  \nfn c() {}\n"
+        );
+    }
+
+    #[test]
+    fn a_test_module_last_is_blanked_to_the_end() {
+        let source = "fn main() {}\n#[cfg(test)]\nmod tests {\n    fn t() { x(); }\n}\n";
+        assert_eq!(
+            untested(source),
+            "fn main() {}\n            \n           \n                   \n \n"
+        );
+    }
+
+    #[test]
+    fn a_brace_or_attribute_in_a_literal_or_comment_is_none() {
+        let source = "#[cfg(test)]\nfn h() { let s = \"}\"; let c = '}'; /* } */ }\nfn w() {}\n";
+        let kept = untested(source);
+        assert!(kept.ends_with("\nfn w() {}\n"), "{kept:?}");
+        assert!(!kept.contains('h'), "{kept:?}");
+        let source = "// #[cfg(test)]\nlet s = \"#[cfg(test)]\";\nfn w() {}\n";
+        assert_eq!(
+            untested(source),
+            "               \nlet s = \"#[cfg(test)]\";\nfn w() {}\n"
         );
     }
 
