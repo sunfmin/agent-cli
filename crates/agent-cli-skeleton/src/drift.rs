@@ -668,26 +668,19 @@ fn crates(tree: &impl Tree, manifests: &[(String, String)], name: &str) -> Vec<D
     drifts
 }
 
-/// The drift of a tool whose command is not data through one function, as
-/// `agent-cli help handle` asks, one drift whose finding names each part
-/// `code` departs in: no pure crate of `manifests` defining a `Request` with
-/// serde derives; no `fn handle(` outside them taking it; served (`serve` in
-/// `record`), a `Request` wrapping an untyped map or value, or a command line
-/// built from a request; operated (`operators`), an `impl Operated for` that
-/// names no pure crate's `Request`, or none. A tool with no binary crate is
-/// left to the other rules.
+/// The one drift of `Rule::Handle`, naming each part of `code` that departs.
 fn unhandled(
     tree: &impl Tree,
     record: &Record,
     manifests: &[(String, String)],
     code: &[(String, String)],
-) -> Vec<Drift> {
+) -> Option<Drift> {
     let pure = |manifest: &str| manifest.contains("[package.metadata.flux]");
     if mains(tree, manifests)
         .iter()
         .all(|(_, manifest, _)| pure(manifest))
     {
-        return Vec::new();
+        return None;
     }
     let dirs: Vec<String> = manifests
         .iter()
@@ -708,7 +701,7 @@ fn unhandled(
         parts.push(String::from(
             "no pure crate defines a `Request` with serde derives",
         ));
-        files.extend(dirs.iter().cloned());
+        files.extend(dirs.iter().map(String::as_str));
     }
     if !code
         .iter()
@@ -718,7 +711,7 @@ fn unhandled(
     }
     let mut operated = false;
     for (path, code) in &code {
-        let mut departs = false;
+        let before = parts.len();
         // A JSON object or value, which a parse must read again for its command.
         let tight: String = code.split_whitespace().collect();
         let untyped = tight.split("structRequest(").skip(1).any(|after| {
@@ -729,13 +722,11 @@ fn unhandled(
             parts.push(format!(
                 "{path}: `Request` wraps an untyped JSON map or value"
             ));
-            departs = true;
         }
         if with("serve") && reparses(code) {
             parts.push(format!(
                 "{path} builds a command line from a request for clap to parse again"
             ));
-            departs = true;
         }
         let impls = code
             .split("Operated for ")
@@ -747,21 +738,19 @@ fn unhandled(
                 parts.push(format!(
                     "{path}: `impl Operated for {named}` names no pure crate's `Request`"
                 ));
-                departs = true;
             }
         }
-        if departs {
-            files.push(String::from(*path));
+        if parts.len() > before {
+            files.push(path);
         }
     }
     if with("operators") && !operated {
         parts.push(String::from("no `impl Operated for` the `Request`"));
     }
     if parts.is_empty() {
-        return Vec::new();
+        return None;
     }
-    let files: Vec<&str> = files.iter().map(String::as_str).collect();
-    vec![Drift::new(
+    Some(Drift::new(
         Rule::Handle,
         parts.join("; "),
         format!(
@@ -769,7 +758,7 @@ fn unhandled(
             Rule::Handle.code()
         ),
         &files,
-    )]
+    ))
 }
 
 /// Whether `code`, its literals blanked, defines a `struct` or `enum`

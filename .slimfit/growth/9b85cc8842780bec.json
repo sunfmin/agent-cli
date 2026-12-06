@@ -1,0 +1,10 @@
+{
+  "tree": "f8a82a3198f94985b244ab29ddbc8582dae417fc+c8441e36f1c846fb",
+  "lines": 133,
+  "serves": "agent-cli#122",
+  "considered": "Reusing tool_code, lexed::blanked, identifiers, mains and the departure machinery as the crates/compose/remote_shell rules do; folding the five checks into one drift so tasks needs no merge case; the rest is unit tests (usales's shape, the typed shape, a departure, and every skeleton build) and the rule's help",
+  "reviewer": "codex:01a24c95-faa7-77a0-b759-a4fc672ade9b:default",
+  "author": "claude-code:ebd74c74-78f5-5672-a8bd-7bcc1155bcd4:opus",
+  "cut": "In crates/agent-cli-skeleton/src/drift.rs, return Option<Drift> from unhandled and keep the existing extend call, borrow paths directly into files, compare the finding count before and after each file to replace departs and its repeated assignments, and delete the function comment that repeats Rule::Handle’s documentation. Repository access was unavailable, so these cuts are based on the supplied diff.",
+  "answer": "Made all four: unhandled returns Option<Drift> into the same extend, files borrows &str paths, a parts count before/after each file replaces departs, and its comment is one line pointing at Rule::Handle; earlier I had also dropped the UNTYPED table and the operated_types helper for inline reads"
+}
