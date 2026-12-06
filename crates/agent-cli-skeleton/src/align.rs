@@ -122,12 +122,15 @@ pub(crate) fn first_member(manifest: &str) -> Option<&str> {
 }
 
 /// What each file of the skeleton is in `tree`, for `tool` with `now` chosen,
-/// and what this binary writes there pinned to `pins`, headed.
+/// and what this binary writes there pinned to `pins`, headed. A headed file
+/// is read against what the tool's older skeleton wrote too, its template as
+/// `history` holds it at the commit the tool pins.
 pub(crate) fn survey(
     tree: &impl Tree,
     tool: &Tool,
     now: &[Capability],
     pins: &Pins,
+    history: &impl History,
 ) -> Vec<Surveyed> {
     let current = headed(files(&tool.name(), now, tool.shape(), pins));
     let manifest = tree.read("Cargo.toml").unwrap_or_default();
@@ -153,7 +156,8 @@ pub(crate) fn survey(
                 // The header is no content, its number nor its hash: a
                 // headed file whose rest is what this skeleton writes is
                 // current, and at the pins the tool holds, the skeleton's
-                // still, as a pin set by hand leaves it.
+                // still, as a pin set by hand leaves it; so is one whose rest
+                // is what the tool's older skeleton wrote at those pins.
                 if !headed {
                     if unheaded && then {
                         Kind::Stale
@@ -162,7 +166,11 @@ pub(crate) fn survey(
                     }
                 } else if body == generated::state(&file.contents).1 {
                     Kind::Current
-                } else if intact || then {
+                } else if intact
+                    || then
+                    || written_before(tool, &manifest, history, &file.path)
+                        .is_some_and(|old| body == old)
+                {
                     Kind::Stale
                 } else {
                     Kind::Edited
@@ -172,6 +180,32 @@ pub(crate) fn survey(
         surveyed.push(Surveyed { kind, file });
     }
     surveyed
+}
+
+/// What `tool`'s older skeleton wrote at `path`, at the pins its workspace's
+/// Cargo.toml `manifest` holds, its template as `history` holds it at the
+/// commit that manifest pins agent-help to: none for a tool at this
+/// skeleton, one that pins no commit, or where `history` lacks the template.
+fn written_before(
+    tool: &Tool,
+    manifest: &str,
+    history: &impl History,
+    path: &str,
+) -> Option<String> {
+    let skeleton = tool.record.skeleton.unwrap_or(VERSION);
+    rev(manifest, "agent-help")?;
+    if skeleton >= VERSION {
+        return None;
+    }
+    written_at(
+        &tool.name(),
+        &tool.chosen,
+        tool.shape(),
+        &pinned(manifest),
+        skeleton,
+        history,
+        path,
+    )
 }
 
 /// What a tool's files are pinned to: its Cargo.toml's, `manifest`'s,
@@ -229,9 +263,6 @@ pub fn align(
     }
     let skeleton = tool.record.skeleton.unwrap_or(VERSION);
     let older = skeleton < VERSION;
-    // What the tool's own manifest pins agent-help to: the commit whose
-    // templates its older skeleton wrote.
-    let pinned_commit = rev(&manifest, "agent-help");
     let new_names: Vec<&str> = now.iter().map(|(name, _)| *name).collect();
     let mut plan = Plan {
         files: Vec::new(),
@@ -242,7 +273,7 @@ pub fn align(
     // is a finding of its own (`drift::pins`).
     let at_then_pins = files(&tool.name(), &now, tool.shape(), &then_pins);
     let mut generated = Vec::new();
-    let mut surveyed = survey(tree, &tool, &now, pins);
+    let mut surveyed = survey(tree, &tool, &now, pins, history);
     let mut workspace = drift::workspace(tree, &surveyed);
     workspace.extend(drift::dropped(tree, &tool, &surveyed));
     // A seed is the tool's own from the start, its record rewritten below:
@@ -266,18 +297,7 @@ pub fn align(
             Kind::Edited | Kind::Own => {
                 // What the older skeleton wrote there, where `history` has
                 // its template.
-                let then = match (older, &pinned_commit) {
-                    (true, Some(_)) => written_at(
-                        &tool.name(),
-                        &tool.chosen,
-                        tool.shape(),
-                        &then_pins,
-                        skeleton,
-                        history,
-                        &file.path,
-                    ),
-                    _ => None,
-                };
+                let then = written_before(&tool, &manifest, history, &file.path);
                 let diff = match &then {
                     Some(then) => at_then_pins
                         .iter()
@@ -375,16 +395,7 @@ pub fn align(
 #[cfg(test)]
 mod tests {
     use super::align;
-    use crate::{File, History, Home, Pins, Target, Written, drift, generated, plan};
-
-    /// A machine that holds none of agent-cli's history.
-    struct Lacking;
-
-    impl History for Lacking {
-        fn read(&self, _: &str, _: &str) -> Option<String> {
-            None
-        }
-    }
+    use crate::{File, History, Home, Lacking, Pins, Target, Written, drift, generated, plan};
 
     /// A root manifest the tool made its own that lacks a dependency the
     /// skeleton's member manifests take from the workspace: `upgrade` writes
@@ -433,7 +444,7 @@ mod tests {
         assert!(named.contains(&expected), "{named:?}");
         files.extend(upgraded.files);
         let workspace = |files: &[File]| -> Vec<(String, String)> {
-            drift::doctor(&Written(files), &Pins::current())
+            drift::doctor(&Written(files), &Pins::current(), &Lacking)
                 .into_iter()
                 .filter(|d| d.rule == drift::Rule::WorkspaceDependency)
                 .map(|d| (d.finding, d.fix))
@@ -612,7 +623,7 @@ mod tests {
             files.push(file);
         }
         let dropped = |files: &[File]| -> Vec<(String, String, Vec<String>)> {
-            drift::doctor(&Written(files), &Pins::current())
+            drift::doctor(&Written(files), &Pins::current(), &Lacking)
                 .into_iter()
                 .filter(|d| d.rule == drift::Rule::DroppedDependency)
                 .map(|d| (d.finding, d.fix, d.files))
@@ -701,7 +712,7 @@ mod tests {
             })
             .count();
         assert!(headed > 3, "{headed}");
-        let skeleton: Vec<_> = drift::doctor(&Written(&files), &pins)
+        let skeleton: Vec<_> = drift::doctor(&Written(&files), &pins, &Lacking)
             .into_iter()
             .filter(|d| d.rule == drift::Rule::Skeleton)
             .collect();
@@ -906,7 +917,7 @@ mod tests {
 
     /// What `doctor` says of the root Cargo.toml: each finding naming it.
     fn root_findings(files: &[File], pins: &Pins) -> Vec<drift::Drift> {
-        drift::doctor(&Written(files), pins)
+        drift::doctor(&Written(files), pins, &Lacking)
             .into_iter()
             .filter(|d| d.files.iter().any(|f| f == "Cargo.toml"))
             .collect()
@@ -963,5 +974,111 @@ mod tests {
         let written: Vec<&str> = upgraded.files.iter().map(|f| f.path.as_str()).collect();
         assert!(written.is_empty(), "{written:?}");
         assert!(upgraded.findings.is_empty(), "{:?}", upgraded.findings);
+    }
+
+    /// A root Cargo.toml as the skeleton before this one wrote it at one
+    /// agent-cli commit, its `rev` then set by hand to another commit of
+    /// that skeleton, whose root template this one changes: still the
+    /// skeleton's, where the older templates are at hand. `upgrade` rewrites
+    /// it as this skeleton writes it, with no `edited` nor
+    /// `workspace_dependency` finding; `doctor` calls it `skeleton`, not
+    /// `edited`. Without them, it stays edited.
+    #[test]
+    fn the_older_skeleton_s_manifest_with_a_pin_set_by_hand_is_the_skeleton_s() {
+        let pins = Pins::current();
+        let (made_at, set_to) = (
+            "0000000000000000000000000000000000000001",
+            "0000000000000000000000000000000000000002",
+        );
+        let older_pins = Pins {
+            agent_cli: String::from(made_at),
+            ..Pins::current()
+        };
+        let made = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &older_pins,
+        )
+        .unwrap();
+        let before = crate::VERSION - 1;
+        let mut files: Vec<File> = made
+            .files
+            .into_iter()
+            .map(|file| {
+                let contents = match file.path.as_str() {
+                    "agent-cli.toml" => file.contents.replace(
+                        &format!("skeleton = {}\n", crate::VERSION),
+                        &format!("skeleton = {before}\n"),
+                    ),
+                    // As the older skeleton wrote it, headed, then its pin
+                    // set by hand.
+                    "Cargo.toml" => {
+                        let body = generated::state(&file.contents).1;
+                        let older = body.replacen(BEFORE, &format!("{SCHEMARS}{BEFORE}"), 1);
+                        generated::headed("Cargo.toml", &older)
+                            .replace(
+                                &format!("{}{}, ", generated::MARK, crate::VERSION),
+                                &format!("{}{before}, ", generated::MARK),
+                            )
+                            .replace(made_at, set_to)
+                    }
+                    _ => file.contents,
+                };
+                File { contents, ..file }
+            })
+            .collect();
+        let root = |files: &[File]| -> String {
+            files
+                .iter()
+                .find(|f| f.path == "Cargo.toml")
+                .unwrap()
+                .contents
+                .clone()
+        };
+        assert_eq!(generated::state(&root(&files)).0, generated::State::Edited);
+        let history = Older(String::from(set_to));
+        let doctor = |files: &[File], history: &Older| -> Vec<&'static str> {
+            drift::doctor(&Written(files), &pins, history)
+                .into_iter()
+                .filter(|d| d.files.iter().any(|f| f == "Cargo.toml"))
+                .map(|d| d.rule.code())
+                .collect()
+        };
+        assert_eq!(doctor(&files, &history), ["skeleton"]);
+        assert!(doctor(&files, &Older(String::from(made_at))).contains(&"edited"));
+        let upgraded = align(&Written(&files), None, &pins, &history).unwrap();
+        let rules = ["was edited", "takes `", "is the tool's own"];
+        assert!(
+            !upgraded
+                .findings
+                .iter()
+                .any(|f| rules.iter().any(|rule| f.finding.contains(rule))),
+            "{:?}",
+            upgraded.findings
+        );
+        let expected = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &pins,
+        )
+        .unwrap();
+        assert_eq!(
+            upgraded.files.iter().find(|f| f.path == "Cargo.toml"),
+            expected.files.iter().find(|f| f.path == "Cargo.toml")
+        );
+        for file in upgraded.files {
+            files.retain(|f| f.path != file.path);
+            files.push(file);
+        }
+        assert_eq!(doctor(&files, &history), [] as [&str; 0]);
+        assert_eq!(root(&files), root(&expected.files));
     }
 }
