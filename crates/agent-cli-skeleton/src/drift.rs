@@ -1446,7 +1446,7 @@ mod tests {
     ];
 
     fn crates_drift(files: &[(&str, &str)]) -> Vec<super::Drift> {
-        doctor(&Written(&tree(files)), &Pins::current())
+        doctor(&Written(&tree(files)), &Pins::current(), &Lacking)
             .into_iter()
             .filter(|drift| drift.rule == Rule::Crates)
             .collect()
@@ -1534,7 +1534,7 @@ mod tests {
                 &Pins::current(),
             )
             .unwrap();
-            let drifts: Vec<_> = doctor(&Written(&made.files), &Pins::current())
+            let drifts: Vec<_> = doctor(&Written(&made.files), &Pins::current(), &Lacking)
                 .into_iter()
                 .filter(|drift| drift.rule == Rule::Crates)
                 .collect();
