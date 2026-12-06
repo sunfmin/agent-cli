@@ -1,0 +1,29 @@
+{
+  "tip": "5dfcfcfcf1933de2d7f0d188179cca033fc31f20",
+  "from": "f5f111fd2b208f2643af2a9111c447b228cb5af7",
+  "pool": 45,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime-pure/src/changes.rs:86:5: replace cursor_after -> i64 with 1",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/changes.rs:78:5: replace prune_before -> i64 with 0",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/changes.rs:89:22: replace > with < in cursor_after",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/changes.rs:78:5: replace prune_before -> i64 with -1",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:470:9: delete match arm \"no_store_path\" | \"no_store_url\" | \"bad_listen\" | \"not_loopback\" | \"bad_proxy\" | \"bad_request\" | \"bad_file\" | \"bad_cap\" | \"bad_lease\" | \"bad_cursor\" | \"bad_retention\" | \"bad_input\" | \"unknown_kind\" | \"unknown_version\" | \"unknown_field\" | \"unknown_role\" in status_of",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
