@@ -559,46 +559,36 @@ fn unlogged(code: &[(String, String)]) -> Vec<Drift> {
     let mut drifts = Vec::new();
     for (path, code) in code {
         let code = lexed::blanked(code, Piece::Literal);
-        for (line, name, body) in functions(&code) {
+        // Each function runs from its `fn` to the next, the last to the end.
+        let mut starts: Vec<usize> = code
+            .match_indices("fn ")
+            .map(|(at, _)| at)
+            .filter(|at| {
+                let before = code[..*at].chars().next_back();
+                !before.is_some_and(|c| c == '_' || c.is_alphanumeric())
+            })
+            .collect();
+        starts.push(code.len());
+        for pair in starts.windows(2) {
+            let body = &code[pair[0]..pair[1]];
             let tight: String = body.split_whitespace().collect();
-            if tight.contains(".commit()") && !tight.contains(".append(") {
-                drifts.push(Drift::new(
-                    Rule::Changes,
-                    format!("{path}:{line}: `{name}` commits a transaction of the store and appends no change"),
-                    format!(
-                        "append what the write changed before it commits, in its transaction: `transaction.append(&[changes::Edit::of::<T>(kind, id, from, to)?])?`, as `agent-cli help database` says; or declare a `[[departure]]` from `{}`",
-                        Rule::Changes.code()
-                    ),
-                    &[path],
-                ));
+            if !tight.contains(".commit()") || tight.contains(".append(") {
+                continue;
             }
+            let name = identifiers(body).get(1).copied().unwrap_or_default();
+            let line = code[..pair[0]].matches('\n').count().saturating_add(1);
+            drifts.push(Drift::new(
+                Rule::Changes,
+                format!("{path}:{line}: `{name}` commits a transaction of the store and appends no change"),
+                format!(
+                    "append what the write changed before it commits, in its transaction: `transaction.append(&[changes::Edit::of::<T>(kind, id, from, to)?])?`, as `agent-cli help database` says; or declare a `[[departure]]` from `{}`",
+                    Rule::Changes.code()
+                ),
+                &[path],
+            ));
         }
     }
     drifts
-}
-
-/// Each function of `code`: the line of its `fn`, counted from 1, its name,
-/// and its text to the next `fn`.
-fn functions(code: &str) -> Vec<(usize, &str, &str)> {
-    let starts: Vec<usize> = code
-        .match_indices("fn ")
-        .map(|(at, _)| at)
-        .filter(|at| {
-            let before = code[..*at].chars().next_back();
-            !before.is_some_and(|c| c == '_' || c.is_alphanumeric())
-        })
-        .collect();
-    let ends = starts.iter().skip(1).copied().chain([code.len()]);
-    starts
-        .iter()
-        .zip(ends)
-        .map(|(start, end)| {
-            let body = &code[*start..end];
-            let name = identifiers(body).get(1).copied().unwrap_or_default();
-            let line = code[..*start].matches('\n').count().saturating_add(1);
-            (line, name, body)
-        })
-        .collect()
 }
 
 /// A drift for each source of the tool, its tests' aside, that parses JSON
