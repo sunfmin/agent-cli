@@ -14,6 +14,7 @@ extern crate flux_core;
 
 // {{#db|postgres}}
 use agent_cli_runtime::Undo;
+use agent_cli_runtime::changes::{self, ChangesCommand};
 use agent_cli_runtime::input::{Format, Stamped};
 // {{/db|postgres}}
 // {{#jobs}}
@@ -107,6 +108,9 @@ pub enum Request {
     Remove { id: i64, dry_run: bool },
     /// `{{name}} get <answer>`: the entry `add` answered.
     Get { id: i64 },
+    /// `{{name}} changes`: a stream, its events the changes `--follow`
+    /// follows.
+    Changes(ChangesCommand),
     // {{/db|postgres}}
     // {{#jobs}}
     /// `{{name}} fill`: a job.
@@ -151,7 +155,9 @@ impl Operated for Request {
     fn needs(&self) -> Needs {
         let [reader, support, admin] = ROLES;
         match self {
-            Request::Doctor | Request::DbExport | Request::Get { .. } => Needs::read(reader),
+            Request::Doctor | Request::DbExport | Request::Get { .. } | Request::Changes(_) => {
+                Needs::read(reader)
+            }
             Request::Add { .. } | Request::Remove { .. } => Needs::write(support),
             Request::Purge { .. } => Needs::irreversible(admin),
             // {{#jobs}}
@@ -237,17 +243,26 @@ pub enum Answer {
     },
     // {{/operators}}
     // {{#db|postgres}}
-    /// `db export`'s answer: the store's version and each table's rows.
+    /// `db export`'s answer: the store's version, each table's rows, and the
+    /// cursor of its changes, read with them.
     Exported {
         version: serde_json::Value,
         tables: serde_json::Value,
+        cursor: String,
     },
+    /// `changes`'s answer: the changes after its cursor, and the next one.
+    Changes(changes::Page),
     /// `add`'s answer, with its kind and version: another command reads it.
     Added(Stamped<Added>),
     /// `remove`'s answer, of `add`'s shape, unstamped.
     Removed(Added),
-    /// `get`'s answer: the entry, its text none when it is not there.
-    Entry { id: i64, text: Option<String> },
+    /// `get`'s answer: the entry, its text none when it is not there, and the
+    /// cursor of the store's changes, read with it.
+    Entry {
+        id: i64,
+        text: Option<String>,
+        cursor: String,
+    },
     // {{/db|postgres}}
     // {{#jobs}}
     /// `fill`'s answer: the id of the entry each step added.
@@ -309,6 +324,29 @@ pub struct Added {
 impl Format for Added {
     const KIND: &'static str = "{{name}}.added";
     const VERSION: u32 = 1;
+}
+
+/// An entry, as a change holds it, before and after (`{{name}} changes`):
+/// a field of it that holds personal information is marked so in its JSON
+/// Schema, and a change keeps it masked (`agent-cli help operators`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(not(flux), derive(schemars::JsonSchema))]
+pub struct Entry {
+    pub id: i64,
+    pub text: String,
+}
+
+impl Entry {
+    /// The kind of thing an entry is, as its changes name it.
+    pub const KIND: &'static str = "entry";
+
+    /// Entry `id`, with `text`.
+    pub fn new(id: i64, text: &str) -> Entry {
+        Entry {
+            id,
+            text: text.to_owned(),
+        }
+    }
 }
 
 // {{/db|postgres}}
@@ -573,6 +611,14 @@ impl From<Refused> for Answer {
     }
 }
 // {{/db|postgres|serve|stream}}
+// {{#db|postgres}}
+
+impl From<changes::Page> for Answer {
+    fn from(page: changes::Page) -> Answer {
+        Answer::Changes(page)
+    }
+}
+// {{/db|postgres}}
 // {{#jobs}}
 
 impl From<Reply> for Answer {

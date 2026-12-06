@@ -46,4 +46,5 @@ ignore = [
 "docs/adr/0029-an-operator-holds-a-credential-of-a-role-and-every-write-is-audited.md" = "adr"
 "docs/adr/0030-a-personal-field-is-marked-in-its-schema-and-masked-unless-revealed.md" = "adr"
 "docs/adr/0031-support-is-a-capability-its-help-the-contract-and-the-tool-pushes-a-reply.md" = "adr"
+"docs/adr/0032-a-write-appends-its-changes-and-a-read-answers-its-cursor.md" = "adr"
 "skills/agent-cli/.skill-spec.md" = "skill"

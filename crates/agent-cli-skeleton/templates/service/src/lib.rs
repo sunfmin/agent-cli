@@ -44,19 +44,20 @@
 // {{/support}}
 
 // {{#operators}}
-// {{#stream|jobs}}
 use std::cell::RefCell;
-// {{/stream|jobs}}
 // {{/operators}}
-// {{#stream|jobs}}
+// {{#stream|db|postgres}}
 use std::io::BufRead;
-// {{/stream|jobs}}
+// {{/stream|db|postgres}}
 // {{#db|postgres}}
 use std::path::PathBuf;
 // {{/db|postgres}}
 // {{#db|postgres|stream}}
 
 use agent_cli_runtime::Refusal;
+// {{#db|postgres}}
+use agent_cli_runtime::changes::{Changes, Edit, Log};
+// {{/db|postgres}}
 // {{#db}}
 use agent_cli_runtime::db::Store;
 // {{/db}}
@@ -90,9 +91,9 @@ use agent_cli_runtime::serve::{Authenticator, Call, Headers};
 // {{#session}}
 use agent_cli_runtime::session::{Bearer, Reply, SessionCommand, Sessions};
 // {{/session}}
-// {{#stream|jobs}}
+// {{#stream|db|postgres}}
 use agent_cli_runtime::stream::Events;
-// {{/stream|jobs}}
+// {{/stream|db|postgres}}
 // {{#support}}
 use agent_cli_runtime::support::{Push, Pushed, Support, Tx, Who};
 // {{/support}}
@@ -113,7 +114,7 @@ use {{crate}}_core::Caller;
 use {{crate}}_core::SUPPORT;
 // {{/support}}
 // {{#db|postgres}}
-use {{crate}}_core::{Added, BINARY, Finding, STEPS};
+use {{crate}}_core::{Added, BINARY, Entry, Finding, STEPS};
 // {{/db|postgres}}
 use {{crate}}_core::{Answer, Request};
 // {{#db|postgres}}
@@ -133,10 +134,10 @@ pub struct Process {
 // {{/db|postgres}}
 
 /// Answers `request`: the one function every command runs through.
-// {{#stream|jobs}}
+// {{#stream|db|postgres}}
 /// A stream command reads `input` and emits on `events`; the others do
 /// neither.
-// {{/stream|jobs}}
+// {{/stream|db|postgres}}
 // {{^db|postgres}}
 // {{^stream}}
 pub fn handle(request: Request) -> Answer {
@@ -146,25 +147,6 @@ pub fn handle(request: Request, input: &mut dyn BufRead, events: &mut Events<'_>
 // {{/stream}}
 // {{/db|postgres}}
 // {{#db|postgres}}
-// {{^stream|jobs}}
-// {{^operators}}
-// {{^session}}
-pub fn handle(process: &Process, request: Request) -> Answer {
-// {{/session}}
-// {{#session}}
-pub fn handle(process: &Process, caller: &Caller, request: Request) -> Answer {
-// {{/session}}
-// {{/operators}}
-// {{#operators}}
-// {{^session}}
-pub fn handle(process: &Process, request: Request, mode: Mode) -> Answer {
-// {{/session}}
-// {{#session}}
-pub fn handle(process: &Process, caller: &Caller, request: Request, mode: Mode) -> Answer {
-// {{/session}}
-// {{/operators}}
-// {{/stream|jobs}}
-// {{#stream|jobs}}
 pub fn handle(
     process: &Process,
     // {{#session}}
@@ -177,14 +159,14 @@ pub fn handle(
     input: &mut dyn BufRead,
     events: &mut Events<'_>,
 ) -> Answer {
-// {{/stream|jobs}}
 // {{/db|postgres}}
-    // {{#jobs}}
+    // {{#db|postgres}}
     // {{^stream}}
-    // Only a stream command reads its input, and `job follow` reads none.
+    // Only a stream command reads its input, and `changes` and `job follow`
+    // read none.
     let _ = input;
     // {{/stream}}
-    // {{/jobs}}
+    // {{/db|postgres}}
     match request {
         // {{^db|postgres}}
         Request::Doctor => Answer::Doctor {
@@ -201,6 +183,10 @@ pub fn handle(
             remove(process, id, dry_run).unwrap_or_else(Answer::from)
         }
         Request::Get { id } => get(process, id).unwrap_or_else(Answer::from),
+        Request::Changes(command) => match changes(process) {
+            Ok(changes) => changes.answer(command, events),
+            Err(refusal) => refusal.into(),
+        },
         // {{/db|postgres}}
         // {{#jobs}}
         Request::Fill { wait } => match jobs(process) {
@@ -275,23 +261,26 @@ fn doctor(process: &Process) -> Answer {
     Answer::Doctor { findings }
 }
 
-/// `db export`: the whole store, as JSON.
+/// `db export`: the whole store, as JSON, and the cursor of its changes,
+/// read with it.
 fn export(process: &Process) -> Result<Answer, Refusal> {
     let export = Store::open(BINARY, process.db.as_deref(), STEPS)?.export()?;
     Ok(Answer::Exported {
         version: export["version"].clone(),
         tables: export["tables"].clone(),
+        cursor: export["cursor"].as_str().unwrap_or_default().to_owned(),
     })
 }
 
 /// `add`: one transaction reads what the store holds for `text` and for
 /// `id`, the core decides the answer, and the entry is written unless it is
 /// there. With `dry_run` the same reads and the same decision, and no
-/// write: its answer is the write's.
+/// write: its answer is the write's. The write appends its change, the
+/// entry created, in its transaction.
 fn add(process: &Process, text: &str, id: Option<i64>, dry_run: bool) -> Result<Answer, Refusal> {
     let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
     // {{#db}}
-    let transaction = write(&mut store, dry_run)?;
+    let mut transaction = write(&mut store, dry_run)?;
     let (existing, next, taken) = transaction
         .query_row(
             "SELECT (SELECT id FROM entry WHERE text = ?1), coalesce(max(id), 0) + 1, \
@@ -332,6 +321,8 @@ fn add(process: &Process, text: &str, id: Option<i64>, dry_run: bool) -> Result<
                 // {{/postgres}}
             )
             .map_err(failed)?;
+        let entry = Entry::new(added.id, text);
+        transaction.append(&[Edit::of(Entry::KIND, added.id, None, Some(&entry))?])?;
         transaction.commit().map_err(failed)?;
     }
     Ok(answer)
@@ -339,11 +330,12 @@ fn add(process: &Process, text: &str, id: Option<i64>, dry_run: bool) -> Result<
 
 /// `remove`: one transaction reads entry `id`'s text, the core decides the
 /// answer and its undo, and the entry is deleted if it is there. With
-/// `dry_run` the same reads and the same decision, and no write.
+/// `dry_run` the same reads and the same decision, and no write. The
+/// write appends its change, the entry deleted, in its transaction.
 fn remove(process: &Process, id: i64, dry_run: bool) -> Result<Answer, Refusal> {
     let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
     // {{#db}}
-    let transaction = write(&mut store, dry_run)?;
+    let mut transaction = write(&mut store, dry_run)?;
     let text = text(&transaction, id)?;
     // {{/db}}
     // {{#postgres}}
@@ -351,7 +343,8 @@ fn remove(process: &Process, id: i64, dry_run: bool) -> Result<Answer, Refusal> 
     let text = text(&mut transaction, id)?;
     // {{/postgres}}
     let answer = Answer::removed(id, text.as_deref());
-    if let (false, Answer::Removed(Added { changed: true, .. })) = (dry_run, &answer) {
+    let removed = (dry_run, &answer, &text);
+    if let (false, Answer::Removed(Added { changed: true, .. }), Some(text)) = removed {
         transaction
             // {{#db}}
             .execute("DELETE FROM entry WHERE id = ?1", [id])
@@ -360,6 +353,8 @@ fn remove(process: &Process, id: i64, dry_run: bool) -> Result<Answer, Refusal> 
             .execute("DELETE FROM entry WHERE id = $1", &[&id])
             // {{/postgres}}
             .map_err(failed)?;
+        let entry = Entry::new(id, text);
+        transaction.append(&[Edit::of(Entry::KIND, id, Some(&entry), None)?])?;
         transaction.commit().map_err(failed)?;
     }
     Ok(answer)
@@ -393,16 +388,38 @@ fn write(store: &mut Store, dry_run: bool) -> Result<Transaction<'_>, Refusal> {
 }
 // {{/postgres}}
 
-/// `get`: the entry `id`, its text none when it is not there.
+/// `get`: the entry `id`, its text none when it is not there, and the
+/// cursor of the store's changes, read in the same transaction: `changes
+/// --since` it answers every write after this read, once.
 fn get(process: &Process, id: i64) -> Result<Answer, Refusal> {
     let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
     // {{#db}}
-    let text = text(store.connection(), id)?;
+    let mut transaction = store.connection().transaction().map_err(failed)?;
+    let text = text(&transaction, id)?;
     // {{/db}}
     // {{#postgres}}
-    let text = text(store.client(), id)?;
+    // One snapshot for both reads: read committed would give each its own.
+    let mut transaction = store
+        .client()
+        .build_transaction()
+        .isolation_level(postgres::IsolationLevel::RepeatableRead)
+        .read_only(true)
+        .start()
+        .map_err(failed)?;
+    let text = text(&mut transaction, id)?;
     // {{/postgres}}
-    Ok(Answer::Entry { id, text })
+    let cursor = transaction.cursor()?;
+    Ok(Answer::Entry { id, text, cursor })
+}
+
+/// The store's changes, which `changes` answers.
+fn changes(process: &Process) -> Result<Changes, Refusal> {
+    // {{#db}}
+    Changes::new(BINARY, process.db.as_deref(), STEPS)
+    // {{/db}}
+    // {{#postgres}}
+    Changes::postgres(BINARY, process.db.as_deref(), STEPS)
+    // {{/postgres}}
 }
 // {{#db}}
 
@@ -466,26 +483,26 @@ pub fn resume_lost(process: &Process) -> Result<Vec<String>, Refusal> {
 
 /// `fill`, a job of two steps, each checkpointed: each adds an entry unless
 /// it is there and emits its id. A step may run again after a kill, so each
-/// leaves the store as one run would.
+/// leaves the store as one run would. A step that adds its entry appends
+/// its change in its transaction.
 fn fill(process: &Process, steps: &mut Steps, events: &mut Events<'_>) -> Result<Answer, Refusal> {
     let mut filled = Vec::new();
     for text in ["one", "two"] {
         filled.push(steps.step(|| {
             let mut store = Store::open(BINARY, process.db.as_deref(), STEPS)?;
+            let mut transaction = write(&mut store, false)?;
             // {{#db}}
-            let connection = store.connection();
-            connection
+            let added = transaction
                 .execute("INSERT OR IGNORE INTO entry (text) VALUES (?1)", [text])
                 .map_err(failed)?;
-            let id: i64 = connection
+            let id: i64 = transaction
                 .query_row("SELECT id FROM entry WHERE text = ?1", [text], |row| {
                     row.get(0)
                 })
                 .map_err(failed)?;
             // {{/db}}
             // {{#postgres}}
-            let mut transaction = write(&mut store, false)?;
-            transaction
+            let added = transaction
                 .execute(
                     "INSERT INTO entry (id, text) SELECT coalesce(max(id), 0) + 1, $1::text \
                      FROM entry ON CONFLICT (text) DO NOTHING",
@@ -496,8 +513,12 @@ fn fill(process: &Process, steps: &mut Steps, events: &mut Events<'_>) -> Result
                 .query_one("SELECT id FROM entry WHERE text = $1", &[&text])
                 .and_then(|row| row.try_get(0))
                 .map_err(failed)?;
-            transaction.commit().map_err(failed)?;
             // {{/postgres}}
+            if added > 0 {
+                let entry = Entry::new(id, text);
+                transaction.append(&[Edit::of(Entry::KIND, id, None, Some(&entry))?])?;
+            }
+            transaction.commit().map_err(failed)?;
             // Emitted inside the step: a resumed job does not emit it again.
             events.emit(&serde_json::json!({ "entry": id }))?;
             Ok(id)
@@ -583,10 +604,6 @@ fn operators(process: &Process) -> Result<Operators, Refusal> {
 /// Answers `request`, the command at `path` run in this process, through
 /// `dispatch`: its caller the operator of this machine, with the highest
 /// role (`agent-cli help operators`).
-// {{^stream|jobs}}
-pub fn local(process: &Process, path: &str, request: Request) -> Answer {
-// {{/stream|jobs}}
-// {{#stream|jobs}}
 pub fn local(
     process: &Process,
     path: &str,
@@ -594,27 +611,16 @@ pub fn local(
     input: &mut dyn BufRead,
     events: &mut Events<'_>,
 ) -> Answer {
-// {{/stream|jobs}}
     let by = match operators(process) {
         Ok(operators) => operators.local(),
         Err(refusal) => return refusal.into(),
     };
     // {{^session}}
-    // {{^stream|jobs}}
-    dispatch(process, &by, path, request)
-    // {{/stream|jobs}}
-    // {{#stream|jobs}}
     dispatch(process, &by, path, request, input, events)
-    // {{/stream|jobs}}
     // {{/session}}
     // {{#session}}
-    // {{^stream|jobs}}
-    dispatch(process, &by, &Caller::Operator, path, request)
-    // {{/stream|jobs}}
-    // {{#stream|jobs}}
     let caller = Caller::Operator;
     dispatch(process, &by, &caller, path, request, input, events)
-    // {{/stream|jobs}}
     // {{/session}}
 }
 
@@ -633,10 +639,6 @@ pub type Called = Option<(Operator, Caller)>;
 /// Answers a served `request` as `call` says: through `dispatch` for the
 /// caller its authenticator found, at the command's path; a caller of an
 /// open command runs it without.
-// {{^stream|jobs}}
-pub fn served(process: &Process, call: &Call<Called>, request: Request) -> Answer {
-// {{/stream|jobs}}
-// {{#stream|jobs}}
 pub fn served(
     process: &Process,
     call: &Call<Called>,
@@ -644,27 +646,14 @@ pub fn served(
     input: &mut dyn BufRead,
     events: &mut Events<'_>,
 ) -> Answer {
-// {{/stream|jobs}}
     match &call.identity {
         // {{^session}}
-        // {{^stream|jobs}}
-        Some(by) => dispatch(process, by, &call.path, request),
-        None => handle(process, request, Mode::Run),
-        // {{/stream|jobs}}
-        // {{#stream|jobs}}
         Some(by) => dispatch(process, by, &call.path, request, input, events),
         None => handle(process, request, Mode::Run, input, events),
-        // {{/stream|jobs}}
         // {{/session}}
         // {{#session}}
-        // {{^stream|jobs}}
-        Some((by, caller)) => dispatch(process, by, caller, &call.path, request),
-        None => handle(process, &Caller::Anyone, request, Mode::Run),
-        // {{/stream|jobs}}
-        // {{#stream|jobs}}
         Some((by, caller)) => dispatch(process, by, caller, &call.path, request, input, events),
         None => handle(process, &Caller::Anyone, request, Mode::Run, input, events),
-        // {{/stream|jobs}}
         // {{/session}}
     }
 }
@@ -673,21 +662,6 @@ pub fn served(
 /// `handle` once `Operators::dispatch` lets it run: a role below the one
 /// it needs is refused, a write is audited, and an irreversible command
 /// answers its plan until its plan is confirmed.
-// {{^stream|jobs}}
-// {{^session}}
-fn dispatch(process: &Process, by: &Operator, path: &str, request: Request) -> Answer {
-// {{/session}}
-// {{#session}}
-fn dispatch(
-    process: &Process,
-    by: &Operator,
-    caller: &Caller,
-    path: &str,
-    request: Request,
-) -> Answer {
-// {{/session}}
-// {{/stream|jobs}}
-// {{#stream|jobs}}
 fn dispatch(
     process: &Process,
     by: &Operator,
@@ -702,18 +676,8 @@ fn dispatch(
     // A confirm runs `handle` twice, its plan and its run: each borrows
     // the input and the events in turn.
     let io = RefCell::new((input, events));
-// {{/stream|jobs}}
     match operators(process) {
         Ok(operators) => operators.dispatch(by, path, request, |request, mode| {
-            // {{^stream|jobs}}
-            // {{^session}}
-            handle(process, request, mode)
-            // {{/session}}
-            // {{#session}}
-            handle(process, caller, request, mode)
-            // {{/session}}
-            // {{/stream|jobs}}
-            // {{#stream|jobs}}
             let mut io = io.borrow_mut();
             let (input, events) = &mut *io;
             // {{^session}}
@@ -722,7 +686,6 @@ fn dispatch(
             // {{#session}}
             handle(process, caller, request, mode, *input, events)
             // {{/session}}
-            // {{/stream|jobs}}
         }),
         Err(refusal) => refusal.into(),
     }

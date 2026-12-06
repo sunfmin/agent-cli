@@ -229,6 +229,12 @@ fn every_refusal() -> Vec<Refusal> {
         Refusal::JobCancelled { job: s() },
         Refusal::BadCap { given: s() },
         Refusal::BadLease { given: s() },
+        Refusal::BadCursor { cursor: s() },
+        Refusal::CursorExpired {
+            cursor: s(),
+            kept: s(),
+        },
+        Refusal::BadRetention { given: s() },
         Refusal::Closed,
         Refusal::BadInput {
             from: s(),
@@ -262,8 +268,8 @@ fn every_refusal_has_its_code_status_message_and_fix() {
         [
             409, 400, 400, 500, 400, 500, 400, 400, 503, 401, 401, 401, 403, 401, 500, 500, 403,
             400, 403, 403, 500, 404, 409, 409, 409, 400, 400, 400, 400, 400, 404, 404, 404, 404,
-            400, 413, 400, 502, 502, 404, 409, 409, 409, 409, 409, 400, 400, 499, 400, 400, 400,
-            400
+            400, 413, 400, 502, 502, 404, 409, 409, 409, 409, 409, 400, 400, 400, 410, 400, 499,
+            400, 400, 400, 400
         ]
     );
     assert_eq!(status_of("a_tool_s_own"), 500);
@@ -321,6 +327,9 @@ fn every_refusal_has_its_code_status_message_and_fix() {
             "job s was cancelled | run the command again",
             "s is not a number of jobs above 0 | give a whole number above 0, such as 2",
             "s is not a lease of milliseconds above 0 | give a whole number of milliseconds above 0, such as 10000",
+            "s is not a cursor a read or `changes` answered | pass the cursor a read or `<name> changes` answered, as it was",
+            "the changes after s were pruned: the store keeps those after s | read the store whole again, then `<name> changes --since` the cursor that read answers",
+            "s is not a retention of days above 0 | keep the changes a whole number of days above 0, such as 7",
             "the stream's reader closed it before its answer | read a stream to its last line, its answer",
             "the input s is not one answer this command reads: s | give it the answer, one JSON object, of the command its help names",
             "the input is a s answer, and this command reads s | give it the answer of the command that answers s",

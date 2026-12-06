@@ -16,14 +16,13 @@ use serde_json::Value;
 use super::{
     AI_MODEL_HEADER, AI_SESSION_HEADER, Audit, Credentials, Held, ISSUED_IRREVERSIBLE, Issued,
     Mode, Operated, Operator, OperatorCommand, Planned, REVEAL_HEADER, REVOKED_IRREVERSIBLE, Reply,
-    Revoked, Row, TOKEN_HEADER, ai_model, ai_session,
-    personal::audited,
-    redact,
+    Revoked, Row, TOKEN_HEADER, ai_model, ai_session, redact,
     sql::{Param, Place, Sql, rows},
 };
 use crate::{
     Credential, HeldPlan, Kind, OPERATOR_MS, Outcome, PLAN_MS, Plan, ROLES, Refusal, Refused, Undo,
     admits_operator, confirms, env_name, expiry, known_role, model_allowed, models, permits,
+    personal::audited,
     reveals,
     serve::{Authenticator, Headers},
     summary_len,

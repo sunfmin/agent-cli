@@ -21,6 +21,11 @@ use std::{
 
 use agent_help::Help;
 
+mod changes;
+pub use changes::{
+    CHANGES_LIMIT, DAY_MS, RETENTION_DAYS, admitted, cursor_after, cursor_of, cursor_seq,
+    prune_before, retention_ms,
+};
 mod operator;
 pub use operator::{
     Credential, HeldPlan, Kind, Needs, OPERATOR_MS, PLAN_MS, Plan, ROLES, SUMMARY_MAX,
@@ -173,6 +178,12 @@ pub enum Refusal {
     BadCap { given: String },
     /// A job's lease is not a whole number of milliseconds above 0.
     BadLease { given: String },
+    /// The cursor is not one a read or `changes` answered: it is opaque, handed out by the tool and given back as it was.
+    BadCursor { cursor: String },
+    /// The changes after the cursor were pruned: the store keeps its changes for a while, and the cursor is older than what it keeps. Read the store whole again and take the cursor that read answers.
+    CursorExpired { cursor: String, kept: String },
+    /// The store's retention of its changes is not a whole number of days above 0.
+    BadRetention { given: String },
     /// The reader of a stream command's output closed it before its answer, such as `| head -1`: the command stopped there, and nothing more is printed.
     Closed,
     /// The input is not one JSON object of the answer the command reads: it could not be read, is not JSON, is more than one value, or a field has another type. The message names which.
@@ -400,6 +411,18 @@ impl Refusal {
                 format!("{given} is not a lease of milliseconds above 0"),
                 "give a whole number of milliseconds above 0, such as 10000".to_owned(),
             ),
+            Refusal::BadCursor { cursor } => (
+                format!("{cursor} is not a cursor a read or `changes` answered"),
+                "pass the cursor a read or `<name> changes` answered, as it was".to_owned(),
+            ),
+            Refusal::CursorExpired { cursor, kept } => (
+                format!("the changes after {cursor} were pruned: the store keeps those after {kept}"),
+                "read the store whole again, then `<name> changes --since` the cursor that read answers".to_owned(),
+            ),
+            Refusal::BadRetention { given } => (
+                format!("{given} is not a retention of days above 0"),
+                "keep the changes a whole number of days above 0, such as 7".to_owned(),
+            ),
             Refusal::Closed => (
                 "the stream's reader closed it before its answer".to_owned(),
                 "read a stream to its last line, its answer".to_owned(),
@@ -445,8 +468,10 @@ impl Refusal {
 pub fn status_of(code: &str) -> u16 {
     match code {
         "no_store_path" | "no_store_url" | "bad_listen" | "not_loopback" | "bad_proxy"
-        | "bad_request" | "bad_file" | "bad_cap" | "bad_lease" | "bad_input" | "unknown_kind"
-        | "unknown_version" | "unknown_field" | "unknown_role" => 400,
+        | "bad_request" | "bad_file" | "bad_cap" | "bad_lease" | "bad_cursor" | "bad_retention"
+        | "bad_input" | "unknown_kind" | "unknown_version" | "unknown_field" | "unknown_role" => {
+            400
+        }
         "empty_text" | "text_too_long" | "too_many_screenshots" | "not_an_image" | "no_user" => 400,
         "no_credential" | "bad_credential" | "credential_expired" | "refresh_reused" => 401,
         "forbidden" | "role_needed" | "reveal_forbidden" | "model_not_allowed" => 403,
@@ -456,6 +481,7 @@ pub fn status_of(code: &str) -> u16 {
         "store_newer" | "not_lost" | "job_ended" | "job_lost" | "lost_unrepeatable"
         | "job_cancelled" | "plan_used" | "plan_expired" | "plan_changed" => 409,
         "unreachable" | "bad_answer" => 502,
+        "cursor_expired" => 410,
         "not_ready" => 503,
         // No one reads it: the client that would have closed the request.
         "closed" => 499,

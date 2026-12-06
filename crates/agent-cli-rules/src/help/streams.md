@@ -7,4 +7,5 @@ A tool with `stream` has commands whose output is a stream: one JSON event per l
 - Remotely, the client sends a chunked request body, the `Request` as its first line and then stdin as it is read, and the server answers a chunked body, status 200, each line as it is emitted: both NDJSON, the answer byte for byte what the CLI prints locally. Both bodies flow at once, so the client is the runtime's own socket, not `ureq`, which sends a whole body before it reads.
 - `<name> help api` marks each stream's path.
 - `job follow` streams a job's events by reading them from the database ([jobs](help:jobs)): the runner keeps each event its command emits as a row.
-- No SSE, no WebSocket. A browser client, once one exists, gets an SSE encoding derived from the same events.
+- `changes --follow` streams the store's changes as their writes commit, read from the database the same way ([database](help:database)): every tool with a store has it, whether or not it chose `stream`.
+- No SSE, no WebSocket. A browser client, once one exists, gets an SSE encoding derived from the same events, `changes --follow`'s among them.

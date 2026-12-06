@@ -284,7 +284,8 @@ fn in_process_and_served_answer_the_same() {
     );
     assert_eq!(
         both(&["db", "export"]).0,
-        json!({"version": 3, "tables": {
+        json!({"version": 3, "cursor": "0", "tables": {
+            "changes": [],
             "job": [],
             "job_event": [],
             "job_step": [],
@@ -297,6 +298,7 @@ fn in_process_and_served_answer_the_same() {
             "operator_plan": [],
             "ran": [],
             "runtime_config": [
+                {"key": "changes.version", "value": "1"},
                 {"key": "jobs.version", "value": "2"},
                 {"key": "session.version", "value": "1"},
                 {"key": "operators.version", "value": "2"},

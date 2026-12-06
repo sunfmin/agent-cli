@@ -30,7 +30,9 @@ impl Store {
     /// its version in one transaction, so a kill leaves it at one version or
     /// the next and the next open goes on. A store already at the last
     /// step's version is not written; one past it is refused,
-    /// `store_newer`. Steps are only ever appended. With `jobs`, the
+    /// `store_newer`. Steps are only ever appended. The runtime's table
+    /// `changes` is migrated after the tool's, its version kept in the table
+    /// `runtime_config`. With `jobs`, the
     /// runtime's own steps, its job tables, are migrated the same way after
     /// the tool's, their version kept in the table `runtime_config`; with
     /// `session`, its session tables, with `operators`, its operator
@@ -44,6 +46,11 @@ impl Store {
         connection.busy_timeout(BUSY).map_err(failed)?;
         wal(&connection)?;
         migrate(&mut connection, steps, Kept::UserVersion)?;
+        migrate(
+            &mut connection,
+            crate::changes::SQLITE_STEPS,
+            Kept::Config(crate::changes::VERSION),
+        )?;
         #[cfg(feature = "jobs")]
         migrate(
             &mut connection,
@@ -88,15 +95,26 @@ impl Store {
     }
 
     /// The whole store as JSON: `{"version": <user_version>, "tables":
-    /// {"<table>": [{"<column>": <value>}, …]}}`, tables by name, rows in
-    /// the order SQLite scans them. A blob is its bytes in lowercase hex.
+    /// {"<table>": [{"<column>": <value>}, …]}, "cursor": "<cursor>"}`,
+    /// tables by name, rows in the order SQLite scans them, read in one
+    /// transaction with the cursor of its changes (`changes --since` it
+    /// answers what came after). A blob is its bytes in lowercase hex.
     pub fn export(&self) -> Result<Value, Refusal> {
+        self.connection.execute_batch("BEGIN").map_err(failed)?;
+        let export = self.exported();
+        let end = if export.is_ok() { "COMMIT" } else { "ROLLBACK" };
+        self.connection.execute_batch(end).map_err(failed)?;
+        export
+    }
+
+    fn exported(&self) -> Result<Value, Refusal> {
         let version = version(&self.connection)?;
         let mut tables = Map::new();
         for name in self.tables()? {
             tables.insert(name.clone(), Value::Array(self.rows(&name)?));
         }
-        Ok(serde_json::json!({ "version": version, "tables": tables }))
+        let cursor = crate::changes::sqlite_cursor(&self.connection)?;
+        Ok(serde_json::json!({ "version": version, "tables": tables, "cursor": cursor }))
     }
 
     /// The name of every table the tool made, by name.
@@ -162,10 +180,6 @@ enum Kept {
     /// SQLite's `user_version`: the tool's own steps.
     UserVersion,
     /// The row of `runtime_config` with this key: the runtime's.
-    #[cfg_attr(
-        not(any(feature = "jobs", feature = "session", feature = "operators")),
-        allow(dead_code)
-    )]
     Config(&'static str),
 }
 

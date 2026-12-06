@@ -28,7 +28,8 @@ fn the_first_open_makes_and_migrates_the_store_and_the_next_writes_nothing() {
     // migrated after the tool's.
     assert_eq!(
         store.export().unwrap(),
-        json!({"version": 1, "tables": {
+        json!({"version": 1, "cursor": "0", "tables": {
+            "changes": [],
             "job": [],
             "job_event": [],
             "job_step": [],
@@ -37,6 +38,7 @@ fn the_first_open_makes_and_migrates_the_store_and_the_next_writes_nothing() {
             "operator_credential": [],
             "operator_plan": [],
             "runtime_config": [
+                {"key": "changes.version", "value": "1"},
                 {"key": "jobs.version", "value": "1"},
                 {"key": "session.version", "value": "1"},
                 {"key": "operators.version", "value": "2"},

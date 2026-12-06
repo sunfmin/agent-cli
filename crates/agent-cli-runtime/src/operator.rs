@@ -20,13 +20,11 @@ use crate::{Outcome, Undo, env_name};
 #[cfg(feature = "operators")]
 mod guard;
 #[cfg(feature = "operators")]
-mod personal;
-#[cfg(feature = "operators")]
 pub(crate) mod sql;
 #[cfg(feature = "operators")]
-pub use guard::{Guard, Operators};
+pub use crate::personal::redact;
 #[cfg(feature = "operators")]
-pub use personal::redact;
+pub use guard::{Guard, Operators};
 #[cfg(all(feature = "operators", feature = "postgres"))]
 pub(crate) use sql::POSTGRES_STEPS;
 #[cfg(all(feature = "operators", feature = "db"))]

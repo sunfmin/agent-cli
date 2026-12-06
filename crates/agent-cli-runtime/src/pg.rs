@@ -32,7 +32,9 @@ impl Store {
     /// that open it at once wait their turn and run each step once, and a
     /// kill leaves it at one version or the next. A store already at the
     /// last step's version is not written; one past it is refused,
-    /// `store_newer`. Steps are only ever appended. With `jobs`, the
+    /// `store_newer`. Steps are only ever appended. The runtime's table
+    /// `changes` is migrated after the tool's, its version kept in the table
+    /// `runtime_config`. With `jobs`, the
     /// runtime's own steps, its job tables, are migrated the same way after
     /// the tool's, their version kept in the table `runtime_config`; with
     /// `session`, its session tables, and with `operators`, its operator
@@ -41,6 +43,11 @@ impl Store {
         let url = Store::url(name, db)?;
         let mut client = Client::connect(&url, NoTls).map_err(failed)?;
         migrate(&mut client, steps, Kept::StoreVersion)?;
+        migrate(
+            &mut client,
+            crate::changes::POSTGRES_STEPS,
+            Kept::Config(crate::changes::VERSION),
+        )?;
         #[cfg(feature = "jobs")]
         migrate(
             &mut client,
@@ -90,12 +97,19 @@ impl Store {
     }
 
     /// The whole store as JSON, as the SQLite store's: `{"version": <n>,
-    /// "tables": {"<table>": [{"<column>": <value>}, …]}}`, the tables of
-    /// its schema but `store_version`, by name, rows in the order Postgres
-    /// scans them. An integer or a float is a number, a boolean a boolean,
+    /// "tables": {"<table>": [{"<column>": <value>}, …]}, "cursor": "<cursor>"}`,
+    /// the tables of its schema but `store_version`, by name, rows in the
+    /// order Postgres scans them, read in one `REPEATABLE READ` transaction
+    /// with the cursor of its changes. An integer or a float is a number, a boolean a boolean,
     /// `bytea` its bytes in lowercase hex, and any other type its text.
     pub fn export(&mut self) -> Result<Value, Refusal> {
-        let mut transaction = self.client.transaction().map_err(failed)?;
+        let mut transaction = self
+            .client
+            .build_transaction()
+            .isolation_level(postgres::IsolationLevel::RepeatableRead)
+            .read_only(true)
+            .start()
+            .map_err(failed)?;
         let version = version(&mut transaction)?;
         let names = transaction
             .query(
@@ -110,7 +124,8 @@ impl Store {
             let rows = rows(&mut transaction, &name)?;
             tables.insert(name, Value::Array(rows));
         }
-        Ok(serde_json::json!({ "version": version, "tables": tables }))
+        let cursor = crate::changes::pg_cursor(&mut transaction)?;
+        Ok(serde_json::json!({ "version": version, "tables": tables, "cursor": cursor }))
     }
 }
 
@@ -143,10 +158,6 @@ enum Kept {
     /// The one row of `store_version`: the tool's own steps.
     StoreVersion,
     /// The row of `runtime_config` with this key: the runtime's.
-    #[cfg_attr(
-        not(any(feature = "jobs", feature = "session", feature = "operators")),
-        allow(dead_code)
-    )]
     Config(&'static str),
 }
 
