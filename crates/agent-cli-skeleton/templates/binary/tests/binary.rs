@@ -52,6 +52,17 @@ const KEYS: (&str, &str) = (
 /// The environment variable that holds the operator's credential a client
 /// sends.
 const OPERATOR_TOKEN: &str = "{{env}}OPERATOR_TOKEN";
+// {{#session}}
+
+/// `command` run with no operator's credential, as a user's client: none
+/// in its environment, and no `optokens` on its `PATH`, where the client
+/// would look for one next, which takes seconds to find none on a host
+/// that has it.
+fn without_operator(mut command: Command) -> Command {
+    command.env_remove(OPERATOR_TOKEN).env("PATH", "");
+    command
+}
+// {{/session}}
 // {{/operators}}
 // {{#db}}
 
@@ -429,8 +440,7 @@ fn a_refresh_token_used_twice_ends_its_session() {
         // Without an operator's credential, the caller is the user its
         // access token names: the server takes either.
         let access = next["access"].as_str().expect("its access token");
-        let mut user = binary(&store, &["whoami", "--token", access]);
-        user.env_remove(OPERATOR_TOKEN);
+        let user = without_operator(binary(&store, &["whoami", "--token", access]));
         let whoami = serde_json::json!({ "whoami": { "user": "ada" } });
         assert_eq!(run(user), (whoami, 0));
     }
@@ -543,9 +553,10 @@ fn session(store: &Store, user: &str) -> String {
 /// The binary run as the user whose access token is `access`, with no
 /// operator's credential.
 fn as_user(store: &Store, access: &str, args: &[&str]) -> (serde_json::Value, i32) {
-    let mut command = binary(store, &[args, &["--token", access]].concat());
-    command.env_remove(OPERATOR_TOKEN);
-    run(command)
+    run(without_operator(binary(
+        store,
+        &[args, &["--token", access]].concat(),
+    )))
 }
 
 /// `user`'s inbox, as they read it.
