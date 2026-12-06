@@ -48,6 +48,8 @@ pub enum Rule {
     Release,
     /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()` or a local the source binds by `let` to no bool), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
+    /// A function of a tool with a store (`db` or `postgres` in `agent-cli.toml`, or a manifest taking `rusqlite` or `postgres`), its tests aside, commits a transaction (`.commit()`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`.
+    Changes,
     /// A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
     Compose,
     /// A source of the tool runs a program that carries bytes to another machine, a remote shell or copy (ssh, scp, sftp, rsync): another machine is its caller's to reach, through a pipe or the tool's own `serve`.
@@ -69,7 +71,7 @@ impl Rule {
 }
 
 /// Every rule, in the order `doctor` answers them.
-const RULES: [Rule; 19] = [
+const RULES: [Rule; 20] = [
     Rule::Record,
     Rule::Skeleton,
     Rule::Edited,
@@ -86,6 +88,7 @@ const RULES: [Rule; 19] = [
     Rule::Skill,
     Rule::Release,
     Rule::State,
+    Rule::Changes,
     Rule::Compose,
     Rule::RemoteShell,
     Rule::Departure,
@@ -238,6 +241,9 @@ pub fn doctor(tree: &impl Tree, pins: &Pins) -> Vec<Drift> {
     }
     let code = tool_code(tree);
     drifts.extend(state(&code));
+    if stored(&record, &manifests) {
+        drifts.extend(unlogged(&code));
+    }
     drifts.extend(raw_stdin(&code));
     drifts.extend(remotes(&code));
     drifts.retain(|drift| !departed.contains(&drift.rule));
@@ -523,6 +529,69 @@ fn bound_to_no_bool(code: &str, name: &str) -> bool {
         bound = true;
     }
     bound
+}
+
+/// Whether the tool has a store: `agent-cli.toml` records `db` or
+/// `postgres`, or a manifest takes `rusqlite` or `postgres`, a driver.
+fn stored(record: &Record, manifests: &[(String, String)]) -> bool {
+    let driver = |line: &str| {
+        let line = line.trim_start();
+        ["rusqlite", "postgres"].iter().any(|driver| {
+            line.strip_prefix(driver)
+                .is_some_and(|rest| rest.trim_start().starts_with(['=', '.']))
+        })
+    };
+    record
+        .with
+        .iter()
+        .any(|with| matches!(with.as_str(), "db" | "postgres"))
+        || manifests
+            .iter()
+            .any(|(_, manifest)| manifest.lines().any(driver))
+}
+
+/// A drift for each function of the tool's `code`, its string literals no
+/// call, that commits a transaction (`.commit()`) and appends no change
+/// (`.append(`): a write that changes the store leaves a gap in `changes`.
+/// A function is read from its `fn` to the next: one that appends for its
+/// caller, and a write that commits outside a transaction, are not seen.
+fn unlogged(code: &[(String, String)]) -> Vec<Drift> {
+    let mut drifts = Vec::new();
+    for (path, code) in code {
+        let code = lexed::blanked(code, Piece::Literal);
+        // Each function runs from its `fn` to the next, the last to the end.
+        let mut starts: Vec<usize> = code
+            .match_indices("fn ")
+            .map(|(at, _)| at)
+            .filter(|at| {
+                let before = code[..*at].chars().next_back();
+                !before.is_some_and(|c| c == '_' || c.is_alphanumeric())
+            })
+            .collect();
+        starts.push(code.len());
+        for pair in starts.windows(2) {
+            let &[start, end] = pair else {
+                continue;
+            };
+            let body = &code[start..end];
+            let tight: String = body.split_whitespace().collect();
+            if !tight.contains(".commit()") || tight.contains(".append(") {
+                continue;
+            }
+            let name = identifiers(body).get(1).copied().unwrap_or_default();
+            let line = code[..start].matches('\n').count().saturating_add(1);
+            drifts.push(Drift::new(
+                Rule::Changes,
+                format!("{path}:{line}: `{name}` commits a transaction of the store and appends no change"),
+                format!(
+                    "append what the write changed before it commits, in its transaction: `transaction.append(&[changes::Edit::of::<T>(kind, id, from, to)?])?`, as `agent-cli help database` says; or declare a `[[departure]]` from `{}`",
+                    Rule::Changes.code()
+                ),
+                &[path],
+            ));
+        }
+    }
+    drifts
 }
 
 /// A drift for each source of the tool, its tests' aside, that parses JSON
@@ -1015,7 +1084,7 @@ fn kind(rule: Rule) -> String {
 #[cfg(test)]
 mod tests {
     use super::{Rule, doctor, tasks};
-    use crate::{File, Pins, Written};
+    use crate::{File, Home, Pins, Target, Written, plan};
 
     /// A repository of `files`, each `(path, contents)`.
     fn tree(files: &[(&str, &str)]) -> Vec<File> {
@@ -1551,6 +1620,108 @@ mod tests {
             "reuse schemars;\n",
         ] {
             assert!(!used(text), "{text}");
+        }
+    }
+
+    /// The drift `changes` of `files`: each finding and its fix.
+    fn unlogged(files: &[File]) -> Vec<(String, String)> {
+        doctor(&Written(files), &Pins::current())
+            .into_iter()
+            .filter(|drift| drift.rule == Rule::Changes)
+            .map(|drift| (drift.finding, drift.fix))
+            .collect()
+    }
+
+    #[test]
+    fn a_write_of_a_tool_with_a_store_that_commits_without_appending_its_change_is_drift() {
+        let writing = |main: &str, record: &str| {
+            let mut files = HAND_MADE.to_vec();
+            files.push(("crates/tool/src/main.rs", main));
+            files.push(("agent-cli.toml", record));
+            files.push(("docs/adr/0004-no-changes.md", "x"));
+            unlogged(&tree(&files))
+        };
+        let stored = "name = \"tool\"\nwith = [\"db\"]\nrelease = false\n";
+        let dropped = "fn add(store: &mut Store) -> Result<(), Refusal> {\n    let transaction = store.connection().transaction()?;\n    transaction.execute(\"INSERT INTO entry (text) VALUES (?1)\", [text])?;\n    transaction\n        .commit()?;\n    Ok(())\n}\n";
+        let found = writing(dropped, stored);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(
+            found[0].0,
+            "crates/tool/src/main.rs:1: `add` commits a transaction of the store and appends no change"
+        );
+        assert!(
+            found[0]
+                .1
+                .contains("transaction.append(&[changes::Edit::of")
+        );
+        assert!(found[0].1.contains("`agent-cli help database`"));
+        // Appended in its transaction, before it commits: none.
+        let appended = dropped.replace(
+            "    transaction\n",
+            "    transaction.append(&[Edit::of(\"entry\", id, None, Some(&entry))?])?;\n    transaction\n",
+        );
+        assert!(writing(&appended, stored).is_empty());
+        // Each function is read alone: one that appends hides no other.
+        let both = format!("{appended}{}", dropped.replace("fn add", "fn remove"));
+        let found = writing(&both, stored);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0]
+                .0
+                .starts_with("crates/tool/src/main.rs:9: `remove`")
+        );
+        // A commit in a string, a comment or a test is none.
+        let none = "// transaction.commit()\nfn sql() -> &'static str {\n    \".commit()\"\n}\n#[cfg(test)]\nmod tests {\n    fn t() { tx.commit(); }\n}\n";
+        assert!(writing(none, stored).is_empty());
+        // A tool with no store commits no store's transaction; a manifest
+        // that takes a driver gives it one.
+        assert!(writing(dropped, "name = \"tool\"\nrelease = false\n").is_empty());
+        let mut files = HAND_MADE.to_vec();
+        files.push((
+            "crates/tool/Cargo.toml",
+            "[dependencies]\nrusqlite = { version = \"0.37\" }\n",
+        ));
+        files.push(("crates/tool/src/main.rs", dropped));
+        assert_eq!(unlogged(&tree(&files)).len(), 1);
+        let departed = format!(
+            "{stored}[[departure]]\nrule = \"changes\"\nadr = \"docs/adr/0004-no-changes.md\"\n"
+        );
+        assert!(writing(dropped, &departed).is_empty());
+    }
+
+    /// The skeleton's writes, on each store, append their changes; a sample
+    /// that drops one call is drift naming its file and function.
+    #[test]
+    fn the_skeleton_s_writes_append_their_changes_and_one_that_drops_the_call_is_drift() {
+        for with in [["db", "jobs"], ["postgres", "jobs"]] {
+            let with = with.map(String::from);
+            let made = plan(
+                "demo",
+                &with,
+                false,
+                "demo",
+                Target::Missing,
+                &Home::Own,
+                &Pins::current(),
+            )
+            .unwrap();
+            assert_eq!(unlogged(&made.files), [], "{with:?}");
+            let service = "crates/demo-service/src/lib.rs";
+            let mut files = made.files;
+            let file = files.iter_mut().find(|f| f.path == service).unwrap();
+            let call =
+                "        transaction.append(&[Edit::of(Entry::KIND, id, Some(&entry), None)?])?;\n";
+            assert!(file.contents.contains(call), "{with:?}");
+            file.contents = file.contents.replace(call, "");
+            let found = unlogged(&files);
+            assert_eq!(found.len(), 1, "{with:?}: {found:?}");
+            assert!(
+                found[0].0.starts_with(&format!("{service}:"))
+                    && found[0].0.ends_with(
+                        "`remove` commits a transaction of the store and appends no change"
+                    ),
+                "{found:?}"
+            );
         }
     }
 }
