@@ -1571,6 +1571,28 @@ fn add_writes_what_new_with_writes_and_never_the_tool_s_own() {
     fs::remove_dir_all(&jobs).unwrap();
 }
 
+/// `add support` on a tool with `session` and `operators` writes only what
+/// `new --with support` writes: every file the same, the README a seed.
+#[test]
+fn add_support_to_session_and_operators_writes_what_new_with_support_writes() {
+    let dir = scratch("add-support");
+    let support = scratch("add-support-new");
+    let at = |dir: &Path| dir.to_str().unwrap().to_owned();
+    let with = ["--with", "session,operators"];
+    let (made, code) = run_json(&[&["new", "demo", "--dir", &at(&dir)][..], &with].concat());
+    assert_eq!(code, 0, "{made}");
+    let (made, code) = run_json(&["new", "demo", "--dir", &at(&support), "--with", "support"]);
+    assert_eq!(code, 0, "{made}");
+    let (answer, code) = run_json(&["add", "support", "--dir", &at(&dir)]);
+    assert_eq!(code, 0, "{answer}");
+    let (mut added, mut wanted) = (tree(&dir), tree(&support));
+    added.remove("README.md");
+    wanted.remove("README.md");
+    assert_eq!(added, wanted);
+    fs::remove_dir_all(&dir).unwrap();
+    fs::remove_dir_all(&support).unwrap();
+}
+
 /// `add` on a tool that made its core, binary and tests its own answers,
 /// beside each finding that names one, the capability's sections there as a
 /// diff, the same with `--dry-run`: applied, each file is what `new --with`

@@ -534,7 +534,10 @@ fn unique(name: &str) -> String {
 fn session(store: &Store, user: &str) -> String {
     let (issued, code) = run(binary(store, &["login", "--user", user]));
     assert_eq!(code, 0, "{issued}");
-    issued["access"].as_str().expect("its access token").to_owned()
+    issued["access"]
+        .as_str()
+        .expect("its access token")
+        .to_owned()
 }
 
 /// The binary run as the user whose access token is `access`, with no
@@ -563,14 +566,17 @@ fn pushes(store: &Store, user: &str) -> usize {
 /// `user`'s feedback, with two screenshots and a diagnostics file: the
 /// ticket it opened.
 fn feedback(store: &Store, access: &str, text: &str) -> i64 {
-    let dir = std::env::temp_dir().join(unique("{{name}}-feedback"));
+    let dir = std::env::temp_dir().join(unique("feedback"));
     std::fs::create_dir_all(&dir).expect("the files' directory");
     let file = |name: &str, bytes: &[u8]| {
         let path = dir.join(name);
         std::fs::write(&path, bytes).expect("a file");
         path.to_str().expect("a UTF-8 path").to_owned()
     };
-    let (one, two) = (file("one.png", b"\x89PNG one"), file("two.png", b"\x89PNG two"));
+    let (one, two) = (
+        file("one.png", b"\x89PNG one"),
+        file("two.png", b"\x89PNG two"),
+    );
     let log = file("log.txt", b"the app's log");
     let args = ["support", "feedback", "--text", text, "--screenshot", &one];
     let args = [&args[..], &["--screenshot", &two, "--diagnostics", &log]].concat();
@@ -596,7 +602,14 @@ fn a_reply_is_planned_then_reaches_the_inbox_and_the_push_once() {
 
     // A reader sees what the user gave masked.
     let reader = unique("reader");
-    let issue = ["operator", "issue", "--operator", &reader, "--role", "reader"];
+    let issue = [
+        "operator",
+        "issue",
+        "--operator",
+        &reader,
+        "--role",
+        "reader",
+    ];
     let (issued, code) = run(binary(&store, &issue));
     assert_eq!(code, 0, "{issued}");
     let mut show = binary(&store, &["support", "show", "--ticket", &ticket]);
@@ -604,12 +617,26 @@ fn a_reply_is_planned_then_reaches_the_inbox_and_the_push_once() {
     let (shown, code) = run(show);
     assert_eq!(code, 0, "{shown}");
     assert_eq!(shown["ticket"]["text"], "[redacted]", "{shown}");
-    assert_eq!(shown["ticket"]["attachments"].as_array().map(Vec::len), Some(3));
+    assert_eq!(
+        shown["ticket"]["attachments"].as_array().map(Vec::len),
+        Some(3)
+    );
 
     // Without --confirm, a reply answers its plan: no inbox, no push.
-    let reply = ["support", "reply", "--ticket", &ticket, "--text", "Fixed in 1.2"];
+    let reply = [
+        "support",
+        "reply",
+        "--ticket",
+        &ticket,
+        "--text",
+        "Fixed in 1.2",
+    ];
     let (planned, code) = run(binary(&store, &reply));
-    assert_eq!((planned["changed"].as_bool(), code), (Some(false), 0), "{planned}");
+    assert_eq!(
+        (planned["changed"].as_bool(), code),
+        (Some(false), 0),
+        "{planned}"
+    );
     assert_eq!(planned["plan"]["user"], ada.as_str(), "{planned}");
     let empty = serde_json::json!({ "messages": [], "unread": 0 });
     assert_eq!(inbox(&store, &access), empty);
@@ -639,7 +666,14 @@ fn a_user_reads_only_their_own_inbox_and_its_read_state_is_kept() {
     let (ada, bob) = (unique("ada"), unique("bob"));
     let (access, other) = (session(&store, &ada), session(&store, &bob));
     let ticket = feedback(&store, &access, "it crashes").to_string();
-    let reply = ["support", "reply", "--ticket", &ticket, "--text", "Look again"];
+    let reply = [
+        "support",
+        "reply",
+        "--ticket",
+        &ticket,
+        "--text",
+        "Look again",
+    ];
     let (planned, _) = run(binary(&store, &reply));
     let plan = planned["plan_id"].as_str().expect("its plan's id");
     let (_, code) = run(binary(&store, &[&reply[..], &["--confirm", plan]].concat()));
@@ -659,9 +693,19 @@ fn a_user_reads_only_their_own_inbox_and_its_read_state_is_kept() {
     let (read, code) = as_user(&store, &access, &mark);
     assert_eq!((read["changed"].as_bool(), code), (Some(true), 0), "{read}");
     let after = inbox(&store, &access);
-    assert_eq!((after["unread"].clone(), after["messages"][0]["read"].clone()), (serde_json::json!(0), serde_json::json!(true)));
+    assert_eq!(
+        (
+            after["unread"].clone(),
+            after["messages"][0]["read"].clone()
+        ),
+        (serde_json::json!(0), serde_json::json!(true))
+    );
     let (again, code) = as_user(&store, &access, &mark);
-    assert_eq!((again["changed"].as_bool(), code), (Some(false), 0), "{again}");
+    assert_eq!(
+        (again["changed"].as_bool(), code),
+        (Some(false), 0),
+        "{again}"
+    );
 }
 // {{/support}}
 // {{#serve}}

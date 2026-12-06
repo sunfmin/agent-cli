@@ -66,6 +66,8 @@ struct Operation {
     line: String,
     /// The names of its file parameters, each its part's.
     files: Vec<String>,
+    /// Those of them it cannot run without.
+    required: Vec<String>,
 }
 
 impl Api {
@@ -188,12 +190,18 @@ impl Api {
             "content": { JSON: { "schema": { "$ref": "#/components/schemas/Refusal" } } },
         });
         let mut paths = Map::new();
-        for Operation { path, line, files } in &self.commands {
+        for Operation {
+            path,
+            line,
+            files,
+            required,
+        } in &self.commands
+        {
             let content = if self.is_stream(path) { NDJSON } else { JSON };
             let body = if files.is_empty() {
                 json!({ content: { "schema": request } })
             } else {
-                self.multipart(&request, files)
+                self.multipart(&request, files, required)
             };
             let operation = json!({
                 "operationId": path,
@@ -218,9 +226,10 @@ impl Api {
         })
     }
 
-    /// The request body of a command whose file parameters are `files`:
-    /// `request`, the `Request` as JSON, and each file, its bytes.
-    fn multipart(&self, request: &impl Serialize, files: &[String]) -> Value {
+    /// The request body of a command whose file parameters are `files`, of
+    /// which `required` it cannot run without: `request`, the `Request` as
+    /// JSON, and each file, its bytes.
+    fn multipart(&self, request: &impl Serialize, files: &[String], required: &[String]) -> Value {
         let mut properties = Map::new();
         properties.insert(REQUEST_PART.to_owned(), json!(request));
         for part in files {
@@ -242,7 +251,7 @@ impl Api {
             properties.insert(part.clone(), schema);
         }
         let required: Vec<&str> = std::iter::once(REQUEST_PART)
-            .chain(files.iter().map(String::as_str))
+            .chain(required.iter().map(String::as_str))
             .collect();
         json!({ MULTIPART: {
             "schema": { "type": "object", "required": required, "properties": properties },
@@ -287,11 +296,20 @@ fn walk<'a>(
     if !command.has_subcommands() {
         let about = command.get_about().map(ToString::to_string);
         let line = about.as_deref().and_then(|about| about.lines().next());
-        let files = command.get_arguments().filter(|arg| file::is_file_arg(arg));
+        let files: Vec<_> = command
+            .get_arguments()
+            .filter(|arg| file::is_file_arg(arg))
+            .collect();
+        let named = |arg: &&clap::Arg| arg.get_id().to_string();
         commands.push(Operation {
             path,
             line: line.unwrap_or_default().to_owned(),
-            files: files.map(|arg| arg.get_id().to_string()).collect(),
+            files: files.iter().map(named).collect(),
+            required: files
+                .iter()
+                .filter(|arg| arg.is_required_set())
+                .map(named)
+                .collect(),
         });
         return;
     }
