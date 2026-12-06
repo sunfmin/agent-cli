@@ -17,4 +17,4 @@ The tool declares how large a file may be once, a constant of its core, which it
 
 ## Consequences
 
-A stream or a job takes no file: a stream's input is its upload, and a job's request is kept in its store. tiny_http reads what is left of a refused body with a known length before it closes the connection; a client that stops sending at the 413 ends that.
+A stream or a job takes no file: a stream's input is its upload, and a job's request is kept in its store. The server reads what is left of a refused body before it closes the connection; a client that stops sending at the 413 ends that.

@@ -9,7 +9,7 @@ A database, a server, jobs and streams are capabilities a tool chooses, recorded
 ## Considered Options
 
 - **A database only in the server build**: local and remote would answer differently. It belongs to `handle`.
-- **axum and tokio**: a large dependency a `handle` that reads the world each request does not need. `tiny_http` and `ureq`.
+- **axum and tokio**: a large dependency a `handle` that reads the world each request does not need. The runtime's own threaded server (ADR 0033) and `ureq`.
 - **The runtime generated into each tool**: code each repo edits cannot come back to one home. A library pinned by commit.
 - **`doctor --file-issues` calling factorium**: factorium is the only one that files; drift goes out as `next --all`, through idle.
 - **Departures read from decision records' prose**: prose cannot be checked; they are a declared list.
