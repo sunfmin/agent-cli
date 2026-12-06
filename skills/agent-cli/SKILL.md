@@ -203,69 +203,99 @@ Six beliefs, from which every other rule follows.
 
 ### `agent-cli help crates`
 
-A tool is one cargo workspace in Rust: pure crates decide, one effect crate acts, a thin binary carries the command to it.
+A tool is one workspace: pure packages decide, one effect package acts, a thin binary carries the command to it.
 
-- **Pure crates**, as many as the domain has parts. No I/O. Clock, environment and randomness arrive as arguments. `publish = false`.
-- **One effect crate**, a library holding `handle(Request) -> Answer` ([handle](help:handle)). It reads the world, asks the pure crates what to do, and does it.
-- **One binary crate**: parse, `Request`, the transport, `Answer`, print, exit code; its cargo features choose the build ([serve](help:serve)). `main.rs` is one line calling `main(args) -> ExitCode`.
+- **Pure packages**, as many as the domain has parts. No I/O. Clock, environment and randomness arrive as arguments. None is published.
+- **One effect package**, a library holding `handle(Request) -> Answer` ([handle](help:handle)). It reads the world, asks the pure packages what to do, and does it.
+- **One binary package**: parse, `Request`, the transport, `Answer`, print, exit code; its build options choose the build ([serve](help:serve)). Its entry point is one line calling `main(args) -> ExitCode`.
 
 #### Pure and effect
 
-- A crate is pure or it is not: no crate is mostly pure. When a change would put I/O in a pure crate, the effect crate reads it and passes what it read in as an argument.
+- A package is pure or it is not: no package is mostly pure. When a change would put I/O in a pure package, the effect package reads it and passes what it read in as an argument.
 - A bound is a type whose only constructor checks it (a key's length, a value's size, a version from 1); every later function takes the type, so nothing out of bounds gets past the edge.
-- When a format is small (a file format, a number kind), own its reader in a pure crate rather than depend on a crate Flux cannot check, and record why in a decision. Refuse past a fixed width (`too_large`) rather than add a big-number dependency or wrap.
-- A reader the effect crate feeds a chunk at a time lets it choose: whole below a threshold, streamed above, never `read_to_end` on stdin.
-- The answer is written with `writeln!` on `stdout().lock()`, a broken pipe a quiet end: `println!` panics, exit 101, when the reader closes early.
+- When a format is small (a file format, a number kind), own its reader in a pure package rather than depend on a library the prover cannot check ([the prover](help:flux)), and record why in a decision. Refuse past a fixed width (`too_large`) rather than add a big-number dependency or wrap.
+- A reader the effect package feeds a chunk at a time lets it choose: whole below a threshold, streamed above, never stdin read to its end at once.
+- The answer is written so that a broken pipe is a quiet end: a reader may close early, and the tool neither crashes nor prints to stderr then.
 
-#### Deep crates
+#### Deep packages
 
-- A pure crate earns its place by depth: much deciding behind few functions, where its interface is all a caller must know, refinements, call order and refusals included.
-- Run the deletion test: were the crate gone, would every caller re-check what its refinements now carry? If not, it only passes through; fold it into its caller.
-- When a crate's shape is in question, design it twice: sketch two unlike interfaces (the fewest functions; the effect crate's commonest call made one line) and keep the one whose refinements stay smallest while callers need nothing more.
+- A pure package earns its place by depth: much deciding behind few functions, where its interface is all a caller must know, refinements, call order and refusals included.
+- Run the deletion test: were the package gone, would every caller re-check what its refinements now carry? If not, it only passes through; fold it into its caller.
+- When a package's shape is in question, design it twice: sketch two unlike interfaces (the fewest functions; the effect package's commonest call made one line) and keep the one whose refinements stay smallest while callers need nothing more.
 
 #### Dependencies
 
-Dependencies stay few: `clap` (derive, env), `agent-help`, `anyhow`, `serde`, `serde_json`, and, for a tool that chose a capability, `agent-cli-runtime` with that capability's feature ([capabilities](help:capabilities)), which brings `rusqlite`, `tiny_http` and `ureq`. No async runtime.
+Dependencies stay few: the argument parser, the help library, JSON, and, for a tool that chose a capability, the runtime with that capability alone ([capabilities](help:capabilities)). No async runtime.
 
-Reach other systems through their own CLIs, one module per command, the only place that builds its command line. No SDKs, no tokens handled. That module is a real seam, filled twice, by the command and by its stand-in on `PATH`, so it needs no trait: a trait or generic with one filler is indirection, not a seam.
+Reach other systems through their own CLIs, one module per command, the only place that builds its command line. No SDKs, no tokens handled. That module is a real seam, filled twice, by the command and by its stand-in on `PATH`, so it needs no interface: an interface or generic with one filler is indirection, not a seam.
+
+#### In Rust
+
+The workspace is one cargo workspace in Rust, and each package a crate: the pure crates, each `publish = false`, the effect crate and the binary crate, whose cargo features choose the build. `main.rs` is one line calling `main(args) -> ExitCode`.
+
+- A reader fed a chunk at a time never calls `read_to_end` on stdin.
+- The answer is written with `writeln!` on `stdout().lock()`, a broken pipe a quiet end: `println!` panics, exit 101, when the reader closes early.
+- The dependencies are `clap` (derive, env), `agent-help`, `anyhow`, `serde`, `serde_json`, and, for a tool that chose a capability, `agent-cli-runtime` with that capability's feature, which brings `rusqlite`, `tiny_http` and `ureq`. A small format's reader is owned rather than taken from a crate Flux cannot check.
+- The module that runs another CLI needs no trait: a trait or generic with one filler is indirection.
 
 ### `agent-cli help flux`
 
-Every function of every pure crate is checked by Flux refinement types.
+Every function of every pure package is checked by a prover of refinement types.
 
-A pure crate opts in with `[package.metadata.flux]`, and the gate requires every function of every such crate proved: `0 trusted; 0 ignored`. A tool that does not use Flux yet is moved onto it by a change of its own, never as a side effect of another.
+A pure package opts in to the prover, and the gate requires every function of every such package proved: none trusted, none ignored. A tool that does not use the prover yet is moved onto it by a change of its own, never as a side effect of another.
 
 #### What to refine
 
 - Refine two kinds of rule: **bounds** (never negative, never past a limit) and **order** (this step only after that one; this step last).
-- Know its edge. Flux proves what a call requires, not that the call happens: make the last step the only thing that can produce the return value.
-- The proof starts at what the effect crate reports, not at the world: refine what crosses into the pure crate, and let the effect crate refuse what does not fit.
+- Know its edge. The prover proves what a call requires, not that the call happens: make the last step the only thing that can produce the return value.
+- The proof starts at what the effect package reports, not at the world: refine what crosses into the pure package, and let the effect package refuse what does not fit.
 - Let the type that knows a limit make what depends on it: an index refined by a row's width, made only by the header that has that width, needs no bounds check where it is used; a conversion that takes a value refined by its kind cannot be written across kinds.
 - State a struct's rule as its invariant (an id below the next id, a version that moves up by exactly one) and let only one method change it.
-- What Flux cannot say, say with `proptest`, its strategy started at the edges random input rarely reaches (a bound, a DST transition found from the zone's offsets), or a broken rule stays green.
-- Write the refinement before the body that meets it, and run Flux to see it refuse the code as it stands, or a broken body (a limit one past, an empty value let through, swapped arms, a missing item answered `Ok`): a refinement never seen to fail proves nothing new.
-- Refine the tool's own decisions, not only the skeleton's exit code: a pure crate whose every `#[flux_rs::sig]`, `spec`, `refined_by` and `invariant` is the skeleton's is drift, `refinement`, which `agent-cli doctor` names with the crate's public functions. "Every function checked" then proves only that nothing overflows. Refine what the tool decides: a limit, a count, a transition, a refusal. A tool that keeps this rule otherwise declares it as a `[[departure]]` ([alignment](help:alignment)).
-- `str::len` has no Flux spec: bound a text by a type whose only constructor checks it, refined by its length (`#[flux_rs::refined_by(len: int)]`, an invariant on `len`, and a `usize[len]` field beside the text).
-- Flux may not infer a relation between two counters a loop moves (`open + done == i`): keep one counter and derive the other (`len - finished`).
+- What the prover cannot say, say with a property test, its strategy started at the edges random input rarely reaches (a bound, a DST transition found from the zone's offsets), or a broken rule stays green.
+- Write the refinement before the body that meets it, and run the prover to see it refuse the code as it stands, or a broken body (a limit one past, an empty value let through, swapped arms, a missing item answered `Ok`): a refinement never seen to fail proves nothing new.
+- Refine the tool's own decisions, not only the skeleton's exit code: a pure package whose every refinement is the skeleton's is drift, `refinement`, which `agent-cli doctor` names with the package's public functions. "Every function checked" then proves only that nothing overflows. Refine what the tool decides: a limit, a count, a transition, a refusal. A tool that keeps this rule otherwise declares it as a `[[departure]]` ([alignment](help:alignment)).
+- Where the prover knows no length of a text, bound the text by a type whose only constructor checks it, refined by its length.
+- The prover may not infer a relation between two counters a loop moves (`open + done == i`): keep one counter and derive the other (`len - finished`).
 
 #### When a function does not verify
 
-No exemptions. Never add `#[flux::trusted]`, `#[flux::ignore]` or their equivalents, never move a function out of a pure crate to escape the check, and never edit the gate or `verify.sh` to accept a non-zero count: an exempted function is unproved while the count says otherwise. Never hide code behind `cfg(not(flux))` either: `verify.sh --gate` refuses it, but for `#[cfg_attr(not(flux), derive(schemars::JsonSchema))]`, whose generated code unwraps a JSON literal Flux cannot prove and which the crate itself never calls.
+No exemptions. Never mark a function trusted or ignored, never move a function out of a pure package to escape the check, and never edit the gate or its verify script to accept a non-zero count: an exempted function is unproved while the count says otherwise. Never hide code from the prover behind a condition of its own either.
 
 - Read the failing obligation: which refinement, at which call.
 - Strengthen the precondition the caller can prove, split the function so each part states what it needs, or change the type so the bad case cannot be built.
-- Flux cannot see through `RangeInclusive::contains`, and clippy refuses the comparison written out: state a bound as a range pattern (`let 1..=12 = m else`, `Some(k @ 1..=5)`) or a helper refined `-> bool[lo <= x && x <= hi]`, which both accept.
-- Under strict overflow checking, prefer `saturating_sub`, `saturating_add` and `split_once` to index arithmetic in loop and string code (a `-= 1` under `while x > 0` with a `?` in the body is refused): they pass with no refinement work and loosen nothing.
-- Where Flux crashes or cannot read a construct (an iterator chain with closures, a slice pattern, a macro that unwraps such as `json!`, a derive on a struct with an invariant), write it plainly: a loop, `Map::insert`, a hand-written impl.
+- Where the prover cannot see through a library's test of a range, state the bound as a pattern, or as a helper refined to answer the comparison.
+- Under strict overflow checking, prefer saturating arithmetic and splitting a text at a separator to index arithmetic in loop and string code: they pass with no refinement work and loosen nothing.
+- Where the prover crashes or cannot read a construct, write it plainly: a loop, an insert, a hand-written implementation.
 - A query past its timeout is split or re-stated, never given more time.
 
 #### The toolchain
 
-- Check with Homebrew's `sunfmin/tap/flux-toolchain`, the newest the tap has: it brings its own `fixpoint` and `z3`, so pin and build none of them. Depend on the Flux crates at the revision the installed toolchain was built from, which `brew info sunfmin/tap/flux-toolchain` names: `agent-cli new` and `upgrade` pin it (this agent-cli's own, a finding, when no toolchain is installed).
-- `verify.sh` reads the tap fresh and refuses a missing or older toolchain, naming the `brew` command that fixes it, and a Flux crate pinned at any revision but the one it was built from, naming both. A missing toolchain is never a reason to skip Flux.
-- The gate runs on the Rust nightly the installed toolchain names, so it moves when the toolchain moves: `./verify.sh --toolchain` prints it and refuses one rustup lacks, naming the `rustup toolchain install` line that installs it, and `gate.sh` sets `RUSTUP_TOOLCHAIN=$(./verify.sh --toolchain)`, never a date. A gate that sets its own is drift, `nightly`.
-- Flux's flags live in `verify.sh`, the same for a run by hand as for the gate ([gate](help:gate)).
-- A run of `verify.sh` ends, green or red, with each Flux crate's own verdict, one line each: `verify: crates/<name>-core: <n> checked; <n> trusted; <n> ignored`, or why it has none. Read those lines: Flux's summaries of the dependencies are not the crate's, and `verify.sh` keeps them back.
+- The prover's toolchain is the one Homebrew's tap has, the newest, bringing its own solvers, so pin and build none of them. The tool depends on the prover's libraries at the revision the installed toolchain was built from: `agent-cli new` and `upgrade` pin it (this agent-cli's own, a finding, when no toolchain is installed).
+- The verify script reads the tap fresh and refuses a missing or older toolchain, naming the `brew` command that fixes it, and the prover's libraries pinned at any revision but the one it was built from, naming both. A missing toolchain is never a reason to skip the prover.
+- The gate runs on the compiler the installed toolchain names, so it moves when the toolchain moves, never on a date of the gate's own. A gate that sets its own is drift, `nightly`.
+- The prover's flags live in the verify script, the same for a run by hand as for the gate ([gate](help:gate)).
+- A run of the verify script ends, green or red, with each pure package's own verdict, one line each, or why it has none. Read those lines: the prover's summaries of the dependencies are not the package's, and the script keeps them back.
+
+#### In Rust
+
+The prover is Flux, and a pure crate opts in with `[package.metadata.flux]`: the gate requires `0 trusted; 0 ignored`.
+
+- A refinement is a `#[flux_rs::sig]`, `spec`, `refined_by` or `invariant`; `agent-cli doctor`'s `refinement` names a pure crate whose every one is the skeleton's.
+- `str::len` has no Flux spec: bound a text by a type refined by its length (`#[flux_rs::refined_by(len: int)]`, an invariant on `len`, and a `usize[len]` field beside the text).
+- What Flux cannot say, say with `proptest`.
+
+##### When a function does not verify
+
+- Never add `#[flux::trusted]`, `#[flux::ignore]` or their equivalents, and never hide code behind `cfg(not(flux))`: `verify.sh --gate` refuses it, but for `#[cfg_attr(not(flux), derive(schemars::JsonSchema))]`, whose generated code unwraps a JSON literal Flux cannot prove and which the crate itself never calls.
+- Flux cannot see through `RangeInclusive::contains`, and clippy refuses the comparison written out: state a bound as a range pattern (`let 1..=12 = m else`, `Some(k @ 1..=5)`) or a helper refined `-> bool[lo <= x && x <= hi]`, which both accept.
+- Under strict overflow checking, prefer `saturating_sub`, `saturating_add` and `split_once` to index arithmetic (a `-= 1` under `while x > 0` with a `?` in the body is refused).
+- Where Flux crashes or cannot read a construct (an iterator chain with closures, a slice pattern, a macro that unwraps such as `json!`, a derive on a struct with an invariant), write a loop, `Map::insert`, a hand-written impl.
+
+##### The toolchain
+
+- Check with Homebrew's `sunfmin/tap/flux-toolchain`: it brings its own `fixpoint` and `z3`. Depend on the Flux crates at the revision the installed toolchain was built from, which `brew info sunfmin/tap/flux-toolchain` names.
+- The verify script is `verify.sh`. The gate runs on the Rust nightly the installed toolchain names: `./verify.sh --toolchain` prints it and refuses one rustup lacks, naming the `rustup toolchain install` line that installs it, and `gate.sh` sets `RUSTUP_TOOLCHAIN=$(./verify.sh --toolchain)`, never a date.
+- Each Flux crate's verdict is one line: `verify: crates/<name>-core: <n> checked; <n> trusted; <n> ignored`.
 - Flux attributes expand to nothing in a plain build: the gate runs nightly, the release builds on stable.
 
 ### `agent-cli help output`
@@ -280,22 +310,26 @@ Every command prints exactly one JSON object on stdout, or a stream command one 
 
 #### Refusals
 
-- Every refusal is a variant of one enum in a pure crate, its table of refusal codes: its code is the variant's name, its help the variant's doc comment, and it carries what its fix needs.
+- Every refusal is an entry of one table in a pure package, its table of refusal codes: its code is the entry's name, its help is written on the entry, and it carries what its fix needs.
 - The answer names the fix as a key, not inside prose: `{"error": "<summary>", "faults": [{"code", "message", "fix"}]}`. `doctor` answers `findings`, each `{"finding", "fix"}`.
 - A refused command changes nothing.
 - Collect every fault before answering; stop early only where past a fault nothing more can be known (a broken byte stream).
 - A command whose job is to fail a hook (a `check`) may exit non-zero on its finding: give it its own exit code, distinct from refusals, keep the refusal's shape, and name it in the top-level help. Exit codes are constants, placed in help by a placeholder.
-- The exit code, and for a served command the HTTP status, is derived from the refusal in the pure crate, never chosen where it is printed ([handle](help:handle)).
+- The exit code, and for a served command the HTTP status, is derived from the refusal in the pure package, never chosen where it is printed ([handle](help:handle)).
+
+#### In Rust
+
+- The table of refusal codes is one enum in a pure crate: a refusal's code is its variant's name, its help the variant's doc comment.
 
 ### `agent-cli help compose`
 
 A command's answer may become another command's input: a command that takes one reads it as that answer's own type, versioned, and refuses what it does not know.
 
-- It takes the answer as one JSON object, from a file argument, `-` for stdin, so `a | b -` composes them. Its type is the producing command's answer type itself, from that tool's pure crate: never a second schema of the same answer.
+- It takes the answer as one JSON object, from a file argument, `-` for stdin, so `a | b -` composes them. Its type is the producing command's answer type itself, from that tool's pure package: never a second schema of the same answer.
 - An answer meant to be read by another program (on another machine, by another version) names its kind, `<tool>.<answer>`, and its format's version, beside its fields: `{"kind": "…", "version": <n>, …}`. The version is raised whenever a field is renamed, removed or changes meaning.
-- The reader refuses an unknown kind, an unknown version and an unknown field, each with its code and fix, and never ignores one: the specification is generous, its reading strict. Its type derives `deny_unknown_fields`.
+- The reader refuses an unknown kind, an unknown version and an unknown field, each with its code and fix, and never ignores one: the specification is generous, its reading strict.
 - A key that names a thing the next command takes as an argument is named as that argument: an answer's `id` feeds `--id`, not `entry_id`.
-- `agent_cli_runtime::input` (the runtime's `input` feature) is the one reader: `input::read::<T>(path)` reads `T`, a type of the pure crate that implements `input::Format` (its `KIND` and `VERSION`), refusing with the runtime's codes `bad_input`, `unknown_kind`, `unknown_version` and `unknown_field`; the producer's `Answer` holds it as `input::Stamped<T>`, which prints its kind and version. The skeleton's `db` pattern composes `add` into `get -` so.
+- The runtime's `input` is the one reader: it reads a type of the pure package that names its kind and version, refusing with the runtime's codes `bad_input`, `unknown_kind`, `unknown_version` and `unknown_field`, and the producer's answer holds that type stamped, printing its kind and version. The skeleton's `db` pattern composes `add` into `get -` so.
 - A source that parses JSON from stdin other than through that reader is drift, `compose` ([alignment](help:alignment)). doctor reads its code, not its comments or string literals, and one file at a time: a read of stdin in one file passed to a parse in another goes unseen.
 
 #### Another machine
@@ -311,23 +345,30 @@ A tool reaches no other machine itself: how bytes get to another machine is its 
 A flag's name means one thing in every tool, and a command does one job: an agent guesses what a flag does from its name, and each option doubles the cases to test.
 
 - A new job is a new command, not a flag on an old one. A command takes at most 9 options of its own, its positional arguments, the global options it inherits and its field flags aside; past it, split the command.
-- A command that writes a record takes a flag per field, each under the help heading `agent_help::FIELDS` (`help_heading = agent_help::FIELDS`), made from the tool's one table of the record's fields: `provider add <name> --auth-url <URL> --port <PORT> …`. A field flag takes a value and sets that one field; it never chooses what the command does, so a switch, or a value that picks a mode (`--format`, `--mode`), is an option of its own wherever it is listed, and `check` counts every switch.
+- A command that writes a record takes a flag per field, each under the help library's heading of fields, made from the tool's one table of the record's fields: `provider add <name> --auth-url <URL> --port <PORT> …`. A field flag takes a value and sets that one field; it never chooses what the command does, so a switch, or a value that picks a mode (`--format`, `--mode`), is an option of its own wherever it is listed, and `check` counts every switch.
 - What a tool can detect is no flag: it reads the terminal, the file or the store itself rather than ask.
 - `-` names stdin where a file is taken; `--` ends the options, so an argument after it is never read as one.
-- The shared flags mean the same everywhere, and a tool takes each from agent-help, flattened in with `#[command(flatten)]`, never declared by hand: `agent_help::DryRun`, `--dry-run`, which writes nothing and answers what the write would; `agent_help::Db`, `--db <PATH>`, global, the store, else `<NAME>_DB`, else the XDG data directory's; `agent_help::All`, `--all`, every one, not only those the command answers without it. There is no `--json`: every answer is JSON already.
-- `agent_help::check` refuses a shared flag declared by hand and a command past the bound, naming the command and its count; a value-taking option under `agent_help::FIELDS` is not counted.
+- The shared flags mean the same everywhere, and a tool takes each from the help library, never declared by hand: `--dry-run`, which writes nothing and answers what the write would; `--db <PATH>`, global, the store, else `<NAME>_DB`, else the XDG data directory's; `--all`, every one, not only those the command answers without it. There is no `--json`: every answer is JSON already.
+- The help library's `check` refuses a shared flag declared by hand and a command past the bound, naming the command and its count; a value-taking option under the heading of fields is not counted.
+
+#### In Rust
+
+- The reader's type derives `deny_unknown_fields`.
+- The one reader is `agent_cli_runtime::input`, the runtime's `input` feature: `input::read::<T>(path)` reads `T`, a type of the pure crate that implements `input::Format` (its `KIND` and `VERSION`); the producer's `Answer` holds it as `input::Stamped<T>`, which prints its kind and version.
+- The heading of fields is `agent_help::FIELDS` (`help_heading = agent_help::FIELDS`).
+- The shared flags are agent-help's types, flattened in with `#[command(flatten)]`: `agent_help::DryRun`, `--dry-run`; `agent_help::Db`, `--db <PATH>`; `agent_help::All`, `--all`. The check is `agent_help::check`.
 
 ### `agent-cli help manual`
 
-Help is the only manual, written with [agent-help](https://github.com/sunfmin/agent-cli/tree/main/crates/agent-help); its crate docs say how.
+Help is the only manual, written with the help library, which assembles it from where each fact lives.
 
-A tool whose help is not on agent-help yet (a hand-written `about`, `long_about`, `after_help` or help string of its own) is moved onto it first, in a commit of its own, before the change that touches its help: agent-help from git, pinned to a commit, and every existing command's and refusal code's text moved where its fact lives.
+A tool whose help is not on the help library yet (a hand-written text of its own on a command, or a help string) is moved onto it first, in a commit of its own, before the change that touches its help: the library pinned to a commit, and every existing command's and refusal code's text moved where its fact lives.
 
 #### Where it lives
 
-- Help is Markdown, written as doc comments on the type that is each fact's one home: a subcommand's clap struct or variant, a refusal code's enum variant, a topic's type. It is assembled when the tool is built; nothing is copied by hand.
-- The types list the facts: clap's command tree and a table's enum variants, never a link-time collection. A fact left out is a failure, never a silent gap: a variant without help does not compile, a command without text fails `check`.
-- A test calling `Cli::command().debug_assert()` refuses a malformed command tree (a clashing flag, a duplicate name), which clap otherwise panics on only when a run reaches it.
+- Help is Markdown, written on the type that is each fact's one home: a subcommand's declaration, a refusal code's entry in its table, a topic's type. It is assembled when the tool is built; nothing is copied by hand.
+- The types list the facts: the command tree and a table's entries, never a collection made at link time. A fact left out is a failure, never a silent gap: an entry without help does not compile, a command without text fails `check`.
+- A test refuses a malformed command tree (a clashing flag, a duplicate name), which the argument parser otherwise refuses only when a run reaches it.
 - The answer is the Markdown as written: no rendering, no wrapping, no width. Write each paragraph on one line.
 
 #### What it answers
@@ -341,15 +382,22 @@ A tool whose help is not on agent-help yet (a hand-written `about`, `long_about`
 #### What it never does
 
 - A number, an exit code or a code list is written once, in code, and placed in help by a placeholder. A message names a topic by its topic reference, never by its name written out.
-- agent-help leaves a placeholder inside a `.constant()` value as written: substitute it yourself, and a test asserts no help text holds `{const:`.
+- The help library leaves a placeholder inside a constant's value as written: substitute it yourself, and a test asserts no help text holds `{const:`.
 - Help names nothing its reader cannot open: no ADR numbers, no repository paths, no internal documents. The reader has the binary and its help, nothing else.
 
 #### Shipping it
 
 - Every tool ships `skills/<tool>/SKILL.md`: a description of when to use it and a few lines that send the agent to `--help`, the index, nothing more.
-- `agent_help::check` is the one test that keeps the manual whole: every command has text and a group, every placeholder and topic link names something, every topic opens with a sentence, none is named `all`, no shared flag is declared by hand, and no command takes more than 9 options of its own, its field flags aside ([compose](help:compose)).
+- The help library's `check` is the one test that keeps the manual whole: every command has text and a group, every placeholder and topic link names something, every topic opens with a sentence, none is named `all`, no shared flag is declared by hand, and no command takes more than 9 options of its own, its field flags aside ([compose](help:compose)).
 - When a command changes, its help changes in the same commit.
 - Test it as a stranger: from `--help` and the command's `--help` alone, could an agent that never saw the tool run it?
+
+#### In Rust
+
+- The help library is [agent-help](https://github.com/sunfmin/agent-cli/tree/main/crates/agent-help), from git, pinned to a commit; its crate docs say how. A help of a tool's own is a hand-written `about`, `long_about`, `after_help` or help string.
+- Help is written as doc comments: on a subcommand's clap struct or variant, a refusal code's enum variant, a topic's type. The command tree is clap's, and a table's entries are its enum's variants: a variant without help does not compile.
+- A test calling `Cli::command().debug_assert()` refuses a malformed command tree, which clap otherwise panics on only when a run reaches it.
+- A constant's value is given with `.constant()`, and the check is `agent_help::check`.
 
 ### `agent-cli help state`
 
@@ -366,55 +414,82 @@ The process holds nothing: the truth lives in the world (files, other CLIs, the 
 - Writing what is already there changes nothing, version included, and answers `"changed": false`.
 - A write to the tool's own store that changed something appends its changes in its transaction, and a read answers the store's cursor, so a caller follows on from it with `changes --since` ([database](help:database)).
 - A write answers `changed` and takes `--dry-run`, which answers what the write would and writes nothing. It decides from its arguments alone, reading no credential or environment, so it runs and is tested without them; a write to the tool's own database decides from the store too ([database](help:database)). A tool that only reads needs no dry run.
-- A write that changed something answers `undo` beside `changed`: the command lines, in order, that put the world back as it was, built in the pure crate from what the write decided. A write that changed nothing answers no `undo`, and `--dry-run` answers the `undo` the write would. Each line is itself a write of the tool, under these same rules: idempotent, with `--dry-run`, answering its own `undo`. An agent that may not ask acts on a write it can take back ([beliefs](help:beliefs)); to make a delete undoable, keep what it deletes.
+- A write that changed something answers `undo` beside `changed`: the command lines, in order, that put the world back as it was, built in the pure package from what the write decided. A write that changed nothing answers no `undo`, and `--dry-run` answers the `undo` the write would. Each line is itself a write of the tool, under these same rules: idempotent, with `--dry-run`, answering its own `undo`. An agent that may not ask acts on a write it can take back ([beliefs](help:beliefs)); to make a delete undoable, keep what it deletes.
 - An `undo` line never carries a secret value: a command line lands in argv and in its caller's logs. A write whose undo would restore one keeps what it replaces or deletes sealed, never in plaintext, and its line names that copy without its value (`<tool> restore <ref>`); a write that keeps no sealed copy is irreversible, as below. A line that reads the value on stdin is no undo: whoever runs it holds no copy to give.
-- A write that cannot be undone (it sent something out, it deleted what it holds no copy of) says so in its help, and answers `"undo": null` with `irreversible` saying why; its `--dry-run` answers the same, so the caller knows before it runs. With agent-cli-runtime the field is its `Undo`, which its `job cancel` and `job resume` answer.
+- A write that cannot be undone (it sent something out, it deleted what it holds no copy of) says so in its help, and answers `"undo": null` with `irreversible` saying why; its `--dry-run` answers the same, so the caller knows before it runs. The runtime's `job cancel` and `job resume` answer the same field.
+
+#### In Rust
+
+- With agent-cli-runtime the field `undo`, or `"undo": null` with `irreversible`, is its `Undo`.
 
 ### `agent-cli help handle`
 
-A command is data: clap parses it into a `Request`, one function `handle` answers it with an `Answer`, and the CLI only carries them.
+A command is data: the parser turns it into a `Request`, one function `handle` answers it with an `Answer`, and the CLI only carries them.
 
-- `Request` and `Answer` are serde types in a pure crate. The `Answer` is the JSON the command prints ([output](help:output)); a refusal is an `Answer` too.
-- Every command runs through one function, `handle(Request) -> Answer`, in an effect library crate: the crate that reads the world, asks the pure crates, and acts.
+- `Request` and `Answer` are types of a pure package, each read and written as JSON. The `Answer` is the JSON the command prints ([output](help:output)); a refusal is an `Answer` too.
+- Every command runs through one function, `handle(Request) -> Answer`, in an effect library package: the package that reads the world, asks the pure packages, and acts.
 - The binary is: parse, `Request`, a transport, `Answer`, print, exit code. The transport is in-process (a call to `handle`) or HTTP to a server's `handle` ([serve](help:serve)); nothing else differs.
 - The HTTP API's bodies are `Request` and `Answer` themselves: there is no second schema of the API to keep in step.
-- The exit code and the HTTP status are both derived from the refusal, in the pure crate that holds the refusal codes, so a local run and a remote call answer the same: same JSON, same exit code.
+- The exit code and the HTTP status are both derived from the refusal, in the pure package that holds the refusal codes, so a local run and a remote call answer the same: same JSON, same exit code.
 
 #### Their JSON
 
-The skeleton's core crate gives each the serde shape below; a new command keeps it, and a template written by hand copies it.
+The skeleton's core package gives each the JSON shape below; a new command keeps it, and a template written by hand copies it.
 
-- `Request` is `#[serde(tag = "command", rename_all = "snake_case")]`: the variant's name, in snake case, under `command`, and its fields beside it. `doctor` is `{"command": "doctor"}`; `add` is `{"command": "add", "text": "…", "id": null, "dry_run": false}`.
-- A command with verbs holds an enum of its own as one variant, `Session(SessionCommand)`, that enum tagged `#[serde(tag = "verb", rename_all = "snake_case")]`: both tags in one object, `{"command": "session", "verb": "refresh", "refresh": "<token>"}`. The tag is `verb` whatever the tool calls its verbs.
-- A command with verbs and fields common to every verb keeps those fields once, beside its verb enum, the enum under `#[serde(flatten)]`: `Store { #[serde(flatten)] verb: StoreVerb, dir: Option<String> }`, `StoreVerb` tagged `verb` as above, is still one object, `{"command": "store", "verb": "push", "dry_run": false, "dir": null}`. Without `flatten` the verb is an object of its own, nested under its field's name. Flux checks a core crate with `flatten` in it as without: the template's `Purge` flattens its `Confirm` in.
-- `Answer` is `#[serde(untagged)]`: each variant prints its fields alone, `{"findings": […]}` for `doctor`, with no tag naming it. JSON read back is the first variant whose fields fit it, so a variant whose JSON another would also read goes ahead of that other.
-- A refusal is the variant `Refused`, `{"error": "<summary>", "faults": [{"code", "message", "fix"}]}` ([output](help:output)), each `code` a `Refusal`, `#[serde(rename_all = "snake_case")]`: the variant's name in snake case, `"usage"`.
+- A `Request` is tagged: the command's name, in snake case, under `command`, and its fields beside it. `doctor` is `{"command": "doctor"}`; `add` is `{"command": "add", "text": "…", "id": null, "dry_run": false}`.
+- A command with verbs holds a type of its own, tagged `verb`, its verb's name in snake case: both tags in one object, `{"command": "session", "verb": "refresh", "refresh": "<token>"}`. The tag is `verb` whatever the tool calls its verbs.
+- A command with verbs and fields common to every verb keeps those fields once, beside its verbs, still one object: `{"command": "store", "verb": "push", "dry_run": false, "dir": null}`, never the verb an object of its own nested under a field's name.
+- An `Answer` is untagged: each kind prints its fields alone, `{"findings": […]}` for `doctor`, with no tag naming it. JSON read back is the first kind whose fields fit it, so a kind whose JSON another would also read goes ahead of that other.
+- A refusal is `{"error": "<summary>", "faults": [{"code", "message", "fix"}]}` ([output](help:output)), each `code` a refusal's name in snake case, `"usage"`.
 
 #### Which machine it reads
 
 - `handle` reads only the machine it runs on. Run locally, that is the caller's; served, the server's.
-- A command that needs the caller's machine (its files, its CLIs, its environment) has the client read it and put what it read in the `Request`, as the effect crate passes what it read to a pure crate. `handle` then decides from the `Request`, wherever it runs.
+- A command that needs the caller's machine (its files, its CLIs, its environment) has the client read it and put what it read in the `Request`, as the effect package passes what it read to a pure package. `handle` then decides from the `Request`, wherever it runs.
 - Each command's help says which side it reads: the caller's machine, through the `Request`, or the machine `handle` runs on.
+
+#### In Rust
+
+clap parses the command into the `Request`; `Request` and `Answer` are serde types in a pure crate, and `handle` is in the effect library crate. The skeleton's core crate gives each this serde shape:
+
+- `Request` is `#[serde(tag = "command", rename_all = "snake_case")]`.
+- A command with verbs holds an enum of its own as one variant, `Session(SessionCommand)`, that enum tagged `#[serde(tag = "verb", rename_all = "snake_case")]`.
+- A command with verbs and fields common to every verb keeps those fields once, beside its verb enum, the enum under `#[serde(flatten)]`: `Store { #[serde(flatten)] verb: StoreVerb, dir: Option<String> }`, `StoreVerb` tagged `verb` as above, is still one object, `{"command": "store", "verb": "push", "dry_run": false, "dir": null}`. Without `flatten` the verb is an object of its own, nested under its field's name. Flux checks a core crate with `flatten` in it as without: the template's `Purge` flattens its `Confirm` in.
+- `Answer` is `#[serde(untagged)]`: JSON read back is the first variant whose fields fit it.
+- A refusal is the variant `Refused`, each `code` a `Refusal`, `#[serde(rename_all = "snake_case")]`: the variant's name in snake case.
 
 ### `agent-cli help capabilities`
 
 Every tool has the core; a database, a server, jobs, streams, sessions, operators and support are capabilities it chooses, and a tool that does not need one does not take it.
 
-- **The core**, in every tool: the pure crates, `handle` ([handle](help:handle)), the help, the gate, the fits (slimfit, truefit, docfit), the release.
+- **The core**, in every tool: the pure packages, `handle` ([handle](help:handle)), the help, the gate, the fits (slimfit, truefit, docfit), the release.
 - **The capabilities**: `db` ([database](help:database)), `postgres`, the same store on Postgres for many servers sharing one database ([database](help:database)), `serve` ([serve](help:serve)), `jobs` ([jobs](help:jobs)), `stream` ([streams](help:streams)), `session` ([sessions](help:sessions)), `operators` ([operators](help:operators)), `support` ([support](help:support)). A tool has one store, `db` or `postgres`, never both: `agent-cli new` and `add` refuse the second, `two_stores`. `jobs` needs a store, and brings `db` when the tool has neither; `session` and `operators` need a store and `serve`, and each brings `serve`, and `db` when the tool has neither store; `support` needs a store, `serve`, `session` and `operators`, and brings each.
 - They are chosen at `agent-cli new --with <capability>,…` and one is added later with `agent-cli add <capability>`. The tool records its choice, and the version of the skeleton it was made from, in `agent-cli.toml` at its root.
 - The rules of the database, the builds, HTTP and listening hold only for a tool with a store or `serve`; a core tool has none of them.
 
 #### The runtime
 
-- What every tool would otherwise write again (opening and migrating the database, the HTTP transport and server, the job runner, the NDJSON stream) is one library, `agent-cli-runtime`, in the agent-cli repository, with the features `db`, `serve`, `jobs`, `stream`, `session`, `operators`, `support`, and `postgres`, the store on Postgres in place of `db`'s SQLite.
-- A tool depends on it from git, pinned to a commit, as on agent-help, with only the features it chose. An upgrade of the runtime is a bump of that commit.
-- Its `db`, `serve`, `jobs` and `stream` are built, and `job-command`, the `job` command and its answers alone, for a client build, which has no store: `agent_cli_runtime::db::Store` opens, migrates and exports the store; `serve::Server` serves `handle`, `serve::call` is the client, `serve::Api` lists the paths for `help api` and derives `help openapi`; `jobs::Jobs` queues, waits for, cancels, resumes, runs and follows jobs, and `jobs::JobCommand` is the `job` command; `stream::Events` is a stream's event sink, `stream::here` runs a stream on stdin and stdout, `stream::call` carries it to a server, and `Server::run_streams` serves it. The runtime's `jobs` feature brings `stream`, for `job follow`, and its `db` and `postgres` bring it for `changes --follow`. Each store keeps its changes ([database](help:database)): `changes::Log` appends a write's changes in its transaction and reads the store's cursor, `changes::Changes` answers the `changes` command, and `changes-command` builds `changes::ChangesCommand` and its answers alone, for a client build. Its `postgres` feature is `pg::Store`, which opens, migrates and exports the store on Postgres, for a tool many servers run against one database ([database](help:database)), and its `cluster` feature, `cluster::Cluster`, the throwaway cluster a tool with `postgres` starts for each of its tests. Its `session` feature is `session::Sessions`, which issues, refreshes and revokes a user's sessions in the store, `session::SessionCommand`, the `session` command, and `session::Bearer`, the authenticator that verifies an access token ([sessions](help:sessions)); `session-command` builds the command and its answers alone, for a client build. Its `operators` feature is `operator::Operators`, which issues and revokes operators' credentials, checks each command against the role it declares, plans an irreversible one before it runs, masks the personal fields of every answer and appends every write and every reveal to the audit, `operator::Guard`, the authenticator that verifies a credential, and `operator::OperatorCommand`, the `operator` command ([operators](help:operators)); `operator-command` builds the command, its answers and the client's `operator::headers` alone, for a client build. Its `support` feature is `support::Support`, which keeps users' feedback as tickets and their inbox, answers the `support` command, and calls the tool's `support::Push` inside a reply's transaction ([support](help:support)); `support-command` builds `support::SupportCommand` and its answers alone, for a client build. Its `input` feature is `input::read`, the one reader of another command's answer ([compose](help:compose)), which the skeleton takes with `db`. What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`, which the tool's help registers beside its own. `cargo doc -p agent-cli-runtime` says how; its `tests/bin/notes.rs` is a tool wired to it.
+- What every tool would otherwise write again (opening and migrating the database, the HTTP transport and server, the job runner, the NDJSON stream) is one library, the runtime, with a part for each capability, `db`, `serve`, `jobs`, `stream`, `session`, `operators`, `support`, and `postgres`, the store on Postgres in place of `db`'s SQLite.
+- A tool depends on it pinned to a commit, as on the help library, with only the parts it chose. An upgrade of the runtime is a bump of that commit.
+- A client build, which has no store, takes of each part only the command and its answers. Each store keeps its changes ([database](help:database)), and `stream` comes with `jobs`, for `job follow`, and with each store, for `changes --follow`. The runtime also reads another command's answer, `input` ([compose](help:compose)), and starts the throwaway Postgres cluster of a test, `cluster`. What it decides is in a pure package of its own, which the prover checks. Its refusals are one table, which the tool's help registers beside its own.
 - A tool's repository holds only its own code: its `Request` and `Answer`, its `handle`, its list of migrations, its commands. Never a copy of the runtime: code copied into each tool and edited there cannot be brought back to one home.
 
 #### Not built yet
 
 `agent-cli new` writes each capability `--with` names wired to the runtime around a pattern, not the tool's own code: each is a finding of its answer, naming the topic to follow as it replaces the pattern. Its README and its skill are seeds, written for the tool to fill in.
+
+#### In Rust
+
+The runtime is `agent-cli-runtime`, in the agent-cli repository, a tool's dependency from git as agent-help is, its parts cargo features of the same names.
+
+- Its `db`, `serve`, `jobs` and `stream` are built, and `job-command`, the `job` command and its answers alone, for a client build, which has no store: `agent_cli_runtime::db::Store` opens, migrates and exports the store; `serve::Server` serves `handle`, `serve::call` is the client, `serve::Api` lists the paths for `help api` and derives `help openapi`; `jobs::Jobs` queues, waits for, cancels, resumes, runs and follows jobs, and `jobs::JobCommand` is the `job` command; `stream::Events` is a stream's event sink, `stream::here` runs a stream on stdin and stdout, `stream::call` carries it to a server, and `Server::run_streams` serves it. The runtime's `jobs` feature brings `stream`, for `job follow`, and its `db` and `postgres` bring it for `changes --follow`.
+- Each store keeps its changes: `changes::Log` appends a write's changes in its transaction and reads the store's cursor, `changes::Changes` answers the `changes` command, and `changes-command` builds `changes::ChangesCommand` and its answers alone, for a client build.
+- Its `postgres` feature is `pg::Store`, which opens, migrates and exports the store on Postgres, for a tool many servers run against one database ([database](help:database)), and its `cluster` feature, `cluster::Cluster`, the throwaway cluster a tool with `postgres` starts for each of its tests.
+- Its `session` feature is `session::Sessions`, which issues, refreshes and revokes a user's sessions in the store, `session::SessionCommand`, the `session` command, and `session::Bearer`, the authenticator that verifies an access token ([sessions](help:sessions)); `session-command` builds the command and its answers alone, for a client build.
+- Its `operators` feature is `operator::Operators`, which issues and revokes operators' credentials, checks each command against the role it declares, plans an irreversible one before it runs, masks the personal fields of every answer and appends every write and every reveal to the audit, `operator::Guard`, the authenticator that verifies a credential, and `operator::OperatorCommand`, the `operator` command ([operators](help:operators)); `operator-command` builds the command, its answers and the client's `operator::headers` alone, for a client build.
+- Its `support` feature is `support::Support`, which keeps users' feedback as tickets and their inbox, answers the `support` command, and calls the tool's `support::Push` inside a reply's transaction ([support](help:support)); `support-command` builds `support::SupportCommand` and its answers alone, for a client build.
+- Its `input` feature is `input::read`, the one reader of another command's answer ([compose](help:compose)), which the skeleton takes with `db`.
+- What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`. `cargo doc -p agent-cli-runtime` says how; its `tests/bin/notes.rs` is a tool wired to it.
 
 ### `agent-cli help database`
 
@@ -422,16 +497,16 @@ A tool with `db` keeps its own data in one SQLite database that belongs to `hand
 
 A tool chooses one store when it is built: `db`, SQLite, for a tool whose data lives on the machine it runs on, a CLI's; `postgres`, below, for a tool that runs as many `serve` processes, on one machine or more, reading and writing the same data at once. Its migration steps are written in one SQL dialect, so a tool has one store, never both.
 
-- SQLite through `rusqlite`, its `bundled` feature, at the one version the runtime pins; the journal in WAL mode.
+- SQLite built into the tool, at the one version the runtime pins; the journal in WAL mode.
 - A write is one transaction: the database's data is never written by temp file and rename ([state](help:state)), and a kill leaves the transaction whole or not begun.
-- A write that reads first takes the write lock first: its transaction is immediate (`TransactionBehavior::Immediate`). A deferred one reads under a shared lock, and when another write commits before it writes, SQLite refuses it `database is locked` at once, whatever the busy timeout, since what it read is stale. Served, writes come at once from many requests; the skeleton's `add` takes the lock first, its dry run, which writes nothing, does not.
+- A write that reads first takes the write lock first: its transaction is immediate. A deferred one reads under a shared lock, and when another write commits before it writes, SQLite refuses it `database is locked` at once, whatever the busy timeout, since what it read is stale. Served, writes come at once from many requests; the skeleton's `add` takes the lock first, its dry run, which writes nothing, does not.
 - The default path is in the XDG data directory, `$XDG_DATA_HOME/<name>/<name>.db` (`~/.local/share` when unset); `--db <path>` or the environment variable `<NAME>_DB` overrides it.
 - `handle` reads it again on each request, holding nothing between them.
 - A write's `--dry-run` ([state](help:state)) runs the write's own transaction, its reads and its decision, and neither writes nor commits: it answers as the write would, `not_found`, `changed` or the id a new row would get, from what the store holds. It opens the store as every command does, migrating it, and reads nothing else: no credential, no network, no environment but what finds the store. The skeleton's `add` is one, its test holding that the store has no row of it after.
 
 #### Migrations
 
-- Opening the database migrates it, idempotently. Its version is SQLite's `user_version`; the steps are an ordered list in a pure crate, step `n` taking the store from version `n - 1` to `n`, each step and its `user_version` written in one transaction. Processes and threads that open it at once, a store not yet made included, each wait their turn, so it is made and migrated once and nothing opens it first to warm it.
+- Opening the database migrates it, idempotently. Its version is SQLite's `user_version`; the steps are an ordered list in a pure package, step `n` taking the store from version `n - 1` to `n`, each step and its `user_version` written in one transaction. Processes and threads that open it at once, a store not yet made included, each wait their turn, so it is made and migrated once and nothing opens it first to warm it.
 - A store at a version newer than the binary knows is refused: `store_newer`, its fix to upgrade the tool. It is never written by an older binary.
 - Steps are only appended: a released step is never edited, since stores already past it will not run it again.
 
@@ -439,11 +514,11 @@ A tool chooses one store when it is built: `db`, SQLite, for a tool whose data l
 
 A store keeps what its writes changed, and anyone reads it from a cursor on: a caller that must notice a change, an agent waiting for one or a GUI showing it at once, follows the changes instead of reading the whole store again and again.
 
-- A write that changed something (`"changed": true`) appends, in its own transaction, one row per thing it changed to the runtime's table `changes`: `{cursor, at, kind, id, from, to}`, `kind` the tool's name for the thing (`entry`), `id` its id as text, `from` and `to` its JSON before and after, `null` for one created or deleted, its personal fields masked as answers mask them ([operators](help:operators)). With the runtime: `changes::Edit::of::<T>(kind, id, from, to)`, masked by the marks of `T`, then `transaction.append(&[edit])` (`changes::Log`, on either driver's transaction). A write that changed nothing (`"changed": false`) and a `--dry-run` append nothing, and a reader never sees a change whose write did not commit. A write that commits without appending is drift `agent-cli doctor` names, `changes` ([alignment](help:alignment)).
+- A write that changed something (`"changed": true`) appends, in its own transaction, one row per thing it changed to the runtime's table `changes`: `{cursor, at, kind, id, from, to}`, `kind` the tool's name for the thing (`entry`), `id` its id as text, `from` and `to` its JSON before and after, `null` for one created or deleted, its personal fields masked as answers mask them ([operators](help:operators)). A write that changed nothing (`"changed": false`) and a `--dry-run` append nothing, and a reader never sees a change whose write did not commit. A write that commits without appending is drift `agent-cli doctor` names, `changes` ([alignment](help:alignment)).
 - The cursor is opaque: a string the tool hands out and takes back, which a caller never compares or parses. On the table `changes` it is the row's `seq`, which only grows, as text.
-- A read answers the store's cursor beside its data, read in the same transaction (`Log::cursor`; on Postgres the read's transaction is `REPEATABLE READ`, one snapshot for both): the skeleton's `get` and `db export` do. A caller reads once whole, then `changes --since` that cursor, missing no change and seeing none twice.
-- `<name> changes [--since <cursor>] [--kind <kind>] [--limit N]` answers `{"changes": […], "cursor"}`: the changes after the cursor, oldest first, at most 100 unless `--limit` says, and the cursor to pass next; with no `--since`, every change kept. With `--follow` it is a stream ([streams](help:streams)): one event per change as its write commits, read every 20 ms as `job follow` reads, no daemon; its reader ends it, `closed` at the next change it cannot print. Served, `/changes` is a stream path of `help api`. Every tool with a store has it, answered by `changes::Changes`; the runtime's `db` and `postgres` bring `stream` for it.
-- Changes are kept 7 days, unless the store's config says otherwise (`changes.retention_days` of `runtime_config`, `Log::retain`). A write prunes those older as it appends; no daemon does. A `--since` older than what is kept is refused `cursor_expired`, its fix to read the store whole again and take that read's cursor.
+- A read answers the store's cursor beside its data, read in the same transaction (on Postgres the read's transaction is `REPEATABLE READ`, one snapshot for both): the skeleton's `get` and `db export` do. A caller reads once whole, then `changes --since` that cursor, missing no change and seeing none twice.
+- `<name> changes [--since <cursor>] [--kind <kind>] [--limit N]` answers `{"changes": […], "cursor"}`: the changes after the cursor, oldest first, at most 100 unless `--limit` says, and the cursor to pass next; with no `--since`, every change kept. With `--follow` it is a stream ([streams](help:streams)): one event per change as its write commits, read every 20 ms as `job follow` reads, no daemon; its reader ends it, `closed` at the next change it cannot print. Served, `/changes` is a stream path of `help api`. Every tool with a store has it, answered by the runtime, whose stores bring `stream` for it.
+- Changes are kept 7 days, unless the store's config says otherwise (`changes.retention_days` of `runtime_config`). A write prunes those older as it appends; no daemon does. A `--since` older than what is kept is refused `cursor_expired`, its fix to read the store whole again and take that read's cursor.
 - On Postgres, sequence values commit out of order: a reader past seq N+1 would skip an N that commits after it read. So an append first takes the table's lock, `LOCK TABLE changes IN EXCLUSIVE MODE`, held to its commit, and changes commit in the order of their seqs; readers do not wait for it. On SQLite the one writer orders them.
 - A tool whose store is an append-only log keeps no table `changes`: its log is its changes, each event one change, `{cursor, at, kind, id, event, data}`, the event's type and data in place of `from` and `to`, its cursor the log's position. A log never pruned never answers `cursor_expired`. Every change has `cursor`, `at`, `kind` and `id`.
 - Only the store's changes are recorded: files and other CLIs are the world, not the tool's ([state](help:state)). The runtime's own tables, of jobs, sessions, operators and support, append none: a job has `job follow`, and an operator's write its row of the audit.
@@ -454,90 +529,124 @@ The schema is declared in code, and a `db` command answers the whole store as JS
 
 #### Postgres
 
-The runtime's feature `postgres` is the same store on Postgres, `pg::Store`, each rule above held the Postgres way. Its client is the synchronous `postgres` crate, as the rest of the runtime is synchronous: a tool has no async runtime of its own.
+The runtime's `postgres` is the same store on Postgres, each rule above held the Postgres way. Its client is synchronous, as the rest of the runtime is: a tool has no async runtime of its own.
 
-- `--db <URL>`, the shared flag `agent_help::DbUrl` in place of `agent_help::Db`, or `<NAME>_DB` is its connection string (`postgres://user@host/db`, or `host=/run/postgresql dbname=db`). It has no default: with neither, `no_store_url`.
+- `--db <URL>`, the shared flag for a URL in place of the one for a path, or `<NAME>_DB` is its connection string (`postgres://user@host/db`, or `host=/run/postgresql dbname=db`). It has no default: with neither, `no_store_url`.
 - Opening it migrates it with the tool's same ordered steps. Its version is the one row of the table `store_version`; each step and its version are one transaction that first takes a transaction-scoped advisory lock (`pg_advisory_xact_lock`) and reads the version again, so servers that open it at once wait their turn and it is migrated once. A store newer than the binary is refused, `store_newer`.
-- A write is one transaction (`store.client().transaction()`): a kill or a lost connection rolls it back, so it is whole or not begun.
+- A write is one transaction: a kill or a lost connection rolls it back, so it is whole or not begun.
 - A write that reads first locks what it decides from before it reads, under Postgres's default isolation, read committed: `SELECT … FOR UPDATE` for rows that exist, `LOCK TABLE <table> IN SHARE ROW EXCLUSIVE MODE` when it decides from rows that may not (the next number, a name not yet taken). Without it, two servers decide from the same read and both write.
 - A write's `--dry-run` runs the write's own transaction and rolls it back.
-- With `jobs`, the job tables are migrated after the tool's steps, their version kept in `runtime_config` as SQLite's are, and `jobs::Jobs::postgres` runs them there.
+- With `jobs`, the job tables are migrated after the tool's steps, their version kept in `runtime_config` as SQLite's are, and the runtime's jobs run there.
 - `<name> db export` answers the same JSON as SQLite's, the tables of its schema but `store_version`: an integer or a float a number, a boolean a boolean, `bytea` lowercase hex, any other type its text.
-- Its tests run on a throwaway cluster of their own: `initdb` into a temp dir, `pg_ctl` starting it on a unix socket there, stopped and removed when the test ends. No container, no account, no server shared between tests. `tests/postgres.sh`, agent-cli's own, which `agent-cli new --with postgres` writes, names the Postgres they run, refusing a host without it with the line that installs it, and starts and stops a cluster, first removing this user's System V shared-memory segments a killed postmaster left (none attached, its creator dead), so killed runs never use up the host's; the runtime's `cluster::Cluster` is one, for a test. The skeleton's tests start one each, and its gate one more for its server.
-- How many of those tests run at once is capped by a nextest test group in `.config/nextest.toml`, which `new`, `add postgres` and `upgrade` write and `doctor` finds missing: each cluster takes one System V shared-memory segment, a macOS host has 32 in all (`kern.sysv.shmmni`), and nextest otherwise runs as many tests as the host has cores, so two runs side by side fail with `could not create shared memory segment: No space left on device`. A test of the tool's own that starts a cluster belongs under the group's filter; the file says the cap and how it was measured.
+- Its tests run on a throwaway cluster of their own: a temp dir holding a copy (a clone where the filesystem has them) of a data directory `initdb` made once per host and Postgres version in the user's cache, `pg_ctl` starting it on a unix socket there, stopped and removed when the test ends. No container, no account, no server shared between tests. `tests/postgres.sh`, agent-cli's own, which `agent-cli new --with postgres` writes, names the Postgres they run, refusing a host without it with the line that installs it, and starts and stops a cluster, first removing this user's System V shared-memory segments a killed postmaster left (none attached, its creator dead), so killed runs never use up the host's; the runtime's `cluster` is one, for a test. The skeleton's tests start one each, and its gate one more for its server.
+- How many of those tests run at once is capped by a test group of the test runner's, in a file `new`, `add postgres` and `upgrade` write and `doctor` finds missing: each cluster takes one System V shared-memory segment, a macOS host has 32 in all (`kern.sysv.shmmni`), and the test runner otherwise runs as many tests as the host has cores, so two runs side by side fail with `could not create shared memory segment: No space left on device`. A test of the tool's own that starts a cluster belongs under the group's filter; the file says the cap and how it was measured.
+
+#### In Rust
+
+- SQLite is `rusqlite`, its `bundled` feature. An immediate transaction is `TransactionBehavior::Immediate`.
+- A write appends its changes with `changes::Edit::of::<T>(kind, id, from, to)`, masked by the marks of `T`, then `transaction.append(&[edit])` (`changes::Log`, on either driver's transaction). A read takes the cursor with `Log::cursor`, the retention is `Log::retain`, and `changes::Changes` answers `changes`; the runtime's `db` and `postgres` features bring `stream` for `--follow`.
+- On Postgres, the store is `pg::Store`, its client the synchronous `postgres` crate. Its `--db <URL>` is the shared flag `agent_help::DbUrl` in place of `agent_help::Db`. A write's transaction is `store.client().transaction()`. Its jobs run with `jobs::Jobs::postgres`, and a test's cluster is `cluster::Cluster`.
+- The test group is nextest's, in `.config/nextest.toml`.
 
 ### `agent-cli help serve`
 
-A tool with `serve` builds as one, two or three binaries of one name: local, server and client, chosen by cargo features of its one binary crate.
+A tool with `serve` builds as one, two or three binaries of one name: local, server and client, chosen by build options of its one binary package.
 
 #### Builds
 
 - `local`, the default: `handle` and the database in the process.
 - `serve`: adds `<name> serve`; needs `local`, since it serves the `handle` in the process.
 - `remote`: an HTTP client to a server's `handle`, chosen by `--server <url>` or the environment variable `<NAME>_SERVER`.
-- The builds: all-in-one, `local,serve,remote`; a server, `serve`; a client, `--no-default-features --features remote`, which has no `rusqlite` and no `handle` crate in it.
+- The builds: all-in-one, `local,serve,remote`; a server, `serve`; a client, `remote` alone, which has no database driver and no `handle` package in it.
 - Each build's binary has the tool's one name. A release ships the all-in-one build ([release](help:release)).
 
 #### HTTP
 
-- HTTP/1.1 and JSON. Each command has one path, derived from clap's command tree: `POST /<command>/<subcommand>`. The request body is the `Request`, the response body the `Answer`, and the status is derived from the refusal as the exit code is ([handle](help:handle)).
-- The body is the tool's whole `Request` as serde writes it, not the subcommand's arguments alone. The skeleton's `Request` is tagged `"command"` and a group's command (`SessionCommand`, `JobCommand`) `"verb"`, both snake_case, each argument a field of its own name, as the session commands' bodies show ([sessions](help:sessions)). A `--dry-run` left out is false. A client in another language writes that JSON; `help openapi` gives each body's schema.
-- The path routes and authenticates; the body alone says which command `handle` runs, and nothing checks one against the other. An unknown path is refused `unknown_path` (404), a body that is not a `Request` `bad_request` (400). A caller of an open path is `anyone()` whatever its body names, so `handle` decides from `call.identity`, never from the path it was sent to; `call.path` is the path.
-- `tiny_http` serves and `ureq` calls: no async runtime, no `tokio`. A request is served by `std::thread`.
-- `<name> help api`, made from the same help, lists every path with its command's line. `<name> help openapi` answers the same paths as an OpenAPI 3.1 document, for a client generator: its schemas are derived by `schemars` from the `Request` and `Answer` types of the tool's pure crate, each operation takes the `Request` and answers the `Answer`, and a status from 400 up answers the refused shape, its fault codes the runtime's and the tool's. Both are derived, from the clap tree and the types, each time they are asked for: the OpenAPI document is not a second home of the API, and nothing keeps it by hand.
+- HTTP/1.1 and JSON. Each command has one path, derived from the command tree: `POST /<command>/<subcommand>`. The request body is the `Request`, the response body the `Answer`, and the status is derived from the refusal as the exit code is ([handle](help:handle)).
+- The body is the tool's whole `Request` as JSON, not the subcommand's arguments alone. The skeleton's `Request` is tagged `"command"` and a group's command (`session`, `job`) `"verb"`, both snake_case, each argument a field of its own name, as the session commands' bodies show ([sessions](help:sessions)). A `--dry-run` left out is false. A client in another language writes that JSON; `help openapi` gives each body's schema.
+- The path routes and authenticates; the body alone says which command `handle` runs, and nothing checks one against the other. An unknown path is refused `unknown_path` (404), a body that is not a `Request` `bad_request` (400). A caller of an open path is anyone whatever its body names, so `handle` decides from the caller's identity, never from the path it was sent to; the call carries the path.
+- No async runtime: a request is served by a thread of its own.
+- `<name> help api`, made from the same help, lists every path with its command's line. `<name> help openapi` answers the same paths as an OpenAPI 3.1 document, for a client generator: its schemas are derived from the `Request` and `Answer` types of the tool's pure package, each operation takes the `Request` and answers the `Answer`, and a status from 400 up answers the refused shape, its fault codes the runtime's and the tool's. Both are derived, from the command tree and the types, each time they are asked for: the OpenAPI document is not a second home of the API, and nothing keeps it by hand.
 
 #### A tool made by hand
 
-A tool `agent-cli new` did not make (`agent-cli add serve` answers `no_skeleton`) wires `serve` into its binary crate by hand, as the skeleton's binary does:
-
-- Its features, under `[features]` of the binary crate's `Cargo.toml`, the builds above: `default = ["local"]`, `local = ["dep:<name>-service"]`, `serve = ["local", "agent-cli-runtime/serve"]` and `remote = ["agent-cli-runtime/serve"]`. So that no build lacks a transport, its `lib.rs` says `#[cfg(not(any(feature = "local", feature = "remote")))] compile_error!("no transport: build with the feature `local` or `remote`");`.
-- The `Request` and `Answer` of its pure crate derive serde's `Serialize` and `Deserialize`, and `schemars::JsonSchema` for `help openapi`. The `Answer` implements `agent_cli_runtime::Outcome`, its exit code and the HTTP status a server answers it with, and `From<agent_cli_runtime::Refusal>`, for a call refused before `handle` answers.
-- The `Request` is a type of its own, never the clap enum: agent-help's shared flags (`agent_help::DryRun`, `All`, `DbUrl`) carry no serde. The binary takes each apart into a plain field, `Command::Add { text, dry_run: agent_help::DryRun { dry_run } } => Request::Add { text, dry_run }`. Read from `ArgMatches`, a flattened `DryRun`'s id is `agent_help::dry_run`.
-- The API, one function: `Api::new(&Cli::command(), &["help", "serve"])`. Its second argument names the commands the binary answers itself, never served, each a path without its leading `/`: `help`, `serve`, with jobs `job/run`, or a command of the tool's own such as `db/import`.
-- The client: `serve::call(server, &Api::path(&matches), &request)`, `matches` what clap parsed; it answers the `Answer` or the refusal. With no `--server`, the binary calls `handle` in the process.
-- The server: `Server::bind(&listen)`, then `server.run(&api(), handle)`; with an authenticator, `Server::guarded` and `run_as`, as Auth below says.
-- `help api` answers `api().markdown()`, and `help openapi` `api().openapi::<Request, Answer>(own)`, `own` the entries of the tool's refusal table.
+A tool `agent-cli new` did not make (`agent-cli add serve` answers `no_skeleton`) wires `serve` into its binary package by hand, as the skeleton's binary does: the builds above, none of them without a transport; a `Request` and `Answer` read and written as JSON, with their schema for `help openapi`, the `Answer` deciding its exit code and HTTP status and answering a call refused before `handle`; the `Request` a type of its own, never the parser's; the API, made from the command tree, naming the commands the binary answers itself, never served (`help`, `serve`, with jobs `job/run`, or a command of the tool's own such as `db/import`); the client, which calls `handle` in the process when there is no `--server`; the server; and `help api` and `help openapi` answered from the API.
 
 #### Files
 
-- A command that takes a file, such as a photo, has a file parameter: a field of type `agent_cli_runtime::file::FileArg` in its clap command (`#[arg(long)] photo: FileArg`, the runtime's feature `files`, which `serve` brings). Its `Request` holds the `agent_cli_runtime::File` the binary reads from it, `photo.read(LIMIT)`: the bytes, the file's name and its content type, which `handle` takes the same however the command came.
-- Locally it is a path, `--photo <path>`. Over HTTP the body is `multipart/form-data`: the part `request` is the `Request` as JSON, in which the file is the name of its part, and the part `photo`, named as the parameter is, holds the file, its `filename` and `Content-Type` the file's. `serve::call` sends it so; `help openapi` describes the command so.
-- A file parameter given several times, `--screenshot a.png --screenshot b.png`, is a `Vec<FileArg>`: a part of its name for each file, in order. Its `Api` says how many it takes, `repeating("screenshot", 5)`; a server refuses one more `bad_request`, and `help openapi` describes the part as an array. Each time it may be given adds a whole file's limit to the body's bound: `repeating("image", 1000)` with `files_up_to(256 MiB)` lets a body be 1000 × 256 MiB.
-- A server bounds a body: 1 MiB for the `Request`'s JSON, and for its files the least of each part's limit summed, a part once for each time it may be given, and the tool's bound of them together, `files_together_up_to(BYTES)`, none unless it says. A body whose files pass that bound is refused `too_large` (413), as soon as the server has read past it, or before a byte when the body's length says so; `help openapi` gives the bound in the body's description. Locally each file is read alone, against its own limit.
-- The tool declares how large a file may be once, a constant of its core: the binary reads with it, and its `Api` takes it, `files_up_to(LIMIT)`, 1 MiB unless it says. A larger file is refused `too_large` (413): locally before it is read, served as soon as the server has read past the limit, or before a byte when the body's length says so. The `Request`'s JSON is at most 1 MiB.
+- A command that takes a file, such as a photo, has a file parameter, the runtime's, which `serve` brings. Its `Request` holds the file the binary reads from it: the bytes, the file's name and its content type, which `handle` takes the same however the command came.
+- Locally it is a path, `--photo <path>`. Over HTTP the body is `multipart/form-data`: the part `request` is the `Request` as JSON, in which the file is the name of its part, and the part `photo`, named as the parameter is, holds the file, its `filename` and `Content-Type` the file's. The runtime's client sends it so; `help openapi` describes the command so.
+- A file parameter given several times, `--screenshot a.png --screenshot b.png`, is a list: a part of its name for each file, in order. The tool's API says how many it takes; a server refuses one more `bad_request`, and `help openapi` describes the part as an array. Each time it may be given adds a whole file's limit to the body's bound: 1000 times with files of 256 MiB lets a body be 1000 × 256 MiB.
+- A server bounds a body: 1 MiB for the `Request`'s JSON, and for its files the least of each part's limit summed, a part once for each time it may be given, and the tool's bound of them together, none unless its API says. A body whose files pass that bound is refused `too_large` (413), as soon as the server has read past it, or before a byte when the body's length says so; `help openapi` gives the bound in the body's description. Locally each file is read alone, against its own limit.
+- The tool declares how large a file may be once, a constant of its core: the binary reads with it, and its API takes it, 1 MiB unless it says. A larger file is refused `too_large` (413): locally before it is read, served as soon as the server has read past the limit, or before a byte when the body's length says so. The `Request`'s JSON is at most 1 MiB.
 - A stream or a job takes no file: a stream's input is its upload, and a job's request is kept in its store.
 
 #### Listening
 
-- `serve` listens on `127.0.0.1` by default, without auth: `Server::bind` refuses any other address (`not_loopback`).
+- `serve` listens on `127.0.0.1` by default, without auth: it refuses any other address (`not_loopback`).
 - A tool serves another machine only with an authenticator, and only once its own decision record decides its auth: how a caller logs in, and how its credential is issued and kept. No tool serves another machine without one.
 
 #### Auth
 
-- The tool's core defines its caller's identity, a type of its own (an enum such as `Anyone`, `Operator`, `User(id)`), and `handle` takes it beside the `Request`: `handle(&caller, request)`. Whether a caller may do a command is `handle`'s to answer, from it.
-- Its effect crate implements `agent_cli_runtime::serve::Authenticator`: `authenticate` reads the request's `Headers` (`bearer()` is the token of `Authorization: Bearer <token>`) and answers the identity or a refusal, `no_credential`, `bad_credential` or `credential_expired` (401), or `forbidden` (403); the status derives from the refusal, as every refusal's does. `open` lists the paths of the commands any caller may call, such as a health check and the login itself: they are never authenticated, and `handle` takes `anyone()`.
-- `Server::guarded(listen, authenticator)` listens on any address, `0.0.0.0` too, and `run_as` (`run_streams_as` with streams) answers each request with `handle` and its `serve::Call`: `call.identity`, the caller's identity, `call.client`, the client's address, and `call.request_id`; a refused caller is answered its refusal, and `handle` is not called.
+- The tool's core defines its caller's identity, a type of its own (such as `Anyone`, `Operator`, `User(id)`), and `handle` takes it beside the `Request`: `handle(&caller, request)`. Whether a caller may do a command is `handle`'s to answer, from it.
+- Its effect package implements the runtime's authenticator: it reads the request's headers (the bearer token of `Authorization: Bearer <token>`) and answers the identity or a refusal, `no_credential`, `bad_credential` or `credential_expired` (401), or `forbidden` (403); the status derives from the refusal, as every refusal's does. It lists the paths of the commands any caller may call, such as a health check and the login itself: they are never authenticated, and `handle` takes anyone.
+- A guarded server listens on any address, `0.0.0.0` too, and answers each request with `handle` and its call: the caller's identity, the client's address, and the request's id; a refused caller is answered its refusal, and `handle` is not called.
 - A command run in the process, with no HTTP, has no request to authenticate: the tool passes `handle` the identity its help names for a local run, such as the machine's operator.
-- A tool whose users log in takes `session`: its login issues sessions, and `Sessions::bearer` is its authenticator, ready made ([sessions](help:sessions)).
-- A tool run by a back office takes `operators`: each operator's credential and role, `Operators::guard` its authenticator, ready made, an audit of every write, and a plan before every irreversible command ([operators](help:operators)).
-- The client sends its credential with `serve::call_with(server, path, &request, &[("Authorization", "Bearer <token>")])`.
+- A tool whose users log in takes `session`: its login issues sessions, and the runtime's bearer authenticator is its authenticator, ready made ([sessions](help:sessions)).
+- A tool run by a back office takes `operators`: each operator's credential and role, the runtime's guard its authenticator, ready made, an audit of every write, and a plan before every irreversible command ([operators](help:operators)).
+- The client sends its credential as a header beside its call: `Authorization: Bearer <token>`.
 
 #### Behind a load balancer
 
 A tool scaled out runs as many `serve` processes behind a load balancer, each stateless, its data in the Postgres store ([database](help:database)).
 
 - HTTPS ends at the load balancer: `serve` speaks plain HTTP and has no TLS. It listens where only the load balancer reaches it.
-- The client's address: `Server::trusting(proxies)` names the trusted proxies, each an address or a network (`10.0.0.0/8`), a flag or setting of the tool's own; a name that is neither is refused `bad_proxy`. A request from one has its client read from `X-Forwarded-For`, from the right, the first address no trusted proxy added; from any other address the header is ignored, and the client is the peer. `handle` takes it as `call.client`, for a quota or a fraud check.
-- Health checks, never authenticated and in no API listing: `GET /healthz` answers 200 `{"live": true}` while the process serves; `GET /readyz` answers 200 `{"ready": true}` while the server is not draining and the probe `Server::ready_when(|| …)` answers `Ok`, such as while its store opens, else `not_ready` (503).
-- Draining: sent SIGTERM, the server takes no new connection, answers `/readyz` `not_ready`, and `run` returns once every request it is answering is answered, or after its bound, `Server::drain_within(bound)`, 20 s unless it says, under the 30 s a container is given to stop; the binary then exits 0. A rolling release cuts no request.
-- The request's id: its `X-Request-Id` when it is 1 to 128 printable ASCII bytes, else 32 hex digits made up. `handle` takes it as `call.request_id`, and the answer carries it in `X-Request-Id`.
+- The client's address: the server names the trusted proxies, each an address or a network (`10.0.0.0/8`), a flag or setting of the tool's own; a name that is neither is refused `bad_proxy`. A request from one has its client read from `X-Forwarded-For`, from the right, the first address no trusted proxy added; from any other address the header is ignored, and the client is the peer. `handle` takes it in its call, for a quota or a fraud check.
+- Health checks, never authenticated and in no API listing: `GET /healthz` answers 200 `{"live": true}` while the process serves; `GET /readyz` answers 200 `{"ready": true}` while the server is not draining and the tool's readiness probe answers that it is ready, such as while its store opens, else `not_ready` (503).
+- Draining: sent SIGTERM, the server takes no new connection, answers `/readyz` `not_ready`, and returns once every request it is answering is answered, or after its bound, 20 s unless the tool says, under the 30 s a container is given to stop; the binary then exits 0. A rolling release cuts no request.
+- The request's id: its `X-Request-Id` when it is 1 to 128 printable ASCII bytes, else 32 hex digits made up. `handle` takes it in its call, and the answer carries it in `X-Request-Id`.
 - The log: every command's request is one JSON line on stderr, `{"request_id", "client", "method", "path", "status", "ms"}`; stdout keeps the one line `serve` prints as it starts.
+
+#### In Rust
+
+- The builds are cargo features of the binary crate. A client build is `--no-default-features --features remote`, with no `rusqlite` and no `handle` crate in it.
+- The body is the `Request` as serde writes it; a group's command is the runtime's `SessionCommand` or `JobCommand`. A caller of an open path is `anyone()`; `handle` decides from `call.identity`, and `call.path` is the path.
+- `tiny_http` serves and `ureq` calls: no `tokio`. A request is served by `std::thread`.
+- `help openapi`'s schemas are derived by `schemars`.
+
+##### A tool made by hand
+
+- Its features, under `[features]` of the binary crate's `Cargo.toml`, the builds above: `default = ["local"]`, `local = ["dep:<name>-service"]`, `serve = ["local", "agent-cli-runtime/serve"]` and `remote = ["agent-cli-runtime/serve"]`. So that no build lacks a transport, its `lib.rs` says `#[cfg(not(any(feature = "local", feature = "remote")))] compile_error!("no transport: build with the feature `local` or `remote`");`.
+- The `Request` and `Answer` of its pure crate derive serde's `Serialize` and `Deserialize`, and `schemars::JsonSchema` for `help openapi`. The `Answer` implements `agent_cli_runtime::Outcome`, its exit code and the HTTP status a server answers it with, and `From<agent_cli_runtime::Refusal>`, for a call refused before `handle` answers.
+- The `Request` is a type of its own, never the clap enum: agent-help's shared flags (`agent_help::DryRun`, `All`, `DbUrl`) carry no serde. The binary takes each apart into a plain field, `Command::Add { text, dry_run: agent_help::DryRun { dry_run } } => Request::Add { text, dry_run }`. Read from `ArgMatches`, a flattened `DryRun`'s id is `agent_help::dry_run`.
+- The API, one function: `Api::new(&Cli::command(), &["help", "serve"])`. Its second argument names the commands the binary answers itself, never served, each a path without its leading `/`.
+- The client: `serve::call(server, &Api::path(&matches), &request)`, `matches` what clap parsed; it answers the `Answer` or the refusal. With no `--server`, the binary calls `handle` in the process.
+- The server: `Server::bind(&listen)`, then `server.run(&api(), handle)`; with an authenticator, `Server::guarded` and `run_as`, as Auth says.
+- `help api` answers `api().markdown()`, and `help openapi` `api().openapi::<Request, Answer>(own)`, `own` the entries of the tool's refusal table.
+
+##### Files
+
+- A file parameter is a field of type `agent_cli_runtime::file::FileArg` in its clap command (`#[arg(long)] photo: FileArg`, the runtime's feature `files`). Its `Request` holds the `agent_cli_runtime::File` the binary reads from it, `photo.read(LIMIT)`. `serve::call` sends it as multipart.
+- One given several times is a `Vec<FileArg>`, and its `Api` says how many it takes, `repeating("screenshot", 5)`. The `Api` takes the size limit, `files_up_to(LIMIT)`, and the bound of a body's files together, `files_together_up_to(BYTES)`.
+
+##### Listening and auth
+
+- `Server::bind` refuses an address but loopback, `not_loopback`.
+- The authenticator is `agent_cli_runtime::serve::Authenticator`: `authenticate` reads the request's `Headers` (`bearer()` is the token of `Authorization: Bearer <token>`), and `open` lists the open paths, for which `handle` takes `anyone()`.
+- `Server::guarded(listen, authenticator)` listens on any address, and `run_as` (`run_streams_as` with streams) answers each request with `handle` and its `serve::Call`: `call.identity`, `call.client`, and `call.request_id`.
+- `Sessions::bearer` is the users' authenticator ([sessions](help:sessions)), `Operators::guard` the operators' ([operators](help:operators)).
+- The client sends its credential with `serve::call_with(server, path, &request, &[("Authorization", "Bearer <token>")])`.
+
+##### Behind a load balancer
+
+- `Server::trusting(proxies)` names the trusted proxies; `handle` takes the client's address as `call.client`, and the request's id as `call.request_id`.
+- The readiness probe is `Server::ready_when(|| …)`, ready while it answers `Ok`; the drain's bound is `Server::drain_within(bound)`, after which `run` returns.
 
 ### `agent-cli help jobs`
 
 A tool with `jobs` runs a long command as a job: a row of its database, run by a process of its own, answered at once and followed later.
 
-- Each command declares itself quick or a job, in its pure crate; its help says which.
+- Each command declares itself quick or a job, in its pure package; its help says which.
 - A job command answers at once `{"job": "<id>", "status": "queued"}` with exit 0. With `--wait` it waits and answers the job's final `Answer`; `--timeout <seconds>` bounds the wait, and a timeout answers the job's state, `"timed_out": true`, under an exit code of its own: the runtime's `TIMED_OUT`, 3.
 - A job is a row of the tool's database, run by `<name> job run <id>` in its own process: spawned detached by the CLI, or by `serve`, with the same code.
 - Its subcommands: `job list`, `show`, `wait`, `follow`, `cancel`, `resume`. Served, `wait` is a long poll; `run` is the binary's own, never sent to a server. `follow` is a stream ([streams](help:streams)): the job's events, kept in the database as its command emits them, then its answer.
@@ -554,8 +663,12 @@ A tool with `jobs` runs a long command as a job: a row of its database, run by a
 #### How many run
 
 - At most N jobs run at once: by default half the cores, set by a flag or `<NAME>_JOBS` and kept in the database's config. The rest queue.
-- Each runner, as it ends, takes the next queued job. There is no daemon: the queue is the database, and the runners are processes and `std::thread`, never an async runtime.
-- On Postgres (`Jobs::postgres`, [database](help:database)) the queue and the cap are every server's: a runner takes a job in a transaction that holds the job table, so each job is taken by one runner and the cap counts them all.
+- Each runner, as it ends, takes the next queued job. There is no daemon: the queue is the database, and the runners are processes and threads, never an async runtime.
+- On Postgres ([database](help:database)) the queue and the cap are every server's: a runner takes a job in a transaction that holds the job table, so each job is taken by one runner and the cap counts them all.
+
+#### In Rust
+
+- A runner's threads are `std::thread`; the runtime's `jobs::Jobs` runs them, `jobs::Jobs::postgres` on Postgres.
 
 ### `agent-cli help streams`
 
@@ -563,13 +676,17 @@ A tool with `stream` has commands whose output is a stream: one JSON event per l
 
 - Each command declares itself a stream or not; its help says which.
 - A stream command's stdout is NDJSON: one `{"event": …}` per line, then its `Answer` as the last line. The exit code is derived from that last line, as any command's is from its answer ([output](help:output)).
-- Its `handle` also takes a reader and an event sink. Locally the reader is stdin and the sink is stdout. The reader is fed a chunk at a time, never `read_to_end`, so a stdin of any length streams through in bounded memory.
+- Its `handle` also takes a reader and an event sink. Locally the reader is stdin and the sink is stdout. The reader is fed a chunk at a time, never read to its end at once, so a stdin of any length streams through in bounded memory.
 - An event that cannot be written, its reader gone (`| head -1`, a client that left), refuses `closed`: the command stops there and the process ends quietly, nothing on stderr.
-- Remotely, the client sends a chunked request body, the `Request` as its first line and then stdin as it is read, and the server answers a chunked body, status 200, each line as it is emitted: both NDJSON, the answer byte for byte what the CLI prints locally. Both bodies flow at once, so the client is the runtime's own socket, not `ureq`, which sends a whole body before it reads.
+- Remotely, the client sends a chunked request body, the `Request` as its first line and then stdin as it is read, and the server answers a chunked body, status 200, each line as it is emitted: both NDJSON, the answer byte for byte what the CLI prints locally. Both bodies flow at once, so the client is the runtime's own socket, not an HTTP client that sends a whole body before it reads.
 - `<name> help api` marks each stream's path.
 - `job follow` streams a job's events by reading them from the database ([jobs](help:jobs)): the runner keeps each event its command emits as a row.
 - `changes --follow` streams the store's changes as their writes commit, read from the database the same way ([database](help:database)): every tool with a store has it, whether or not it chose `stream`.
 - No SSE, no WebSocket. A browser client, once one exists, gets an SSE encoding derived from the same events, `changes --follow`'s among them.
+
+#### In Rust
+
+- A stream's reader never calls `read_to_end`, and its client is not `ureq`, which sends a whole body before it reads. The runtime's `stream::Events` is the event sink, `stream::here` runs a stream on stdin and stdout, `stream::call` carries it to a server, and `Server::run_streams` serves it.
 
 ### `agent-cli help sessions`
 
@@ -579,20 +696,20 @@ The capability needs a store, `db` or `postgres`, and `serve`: on Postgres every
 
 #### Issuing
 
-- How a user proves who they are (a password, a code sent to them, another service's token) is the tool's own login command, decided in its own decision record on auth. Once it has verified the user, it calls `Sessions::issue(user)` and answers the session it returns, `{"user", "access", "access_expires", "refresh", "refresh_expires"}`, times in milliseconds since the epoch.
-- The access token is signed (HMAC-SHA256) and lasts 15 minutes: a server verifies it with the key, then reads one row of the store, its user's last revoke. The refresh token is 32 random bytes; the store keeps only its SHA-256, never the token, and it lasts 30 days. `Sessions::lasting(access, refresh)` sets both.
-- The login is open: the tool lists its path among `Bearer`'s open commands, since its caller has no token yet.
+- How a user proves who they are (a password, a code sent to them, another service's token) is the tool's own login command, decided in its own decision record on auth. Once it has verified the user, it has the runtime issue the user a session and answers it, `{"user", "access", "access_expires", "refresh", "refresh_expires"}`, times in milliseconds since the epoch.
+- The access token is signed (HMAC-SHA256) and lasts 15 minutes: a server verifies it with the key, then reads one row of the store, its user's last revoke. The refresh token is 32 random bytes; the store keeps only its SHA-256, never the token, and it lasts 30 days. The tool may set both lifetimes.
+- The login is open: the tool lists its path among its authenticator's open commands, since its caller has no token yet.
 
 #### The session command
 
-The tool mounts the runtime's `session` command, `SessionCommand`, as `Session(SessionCommand)` in its clap tree and its `Request`, and answers it with `Sessions::answer`:
+The tool mounts the runtime's `session` command in its command tree and its `Request`, and has the runtime answer it:
 
 - `session refresh --refresh <token>`, open: trades the token for a new pair, marking it used. The token used again is a stolen copy (RFC 9700): it is refused `refresh_reused`, and its whole chain, every refresh token since the login, the caller's newest too, is ended. Its user logs in again.
 - `session logout --refresh <token>`, open, the token its proof: ends the session's chain.
 - `session revoke --user <id>`: ends every session of the user, and refuses every access token issued to them up to now, on every server sharing the store. Who may revoke is `handle`'s to decide, from the caller's identity.
 - Logout and revoke take `--dry-run` and are irreversible ([state](help:state)); a session issued answers `"undo": null`, since its undo, a logout, needs its refresh token, a secret no undo line carries.
 
-Over HTTP each verb has its path, `POST /session/refresh`, `/session/logout` and `/session/revoke`, and its body is the tool's whole `Request` ([serve](help:serve)): the tool's own tag names `session`, and `SessionCommand`'s tag, `verb`, the subcommand, beside its flags, `--dry-run` as `"dry_run": <bool>`, false when left out. The path routes and authenticates; the body is the command `handle` takes. Under the skeleton's `#[serde(tag = "command")]` the bodies are:
+Over HTTP each verb has its path, `POST /session/refresh`, `/session/logout` and `/session/revoke`, and its body is the tool's whole `Request` ([serve](help:serve)): the tool's own tag names `session`, and the session command's tag, `verb`, the subcommand, beside its flags, `--dry-run` as `"dry_run": <bool>`, false when left out. The path routes and authenticates; the body is the command `handle` takes. With the skeleton's `Request`, tagged `command`, the bodies are:
 
 - refresh, sent with no `Authorization`, answering the shape the login does: `{"command": "session", "verb": "refresh", "refresh": "<token>"}`
 - logout, sent with no `Authorization`: `{"command": "session", "verb": "logout", "refresh": "<token>", "dry_run": false}`
@@ -600,7 +717,7 @@ Over HTTP each verb has its path, `POST /session/refresh`, `/session/logout` and
 
 `<name> help openapi` describes them.
 
-`Sessions::answer` answers a `Reply`, untagged: `Issued`, `{"user", "access", "access_expires", "refresh", "refresh_expires", "changed": true, "undo": null, "irreversible"}`, for a refresh, and `Ended`, `{"ended", "changed", "undo", "irreversible"}`, for a logout or revoke, `"ended": 0, "changed": false` and no `undo` or `irreversible` when it ended nothing. The tool's `Answer` holds `Reply` as a variant, `Session(Reply)`, ahead of any variant that would read its JSON; a refusal answers the refused shape, as every command's does.
+The session command answers, untagged, one of two: issued, `{"user", "access", "access_expires", "refresh", "refresh_expires", "changed": true, "undo": null, "irreversible"}`, for a refresh, and ended, `{"ended", "changed", "undo", "irreversible"}`, for a logout or revoke, `"ended": 0, "changed": false` and no `undo` or `irreversible` when it ended nothing. The tool's `Answer` holds that reply as one of its kinds, ahead of any kind that would read its JSON; a refusal answers the refused shape, as every command's does.
 
 An access token is not revoked by a logout: it admits until it expires, at most its lifetime. A revoke moves its user's "not before" to now, and a server refuses every access token issued before it.
 
@@ -609,15 +726,14 @@ An access token is not revoked by a logout: it admits until it expires, at most 
 A client, the tool's `remote` build or an app in another language, holds both tokens and keeps the session alive itself:
 
 - On the wire, it sends each command to its path with its body, as "The session command" lists them.
-- The tool's `Request` holds the variant `Session(SessionCommand)`, `SessionCommand` tagged `verb`; its `Answer`, untagged, holds `Session(Reply)` ahead of any variant that would read its JSON, with `From<Reply>` so `Sessions::answer(command)` answers it, `Reply` being `Issued(Issued)` or `Ended(Ended)`.
-- A Rust client takes the runtime's feature `session-command` alone, the command and its answers, `Issued` and `Ended`, with no store, and sends `Request::Session(SessionCommand::Refresh { refresh })` with `serve::call`.
+- A client build takes the runtime's session command and its answers alone, with no store.
 - It refreshes before `access_expires`, or on a call refused `credential_expired` and then sends that call again, once. It keeps the new refresh token at once: the old one is used up.
 - One refresh at a time per session: two sent at once with the same token are a replay, and the second ends the whole chain, `refresh_reused`. A client with several calls in flight shares one refresh among them.
 - A refresh refused `refresh_reused`, `bad_credential` (the session ended) or `credential_expired` (the refresh token is past its 30 days) is final: the client drops both tokens and sends its user to the login again.
 
 #### Verifying
 
-- `Sessions::bearer(&["/login"])` is the tool's `Authenticator` ([serve](help:serve)): its identity is `Option<String>`, the user an access token in `Authorization: Bearer <access>` names, and `None` for a caller of an open command. `/session/refresh` and `/session/logout` are open without being listed.
+- The runtime's bearer authenticator is the tool's authenticator ([serve](help:serve)), given the tool's open commands, such as `/login`: its identity is the user an access token in `Authorization: Bearer <access>` names, and none for a caller of an open command. `/session/refresh` and `/session/logout` are open without being listed.
 - A missing token is refused `no_credential`, an expired one `credential_expired`, and a forged, unknown-key or revoked one `bad_credential`, each 401.
 
 #### Keys
@@ -630,72 +746,91 @@ A client, the tool's `remote` build or an app in another language, holds both to
 - The session tables are the runtime's, migrated after the tool's own steps, their version kept in the table `runtime_config`: `session_refresh`, one row per refresh token, by hash, with its chain, user, expiry and whether it was used or ended, and `session_revoked`, each revoked user's "not before". Expired rows are dropped as sessions are issued.
 - A refresh locks the token's row before it decides, so two servers given the same token at once rotate it once and see the second as the replay.
 
+#### In Rust
+
+- The login, once it has verified the user, calls `Sessions::issue(user)` and answers the session it returns. `Sessions::lasting(access, refresh)` sets both lifetimes, and the login's path is listed among `Bearer`'s open commands.
+- The tool mounts the runtime's `SessionCommand` as `Session(SessionCommand)` in its clap tree and its `Request`, and answers it with `Sessions::answer`. The bodies above are those of the skeleton's `#[serde(tag = "command")]`, `SessionCommand` tagged `verb`.
+- `Sessions::answer` answers a `Reply`, untagged: `Issued(Issued)` for a refresh, `Ended(Ended)` for a logout or revoke. The tool's `Answer` holds it as a variant, `Session(Reply)`, ahead of any variant that would read its JSON, with `From<Reply>` so `Sessions::answer(command)` answers it.
+- A Rust client takes the runtime's feature `session-command` alone, the command and its answers, `Issued` and `Ended`, with no store, and sends `Request::Session(SessionCommand::Refresh { refresh })` with `serve::call`.
+- `Sessions::bearer(&["/login"])` is the tool's `Authenticator`: its identity is `Option<String>`, `None` for a caller of an open command.
+
 ### `agent-cli help operators`
 
 A tool with `operators` is run by its operators, the people of its back office and the AI they drive, through its client (`remote`, [serve](help:serve)): each holds a credential of their own with a role, each command declares the role it needs, every write is a row of an audit only ever appended to, and an irreversible command answers its plan before it runs.
 
-The capability needs a store, `db` or `postgres`, and `serve`: `agent-cli new --with operators` and `add operators` bring `serve`, and `db` when the tool has neither store. It is the runtime's feature `operators`. Its credentials are an operator's, apart from the users' sessions ([sessions](help:sessions)): a tool may have both, and then its server's authenticator verifies either, an operator's credential first, a user dispatched as `user:<id>` with the least role.
+The capability needs a store, `db` or `postgres`, and `serve`: `agent-cli new --with operators` and `add operators` bring `serve`, and `db` when the tool has neither store. It is the runtime's part `operators`. Its credentials are an operator's, apart from the users' sessions ([sessions](help:sessions)): a tool may have both, and then its server's authenticator verifies either, an operator's credential first, a user dispatched as `user:<id>` with the least role.
 
 #### Credentials and roles
 
 - `operator issue --operator <name> --role <role> [--days 30]` issues one person a credential, `op_` and 32 random bytes; the store keeps only its SHA-256. The answer shows the token once.
-- The roles are `reader`, `support` and `admin` unless the tool gives its own, least first, with `Operators::with_roles`: each admits every command the roles before it admit. A role the list lacks is refused `unknown_role`.
+- The roles are `reader`, `support` and `admin` unless the tool gives its own, least first: each admits every command the roles before it admit. A role the list lacks is refused `unknown_role`.
 - `operator revoke --operator <name>` ends every credential of a person, on every server sharing the store; `operator list` lists them, never a token. A revoked credential is refused `bad_credential`, an expired one `credential_expired`.
-- The `operator` command needs the tool's highest role. The first admin is issued in the process, on the host that holds the store: a local run is `Operators::local()`, `local:<login>`, with the highest role.
+- The `operator` command needs the tool's highest role. The first admin is issued in the process, on the host that holds the store: a local run is the operator `local:<login>`, with the highest role.
 
 #### Each command's needs
 
-- The tool's `Request` implements `operator::Operated`, one exhaustive `match` of its commands: `needs()` answers `Needs::read(role)`, `Needs::write(role)` or `Needs::irreversible(role)`, the least role that may call it; `confirm()` takes an irreversible command's `--confirm` out, `None` for any other. The runtime's `OperatorCommand` implements it; the tool's match delegates to it.
-- Every command runs through `Operators::dispatch(&operator, path, request, |request, mode| handle(request, mode))`: a role below the one the command needs is refused `role_needed` (403), naming the role it needs, before `handle` runs.
-- The server's authenticator is `Operators::guard(open)`: its identity is `Option<Operator>`, `{name, role, ai_session}`, from the request's `X-Operator-Token`; `None` for a caller of an open command, which the tool runs without `dispatch`. `call.path` is the command's path.
+- The tool's `Request` declares, for each of its commands, in one match that names every one, whether it reads, writes or is irreversible, and the least role that may call it; and gives an irreversible command's `--confirm` out. The runtime's `operator` command declares its own; the tool's match delegates to it.
+- Every command runs through the runtime's dispatch, which takes the operator, the path and the request and calls `handle`: a role below the one the command needs is refused `role_needed` (403), naming the role it needs, before `handle` runs.
+- The server's authenticator is the runtime's guard: its identity is the operator, `{name, role, ai_session}`, from the request's `X-Operator-Token`, or none for a caller of an open command, which the tool runs without dispatch. The call carries the command's path.
 
 #### The audit
 
 - Every call of a write, and every call that asks to reveal its personal fields (below), answered or refused, is one row of `operator_audit`: `{at, who, role, ai_session, command, request, answer, plan, revealed}`, the request's JSON without its `--confirm`, the answer's first 1024 bytes with its personal fields masked, the plan it answered or ran, and whether the answer was given whole. A read that does not reveal is not audited.
 - The table refuses every update and delete (a trigger on each store, truncate too on Postgres): it is only ever appended to. A row that cannot be written is logged instead, one JSON line on stderr.
 - `operator audit [--operator <name>] [--limit 100]` answers it, newest first.
-- A request carries no secret: its audit row keeps it whole. A file it carries ([serve](help:serve), "Files") is kept as `{part, name, content_type, bytes}`, `bytes` its length, never its bytes; the plan of an irreversible command hashes the request so too. An answer's secret, a credential its caller is answered once, is marked in its schema, `#[schemars(extend("x-secret" = true))]`, and its audit row keeps it `[redacted]`: `operator issue`'s `token` is so marked.
+- A request carries no secret: its audit row keeps it whole. A file it carries ([serve](help:serve), "Files") is kept as `{part, name, content_type, bytes}`, `bytes` its length, never its bytes; the plan of an irreversible command hashes the request so too. An answer's secret, a credential its caller is answered once, is marked in its schema, `"x-secret": true`, and its audit row keeps it `[redacted]`: `operator issue`'s `token` is so marked.
 
 #### Irreversible commands: plan, then confirm
 
-- `handle` takes a `Mode` beside the request: `Mode::Plan` answers what the command would do, as its `--dry-run` does, and changes nothing; `Mode::Run` does it.
-- Without `--confirm`, an irreversible command answers `{"plan": <its answer as a plan>, "plan_id": "plan_…", "plan_expires", "confirm": "--confirm <plan_id>", "changed": false}`. With `--confirm <plan-id>` beside the same arguments, the runtime plans it again and runs it only when the same operator, command, request and plan hold, within 5 minutes (`Operators::planning_for`), once. A plan id starts with `plan_`, as a credential starts with `op_`, so `--confirm` never reads it as a flag. Otherwise it is refused: `no_plan` (404), `plan_used`, `plan_expired` or `plan_changed` (409), and nothing runs.
+- `handle` takes a mode beside the request: plan answers what the command would do, as its `--dry-run` does, and changes nothing; run does it.
+- Without `--confirm`, an irreversible command answers `{"plan": <its answer as a plan>, "plan_id": "plan_…", "plan_expires", "confirm": "--confirm <plan_id>", "changed": false}`. With `--confirm <plan-id>` beside the same arguments, the runtime plans it again and runs it only when the same operator, command, request and plan hold, within 5 minutes unless the tool says, once. A plan id starts with `plan_`, as a credential starts with `op_`, so `--confirm` never reads it as a flag. Otherwise it is refused: `no_plan` (404), `plan_used`, `plan_expired` or `plan_changed` (409), and nothing runs.
 - A plan is compared as JSON: what the world would see done, never a time or anything else that changes between two plans of the same world. A plan that changed is one the operator has not read.
-- The command flattens `operator::Confirm` into its arguments and its `Request` (`#[command(flatten)] #[serde(flatten)] confirm: Confirm`).
+- The command takes the runtime's `--confirm` among its arguments and in its `Request`.
 
 #### The client
 
-- The client sends `operator::headers(name)` with every call (`serve::call_with`): `X-Operator-Token` from `<NAME>_OPERATOR_TOKEN`, else that field of the optokens profile named after the tool (`optokens get <name> --field <NAME>_OPERATOR_TOKEN`), and `X-AI-Session` from `<NAME>_AI_SESSION`, the id of the AI session that runs it, which its audit row keeps.
-- A tool whose secrets are in its project's profile, named otherwise (one profile per repo, the tool a binary in it), sends `operator::headers_from(name, profile)` in place of `headers(name)`: the same headers, the credential read from `optokens get <profile> --field <NAME>_OPERATOR_TOKEN`. The variable keeps the tool's name.
-- A client build takes the runtime's `operator-command` feature: the command, its answers and `headers`, with no store.
+- The client sends the operator's headers with every call: `X-Operator-Token` from `<NAME>_OPERATOR_TOKEN`, else that field of the optokens profile named after the tool (`optokens get <name> --field <NAME>_OPERATOR_TOKEN`), and `X-AI-Session` from `<NAME>_AI_SESSION`, the id of the AI session that runs it, which its audit row keeps.
+- A tool whose secrets are in its project's profile, named otherwise (one profile per repo, the tool a binary in it), sends the same headers, the credential read from `optokens get <profile> --field <NAME>_OPERATOR_TOKEN`. The variable keeps the tool's name.
+- A client build takes the runtime's `operator` command, its answers and the headers alone, with no store.
 
 #### Personal fields
 
 An answer read by the AI that drives a client leaves the server: its personal information goes to the model's maker, and abroad. So every personal field is masked unless revealed.
 
-- A tool marks each field of its `Answer` types that holds personal information in its JSON Schema, `#[schemars(extend("x-personal" = "<kind>"))]`, on the field or on a type of its own; `help openapi` shows the mark. The kinds: `phone` keeps its last 4 digits (`*******5678`), `email` the first character and the domain (`z***@example.com`), `name` its first character (`张**`); any other kind, `text` for free text among them, is replaced whole, `[redacted]`.
-- `Operators::dispatch` masks the answer of every command, by the marks of its `Answer` type, in any variant it could be, and an irreversible command's plan too, before it leaves. A mark on a field that is not text makes the answer `unredactable` (500), and nothing of it is sent.
-- `--reveal` (`operator::Reveal`, flattened into the tool's global arguments) sends `X-Reveal: true`: the fields come whole to a role that may reveal them, the tool's highest unless `Operators::revealing_to(role)` says, and the call is a row of the audit, `revealed` true. A role below it is refused `reveal_forbidden` (403), and that call is a row too.
+- A tool marks each field of its `Answer` types that holds personal information in its JSON Schema, `"x-personal": "<kind>"`, on the field or on a type of its own; `help openapi` shows the mark. The kinds: `phone` keeps its last 4 digits (`*******5678`), `email` the first character and the domain (`z***@example.com`), `name` its first character (`张**`); any other kind, `text` for free text among them, is replaced whole, `[redacted]`.
+- The runtime's dispatch masks the answer of every command, by the marks of its `Answer` type, in any kind it could be, and an irreversible command's plan too, before it leaves. A mark on a field that is not text makes the answer `unredactable` (500), and nothing of it is sent.
+- `--reveal`, a global argument of the tool's, sends `X-Reveal: true`: the fields come whole to a role that may reveal them, the tool's highest unless it says, and the call is a row of the audit, `revealed` true. A role below it is refused `reveal_forbidden` (403), and that call is a row too.
 
 #### The models that may drive a client
 
-- A server whose operators may only reach some models (one in China admits only the models registered there) lists them in `<NAME>_AI_MODELS`, comma-separated, or `Operators::admitting_models`. A client then declares its model, `X-AI-Model` from `<NAME>_AI_MODEL`, which `operator::headers` sends; one not listed, or none declared, is refused `model_not_allowed` (403) before any command runs. With no list, any model is admitted.
+- A server whose operators may only reach some models (one in China admits only the models registered there) lists them in `<NAME>_AI_MODELS`, comma-separated, or in its code. A client then declares its model, `X-AI-Model` from `<NAME>_AI_MODEL`, which the operator's headers carry; one not listed, or none declared, is refused `model_not_allowed` (403) before any command runs. With no list, any model is admitted.
+
+#### In Rust
+
+- The runtime's feature is `operators`. A tool's own roles are given with `Operators::with_roles`, and a local run is `Operators::local()`.
+- The tool's `Request` implements `operator::Operated`, one exhaustive `match` of its commands: `needs()` answers `Needs::read(role)`, `Needs::write(role)` or `Needs::irreversible(role)`; `confirm()` takes an irreversible command's `--confirm` out, `None` for any other. The runtime's `OperatorCommand` implements it; the tool's match delegates to it.
+- Every command runs through `Operators::dispatch(&operator, path, request, |request, mode| handle(request, mode))`.
+- The server's authenticator is `Operators::guard(open)`: its identity is `Option<Operator>`, `None` for a caller of an open command. `call.path` is the command's path.
+- An answer's secret is marked `#[schemars(extend("x-secret" = true))]`.
+- The mode is `Mode::Plan` or `Mode::Run`. A plan's lifetime is `Operators::planning_for`. The command flattens `operator::Confirm` into its arguments and its `Request` (`#[command(flatten)] #[serde(flatten)] confirm: Confirm`).
+- The client sends `operator::headers(name)` with every call (`serve::call_with`); a tool whose profile is named otherwise sends `operator::headers_from(name, profile)`. A client build takes the runtime's `operator-command` feature.
+- A personal field is marked `#[schemars(extend("x-personal" = "<kind>"))]`; `Operators::dispatch` masks. `--reveal` is `operator::Reveal`, flattened into the tool's global arguments; the role that may reveal is set with `Operators::revealing_to(role)`. The models a server admits may be given with `Operators::admitting_models`.
 
 ### `agent-cli help support`
 
 A tool with `support` answers its users: a user sends feedback from the app, with screenshots and diagnostics, which opens a ticket; the operators read, reply to and close tickets; a reply lands in the user's inbox, beside the tool's own system messages, and the tool pushes it to their devices.
 
-The capability needs a store, `db` or `postgres`, `session`, whose users send feedback and own an inbox, and `operators`, who answer: `agent-cli new --with support` and `add support` bring them, with `serve`, and `db` when the tool has neither store. It is the runtime's feature `support`. This topic is the contract of every client of it, an app in another language among them: `<name> help openapi` derives the same paths, bodies and answers from the runtime's types.
+The capability needs a store, `db` or `postgres`, `session`, whose users send feedback and own an inbox, and `operators`, who answer: `agent-cli new --with support` and `add support` bring them, with `serve`, and `db` when the tool has neither store. It is the runtime's part `support`. This topic is the contract of every client of it, an app in another language among them: `<name> help openapi` derives the same paths, bodies and answers from the runtime's types.
 
 #### The command
 
-The tool mounts the runtime's `support` command, `SupportCommand`, as `Support(SupportCommand)` in its clap tree; the binary reads it, with its files, into `Support(SupportRequest)` of its `Request` with `command.request(LIMITS)`, and `handle` answers it with `Support::answer(&who, request, mode)`. Its `Answer` holds `Support(support::Reply)` ahead of any variant that would read its JSON, with `From<support::Reply>`; its `Operated` match delegates to `SupportRequest::needs` and `confirm`.
+The tool mounts the runtime's `support` command in its command tree; the binary reads it, with its files, into the tool's `Request`, within the limits below, and `handle` has the runtime answer it, given who calls and the mode ([operators](help:operators)). The tool's `Answer` holds the runtime's reply ahead of any kind that would read its JSON; the tool's declaration of each command's needs delegates to the runtime's for `support`.
 
-`who` is `support::Who`, from the tool's caller: `Who::User(id)` for a user's session, `Who::Operator` for an operator's credential or a local run, `Who::Anyone` for an open command. A user is dispatched as an operator of the least role ([operators](help:operators)), so the role admits them, and `Support` refuses what is not theirs: `forbidden`.
+Who calls is one of three, from the tool's caller: a user, for a user's session; an operator, for an operator's credential or a local run; anyone, for an open command. A user is dispatched as an operator of the least role ([operators](help:operators)), so the role admits them, and the runtime refuses what is not theirs: `forbidden`.
 
 #### Paths, bodies and answers
 
-Each verb is `POST /support/<verb>`. Its body is the tool's whole `Request`: the tool's own tag names `support`, and `SupportRequest`'s tag, `verb`, the subcommand, beside its flags. Under the skeleton's `#[serde(tag = "command")]`:
+Each verb is `POST /support/<verb>`. Its body is the tool's whole `Request`: the tool's own tag names `support`, and the support command's tag, `verb`, the subcommand, beside its flags. With the skeleton's `Request`, tagged `command`:
 
 - `/support/feedback`, a user's: `multipart/form-data`, the part `request` `{"command": "support", "verb": "feedback", "text": "<text>", "screenshot": ["screenshot", …], "diagnostics": "diagnostics"}`, each file the name of its part, and a part `screenshot` for each screenshot, in order, and one part `diagnostics`, each with its `filename` and `Content-Type` ([serve](help:serve), "Files"); `screenshot` and `diagnostics` are left out when there are none. It answers `{"submitted": <ticket>, "attachments": <n>, "changed": true, "undo": null, "irreversible"}`.
 - `/support/inbox`: `{"command": "support", "verb": "inbox"}`, a user's own, or `"user": "<id>"` beside it, an operator's to give. It answers `{"messages": [{"id", "kind", "ticket", "text", "at", "read"}], "unread": <n>}`, oldest first: `kind` is `reply`, support's reply to the ticket `ticket`, or `system`, the tool's own, `ticket` null; `read` whether its user marked it; `unread` how many are not.
@@ -711,25 +846,35 @@ Times are milliseconds since the epoch. A user sends with `Authorization: Bearer
 #### Limits
 
 - The text of feedback and of a reply is trimmed and at most 4000 characters: none is `empty_text`, more `text_too_long`. At most 5 screenshots, each `image/…`, and one diagnostics file of any type, each at most 8 MiB: `too_many_screenshots`, `not_an_image`, `too_large` (413).
-- They are the runtime's `support::LIMITS`, a constant of the tool's core that may lower each, `LIMITS.lowered(text, screenshots, file)`, never raise it. The binary reads files with it, `Support::limited_to` holds the server to it, and the tool's `Api` takes it: `files_up_to(LIMITS.file)` and `repeating("screenshot", LIMITS.screenshots)`, so a server refuses a sixth part `screenshot` `bad_request` and bounds the body by every part.
+- They are the runtime's limits, which a constant of the tool's core may lower, each of them, never raise. The binary reads files with them, the server is held to them, and the tool's API takes them, the file's size and the number of screenshots, so a server refuses a sixth part `screenshot` `bad_request` and bounds the body by every part.
 
 #### Tickets and the inbox
 
 - A ticket is `open` until support replies, `answered` once it has, and `closed` once `close` closed it; a reply to a closed ticket still reaches its user and leaves it closed. Feedback is never withdrawn, and a ticket never opened again: the user's next feedback opens another.
-- The inbox and its unread state are the backend's, so every device of the user reads the same. `Support::notify(user, text)` puts a message of the tool's own, `kind` `system`, such as a renewal's reminder, beside support's replies; it pushes nothing.
+- The inbox and its unread state are the backend's, so every device of the user reads the same. The tool may put a message of its own, `kind` `system`, such as a renewal's reminder, beside support's replies; it pushes nothing.
 - Feedback is not a row of the audit, as a refresh is not: its request holds what the user gave and their files, which a row would keep whole. A mark read, a reply and a close are.
 
 #### Replies are pushed by the tool
 
-The runtime has no push. The tool implements `support::Push`, `queue(&self, tx, reply: &Pushed) -> Result<(), Refusal>`, and gives it, `Support::pushing(push)`. A confirmed reply calls it once, inside the reply's transaction, before it commits: `tx` is the store's connection in that transaction, `Tx::Sqlite(&Connection)` or `Tx::Postgres(&mut Client)`, and the push queues with it in the tool's own table, so a push is queued if and only if its reply is. Its refusal rolls the reply back, and the reply answers it. A plan never calls it. The tool sends what it queued after the commit, its own job.
+The runtime has no push. The tool gives it a push of its own, which a confirmed reply calls once, inside the reply's transaction, before it commits, with the store's connection in that transaction, SQLite's or Postgres's: the push queues with it in the tool's own table, so a push is queued if and only if its reply is. Its refusal rolls the reply back, and the reply answers it. A plan never calls it. The tool sends what it queued after the commit, its own job.
 
 #### Personal fields
 
-What the user gave is personal ([operators](help:operators), "Personal fields"): a ticket's `text`, each attachment's `name` and an attachment's `base64` are `support::Given`, marked `text`, and an operator reads them `[redacted]` unless `--reveal` by a role that may. What support wrote, a reply's text and its plan, is never masked: the person reads a reply whole before confirming it.
+What the user gave is personal ([operators](help:operators), "Personal fields"): a ticket's `text`, each attachment's `name` and an attachment's `base64` are marked `text`, and an operator reads them `[redacted]` unless `--reveal` by a role that may. What support wrote, a reply's text and its plan, is never masked: the person reads a reply whole before confirming it.
 
 #### The store
 
 The support tables are the runtime's, migrated after the tool's own steps, their version kept in `runtime_config`: `support_ticket`, `support_attachment`, the files' bytes beside their ticket, and `support_message`, the inbox.
+
+#### In Rust
+
+- The tool mounts the runtime's `SupportCommand` as `Support(SupportCommand)` in its clap tree; the binary reads it into `Support(SupportRequest)` of its `Request` with `command.request(LIMITS)`, and `handle` answers it with `Support::answer(&who, request, mode)`. Its `Answer` holds `Support(support::Reply)`, with `From<support::Reply>`; its `Operated` match delegates to `SupportRequest::needs` and `confirm`.
+- `who` is `support::Who`: `Who::User(id)`, `Who::Operator` or `Who::Anyone`.
+- The bodies above are those of the skeleton's `#[serde(tag = "command")]`, `SupportRequest` tagged `verb`.
+- The limits are `support::LIMITS`, lowered with `LIMITS.lowered(text, screenshots, file)`; `Support::limited_to` holds the server to them, and the `Api` takes `files_up_to(LIMITS.file)` and `repeating("screenshot", LIMITS.screenshots)`.
+- `Support::notify(user, text)` puts a system message in a user's inbox.
+- The push implements `support::Push`, `queue(&self, tx, reply: &Pushed) -> Result<(), Refusal>`, given with `Support::pushing(push)`; `tx` is `Tx::Sqlite(&Connection)` or `Tx::Postgres(&mut Client)`.
+- What the user gave is `support::Given`, marked `text`.
 
 ### `agent-cli help alignment`
 
@@ -737,12 +882,18 @@ A tool is kept aligned with these rules by agent-cli itself: it reads a tool's r
 
 - `agent-cli doctor` reads any tool's repository and answers its drift from the current rules, each finding with its rule and its fix: from `agent-cli.toml` and the skeleton's headers where `agent-cli new` made the tool, from the repository alone where it was made by hand.
 - A deliberate departure is declared in the tool's `agent-cli.toml`, a `[[departure]]` with `rule`, the code `doctor` names, and `adr`, the path of the decision record that decides it, which must exist. A declared departure is no drift. One only written in a decision record's prose is drift: prose cannot be checked.
-- Of [state](help:state)'s rules for writes, `doctor` reads one part from the source, `state`: a tool whose sources (its tests aside) answer `changed`, a field `changed: bool` or a key `"changed"` (the literal followed by `:`; a `"changed"` that is a match arm's value or pattern is no key), writes, but a key whose value the source shows to be a number (a numeric literal, a `.len()`, a `.count()`), a count and no write's answer, or a local the source binds by `let` to no bool (`let changed = now.changed_from(&files)`, a list; a `let` typed `bool`, bound to `true`, `false`, a negation or a comparison is a bool, and so is a name typed `changed: bool` anywhere), and then some source must build an `undo` or an `irreversible`, and some command take `--dry-run`. It reads the tool whole, not each write: it does not see a write that answers no `undo` beside one that does, nor whether an `undo` puts the world back, a write is idempotent and whole, or an `undo` line carries a secret. Those the tool's tests hold.
-- What a write appends to the store's changes ([database](help:database)) is held by `doctor`, not by a type: the store hands a tool its driver's connection, whose transactions commit and whose statements commit alone, so no type of the runtime's can refuse a write that skips the call. `doctor` reads it from the source, `changes`: in a tool with a store (`db` or `postgres` in `agent-cli.toml`, or a manifest taking `rusqlite` or `postgres`), each function, its tests aside, that commits a transaction (`.commit()`) must append in it (`.append(`), else it is drift naming its file, line and function, with the fix. It reads each function from its `fn` to the next: it does not see a helper that appends for its caller (drift, unless departed), nor a write that commits outside a transaction.
+- Of [state](help:state)'s rules for writes, `doctor` reads one part from the source, `state`: a tool whose sources (its tests aside) answer `changed`, a boolean field or key so named, writes, but not where the source shows the key's value to be a number (a count and no write's answer) or binds it to no boolean, and then some source must build an `undo` or an `irreversible`, and some command take `--dry-run`. It reads the tool whole, not each write: it does not see a write that answers no `undo` beside one that does, nor whether an `undo` puts the world back, a write is idempotent and whole, or an `undo` line carries a secret. Those the tool's tests hold.
+- What a write appends to the store's changes ([database](help:database)) is held by `doctor`, not by a type: the store hands a tool its driver's connection, whose transactions commit and whose statements commit alone, so no type of the runtime's can refuse a write that skips the call. `doctor` reads it from the source, `changes`: in a tool with a store, each function, its tests aside, that commits a transaction must append in it, else it is drift naming its file, line and function, with the fix. It reads each function alone: it does not see a helper that appends for its caller (drift, unless departed), nor a write that commits outside a transaction.
 - `agent-cli next --all` answers the same drift as tasks, in the form factorium's idle runs file (as `slimfit`, `truefit` and `docfit next --all` do): one per drift that lands alone, the skeleton's as one. agent-cli never files an issue itself.
 - Each file `agent-cli new` writes, but `agent-cli.toml`, is headed `generated by agent-cli, do not edit`, with the skeleton's version and the hash of what it holds. While it holds that, it is the skeleton's. To make it the tool's own, delete the line; edited under the line, it is neither, and `doctor` says so. The hash is no content: one whose rest is what this agent-cli writes, at its pins or at the pins the tool holds, is the skeleton's whatever its header's hash, so a pin set by hand under the header is `agent-cli upgrade`'s to rewrite, header and all, not an edit.
-- `agent-cli upgrade`, with `--dry-run` to only say what it would do, rewrites whole each file still the skeleton's, as this agent-cli writes it, agent-help and agent-cli-runtime pinned to its commit, and, if it wrote any, records the skeleton's version in `agent-cli.toml`. A file whose rest under its header is what this agent-cli writes is current whatever skeleton its header names: a raise that changes only what the tool lacks, a template of another capability, is neither a `doctor` finding nor a write. What the tool's own files need, it only reports: a root `Cargo.toml` of the tool's own that lacks a dependency the skeleton's member manifests take from the workspace is a finding naming the line to add, as the skeleton's root writes it, and `doctor` answers the same, `workspace_dependency`, on a tree already so. A member manifest still the skeleton's that this skeleton writes without a dependency a source of the tool's own in its crate still uses (`<dep>::`, `use <dep>`) is written all the same, as every file of the skeleton's is, and is a finding naming the manifest, the dependency and those sources, `dropped_dependency` in `doctor`: drop the uses, or make the manifest the tool's own and keep the dependency there.
+- `agent-cli upgrade`, with `--dry-run` to only say what it would do, rewrites whole each file still the skeleton's, as this agent-cli writes it, the help library and the runtime pinned to its commit, and, if it wrote any, records the skeleton's version in `agent-cli.toml`. A file whose rest under its header is what this agent-cli writes is current whatever skeleton its header names: a raise that changes only what the tool lacks, a template of another capability, is neither a `doctor` finding nor a write. What the tool's own files need, it only reports: a root manifest of the tool's own that lacks a dependency the skeleton's member manifests take from the workspace is a finding naming the line to add, as the skeleton's root writes it, and `doctor` answers the same, `workspace_dependency`, on a tree already so. A member manifest still the skeleton's that this skeleton writes without a dependency a source of the tool's own in its package still uses is written all the same, as every file of the skeleton's is, and is a finding naming the manifest, the dependency and those sources, `dropped_dependency` in `doctor`: drop the uses, or make the manifest the tool's own and keep the dependency there.
 - `agent-cli add <capability>` is `upgrade` with one more capability chosen ([capabilities](help:capabilities)): on a tool whose files are all still the skeleton's, it writes what `agent-cli new --with` them all writes.
+
+#### In Rust
+
+- `doctor`'s `state` reads `changed` as a field `changed: bool` or a key `"changed"` (the literal followed by `:`; a `"changed"` that is a match arm's value or pattern is no key). A key whose value the source shows to be a number (a numeric literal, a `.len()`, a `.count()`) is a count and no write's answer, and so is a local the source binds by `let` to no bool (`let changed = now.changed_from(&files)`, a list); a `let` typed `bool`, bound to `true`, `false`, a negation or a comparison is a bool, and so is a name typed `changed: bool` anywhere.
+- `doctor`'s `changes` holds a tool with a store, `db` or `postgres` in `agent-cli.toml`, or a manifest taking `rusqlite` or `postgres`: each function that commits a transaction (`.commit()`) must append in it (`.append(`). It reads each function from its `fn` to the next.
+- The root manifest is the tool's `Cargo.toml`, and a source uses a dependency by `<dep>::` or `use <dep>`. The pins `upgrade` writes are agent-help's and agent-cli-runtime's.
 
 ### `agent-cli help every-tool`
 
@@ -750,7 +901,11 @@ Every tool has a `doctor`, a command that changes nothing, and a stamped `--vers
 
 - `doctor`: reads everything, changes nothing, names the fix of each finding.
 - A command that says what would happen and changes nothing.
-- `--version` stamped by `build.rs`: `1.2.3` for a release, otherwise `1.2.3+<commits>.g<commit>[.dirty]`.
+- `--version` stamped when it is built: `1.2.3` for a release, otherwise `1.2.3+<commits>.g<commit>[.dirty]`.
+
+#### In Rust
+
+- `--version` is stamped by `build.rs`.
 
 ### `agent-cli help tests`
 
@@ -760,52 +915,68 @@ Test on every change, and before anything else when something is reported broken
 
 #### Where tests go
 
-- A test crosses the seam a caller crosses: a pure crate's public functions, or the binary's arguments, stdout and exit code. One that reaches a private part, or breaks on a refactor that kept behaviour, tests past the interface: move it to the seam.
-- Run the real binary, the one cargo built for the test at `env!("CARGO_BIN_EXE_<name>")`, with std's `Command`; assert its JSON and its exit code.
-- An expected value comes from outside the code: a literal worked by hand, the spec's example, the other CLI's real output. A `proptest` states a property (a round trip, an order, a bound); one that recomputes the answer the code's way passes by construction.
+- A test crosses the seam a caller crosses: a pure package's public functions, or the binary's arguments, stdout and exit code. One that reaches a private part, or breaks on a refactor that kept behaviour, tests past the interface: move it to the seam.
+- Run the real binary, the one built for the test, as a process; assert its JSON and its exit code.
+- An expected value comes from outside the code: a literal worked by hand, the spec's example, the other CLI's real output. A property test states a property (a round trip, an order, a bound); one that recomputes the answer the code's way passes by construction.
 - A refusal has a test asserting its fix; a write, one that runs it twice, one that kills it midway, and, where it locks, one of many processes at once.
 - With `serve` the gate runs the binary's tests twice: in the process, and against one server on one store, in parallel ([serve](help:serve)). So no test counts on a store of its own: it writes values no other test writes, and reads back the ids it was answered, never ids from 1 or an empty list. That server, and each command the gate runs to issue the tests' credentials, runs with `HOME` an empty directory of the gate's own, so nothing installed for whoever runs the gate (a LaunchAgent, a config file) reaches its answers.
 - Where the tool can check something of its own repo (its README), the gate runs it there.
 
 #### Stand-ins
 
-- Stand in for each external CLI with a cargo example placed first on `PATH` (or a script, where the tool's siblings use one). Its state is one JSON file; it records calls and injects failures.
+- Stand in for each external CLI with a program of the tool's repository placed first on `PATH` (or a script, where the tool's siblings use one). Its state is one JSON file; it records calls and injects failures.
 - Stand-ins and real code share the same constants.
 - Run under `env_clear` with only its own directory on `PATH`, a script stand-in has no coreutils: it reads stdin with the shell's `read`, or the test adds `/bin`.
-- That stand-in, a temp directory, and the clock and seed passed in are the only fakes; a crate of your own runs as it is.
-- A stand-in is as awkward as the real system where the tool depends on it: unique ids, pages, an order its docs do not promise. What the tool relies on (an order, a filter) it does itself in a pure crate, and the stand-in serves out of order to prove it.
+- That stand-in, a temp directory, and the clock and seed passed in are the only fakes; a package of your own runs as it is.
+- A stand-in is as awkward as the real system where the tool depends on it: unique ids, pages, an order its docs do not promise. What the tool relies on (an order, a filter) it does itself in a pure package, and the stand-in serves out of order to prove it.
 - A stand-in for a metered system (a budget of requests an hour or a day, reads, writes, money) carries a table of what each call costs, measured on the real system, in one place the tests and the docs both read, and sums what each run spends. Each command's test asserts what it spent beside the calls it made, and a test writes the repo's `docs/budget.md` (command, calls, each cost) and fails when the file differs, so the gate fails a change that spends more without the table saying so. A batch call the real system offers is used, and its row shows it.
 
 #### Fixtures
 
-- A fixture that is itself a cargo project carries its own empty `[workspace]` table and committed `Cargo.lock`, and runs from a copy under `std::env::temp_dir()`, its target dir there too: in the source tree it joins the enclosing workspace and leaves build output, and under `target/` a walker honouring `.gitignore` never sees it.
+- A fixture that is itself a project of the build tool stands alone, its dependencies locked, and runs from a copy under the system's temp dir, its build output there too: in the source tree it joins the enclosing project and leaves build output, and under the build directory a walker honouring `.gitignore` never sees it.
 - A fixture git repo inside the source tree finds the enclosing repo and the user's config: its test sets `GIT_CEILING_DIRECTORIES` to the fixture's parent, `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`.
 
 #### Red, green, refactor
 
 - One behaviour per cycle, a tracer bullet: one failing test at one seam, the least code that passes it, then the next. Tests written all ahead test a shape you imagined.
-- Red is seen, not assumed: run it and read it fail on its own assertion, not on a compile error or a missing stand-in. Where the test or check already exists, break the code or its input once (a constant, a format width, a scratch copy of a file it reads) and watch that one go red, naming what you broke. In a pure crate the red may be a refinement Flux refuses ([flux](help:flux)).
+- Red is seen, not assumed: run it and read it fail on its own assertion, not on a compile error or a missing stand-in. Where the test or check already exists, break the code or its input once (a constant, a format width, a scratch copy of a file it reads) and watch that one go red, naming what you broke. In a pure package the red may be a refinement the prover refuses ([the prover](help:flux)).
 - Refactor only on green, with the tests as they are; the gate runs after.
+
+#### In Rust
+
+- The real binary is the one cargo built for the test, at `env!("CARGO_BIN_EXE_<name>")`, run with std's `Command`.
+- A property test is a `proptest`.
+- A stand-in is a cargo example of the tool's own.
+- A fixture that is itself a cargo project carries its own empty `[workspace]` table and committed `Cargo.lock`, and runs from a copy under `std::env::temp_dir()`, its target dir there too: under `target/` a walker never sees it.
+- In a pure crate the red may be a refinement Flux refuses.
 
 ### `agent-cli help diagnose`
 
 When a tool is reported broken, build the loop before any theory: one command that goes red on the symptom.
 
-- First one command, already run, that goes red on the symptom as reported (its JSON key, its exit code, a stand-in's recorded call), the same each run, in seconds, unattended: a failing test, the binary on a fixture input, a `proptest`, or `git bisect run` when it once worked. Reading source for a cause before that command exists is the failure the loop prevents.
+- First one command, already run, that goes red on the symptom as reported (its JSON key, its exit code, a stand-in's recorded call), the same each run, in seconds, unattended: a failing test, the binary on a fixture input, a property test, or `git bisect run` when it once worked. Reading source for a cause before that command exists is the failure the loop prevents.
 - A failure that comes and goes: pin the clock and seed passed in, loop it, run it in parallel, until it goes red often enough to chase. With no loop after trying, say so, naming what you tried.
-- Minimise: cut the input, the flags and the stand-in's state one at a time, rerunning the loop after each cut, until every part left is needed for red; for a property, `proptest`'s shrinking does it.
+- Minimise: cut the input, the flags and the stand-in's state one at a time, rerunning the loop after each cut, until every part left is needed for red; for a property, its test's shrinking does it.
 - Rank three to five causes, each with what it predicts, and test them in order, one change at a time. A probe writes to stderr under one tag, never to stdout, whose one JSON object it would break.
 - The minimised repro becomes the regression test at the seam where the bug happens, red before the fix and green after; then the first loop runs again. Where no seam reaches it, that is the finding: the change says so, never a test faked nearby.
 - Done when the first loop is green, the regression test is in, a search for the probe's tag finds nothing, and the change names the cause found.
+
+#### In Rust
+
+- A property test is a `proptest`, and its shrinking minimises a property's input.
 
 ### `agent-cli help gate`
 
 One `gate.sh` is the definition of "may land", the same wherever it runs.
 
-In a private repository, that is only the machine the change is made on. It runs `cargo fmt --check`, `./verify.sh`, `clippy -D warnings`, for a released tool `packaging/release.sh check`, which compiles the workspace for Linux and Windows on the release's toolchain ([release](help:release)), then the fits: `docfit check`, `truefit contract`, and `slimfit check`, which runs the tests with `cargo nextest run` and holds them to its baseline. It runs on the nightly the installed flux-toolchain names ([flux](help:flux)) and trusts nobody's `PATH`.
+In a private repository, that is only the machine the change is made on. It runs the formatter's check, the verify script, which runs the prover ([the prover](help:flux)), the linter with every warning an error, for a released tool the release's check, which compiles the all-in-one build for Linux and Windows on the release's toolchain ([release](help:release)), then the fits: `docfit check`, `truefit contract`, and `slimfit check`, which runs the tests and holds them to its baseline. It runs on the compiler the installed prover's toolchain names ([the prover](help:flux)) and trusts nobody's `PATH`.
 
-- Flux runs alone, before the tests: beside them it shares the cores, and its time measures them.
-- `./verify.sh` runs Flux with `FLUXFLAGS="-Ftimings -Ffixpoint-timeout=20 -Fcatch-bugs"`, so a run by hand checks what the gate checks: a solver query past twenty seconds fails the gate naming its function, every slow one is named in one run, and the slowest are reported. No limit on the whole run: one cut short names nothing.
+- The prover runs alone, before the tests: beside them it shares the cores, and its time measures them.
+- The verify script runs the prover with its flags, so a run by hand checks what the gate checks: a solver query past twenty seconds fails the gate naming its function, every slow one is named in one run, and the slowest are reported. No limit on the whole run: one cut short names nothing.
+
+#### In Rust
+
+`gate.sh` runs `cargo fmt --check`, `./verify.sh`, `clippy -D warnings`, for a released tool `packaging/release.sh check`, then the fits, `slimfit check` running the tests with `cargo nextest run`. It runs on the nightly the installed flux-toolchain names, and `./verify.sh` runs Flux with `FLUXFLAGS="-Ftimings -Ffixpoint-timeout=20 -Fcatch-bugs"`.
 
 ### `agent-cli help release`
 
@@ -834,16 +1005,22 @@ Module and interface comments: see the skill `comments-first`.
 
 Check each of these before a tool ships.
 
-- [ ] No pure crate does I/O; Flux says `0 trusted; 0 ignored`
-- [ ] Each pure crate refines the tool's own decisions, each refinement seen to refuse a broken body, past the trip-ups [flux](help:flux) names
+- [ ] No pure package does I/O; the prover says none is trusted, none ignored
+- [ ] Each pure package refines the tool's own decisions, each refinement seen to refuse a broken body, past the trip-ups [the prover](help:flux) names
 - [ ] One JSON object per command; failure is `{"error"}` and non-zero
 - [ ] An agent that never saw the tool runs its first command from `--help` and that command's `--help` alone
-- [ ] `agent_help::check` passes in a test, and help names nothing the reader cannot open
+- [ ] The help library's `check` passes in a test, and help names nothing the reader cannot open
 - [ ] Every error carries the line that fixes it
 - [ ] Killing it mid-run and running it again loses nothing
 - [ ] Running a write's `undo` restores the world as it was before the write, and no `undo` line carries a secret value
 - [ ] Every command is a `Request` answered by `handle`; run locally and through `serve`, it answers the same JSON and exit code
 - [ ] Each command's help says which machine it reads, and, with `jobs` or `stream`, whether it is a job or a stream
 - [ ] `agent-cli doctor` finds no drift, or each departure is declared in `agent-cli.toml`
-- [ ] `packaging/release.sh build`, run on a Mac at the tag's commit, builds all five platforms, and the tap's release workflow publishes them
+- [ ] The release build, run on a Mac at the tag's commit, builds all five platforms, and the tap's release workflow publishes them
 - [ ] The installed `--version` equals the tag
+
+#### In Rust
+
+- [ ] Flux says `0 trusted; 0 ignored`
+- [ ] `agent_help::check` passes in a test
+- [ ] `packaging/release.sh build` is the release build

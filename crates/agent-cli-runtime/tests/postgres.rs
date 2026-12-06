@@ -1,7 +1,7 @@
-//! The Postgres store, each test on a throwaway cluster of its own: initdb
-//! into a temp dir, started on a unix socket there, stopped and removed when
-//! the test ends. The Postgres it runs is the one `tests/postgres.sh` of the
-//! repo names.
+//! The Postgres store, each test on a throwaway cluster of its own: a copy
+//! of a cached initdb in a temp dir, started on a unix socket there, stopped
+//! and removed when the test ends. The Postgres it runs is the one
+//! `tests/postgres.sh` of the repo names.
 
 mod cluster;
 
@@ -362,5 +362,62 @@ fn segments() -> std::collections::HashMap<String, u32> {
             (columns.first() == Some(&"m"))
                 .then(|| (columns[1].to_owned(), columns[6].parse().unwrap()))
         })
+        .collect()
+}
+
+/// A cluster starts from a copy of a template data directory, initdb'd once
+/// per host and Postgres version into the user's cache: a second start
+/// copies what the first one left there instead of running initdb.
+#[test]
+fn a_cluster_starts_from_a_copy_of_the_cached_template() {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/postgres.sh");
+    let base = std::env::temp_dir().join(format!("acr-pg-{}-tpl", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let cache = base.join("cache");
+    let start = |name: &str| {
+        let started = Command::new("sh")
+            .arg(&script)
+            .arg("start")
+            .arg(base.join(name))
+            .env("XDG_CACHE_HOME", &cache)
+            .output()
+            .unwrap();
+        assert!(started.status.success(), "{started:?}");
+    };
+    let stop = |name: &str| {
+        let stopped = Command::new("sh")
+            .arg(&script)
+            .arg("stop")
+            .arg(base.join(name))
+            .status()
+            .unwrap();
+        assert!(stopped.success());
+    };
+    start("a");
+    let templates = data_dirs(&cache);
+    assert_eq!(templates.len(), 1, "{templates:?}");
+    std::fs::write(templates[0].join("planted"), "").unwrap();
+    start("b");
+    let cloned = base.join("b/data/planted").exists();
+    stop("a");
+    stop("b");
+    let _ = std::fs::remove_dir_all(&base);
+    assert!(
+        cloned,
+        "the second cluster was not copied from the template"
+    );
+}
+
+/// The data directories under `dir`: those holding a `PG_VERSION`.
+fn data_dirs(dir: &Path) -> Vec<std::path::PathBuf> {
+    if dir.join("PG_VERSION").is_file() {
+        return vec![dir.to_path_buf()];
+    }
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .flat_map(|entry| data_dirs(&entry.path()))
         .collect()
 }

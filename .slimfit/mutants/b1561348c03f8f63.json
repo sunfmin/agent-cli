@@ -1,0 +1,16 @@
+{
+  "tree": "aa1ac7c0b393b4a31fd2518acc945dd337997373+e818def632c84df3",
+  "picker": "codex:01a24afa-49f8-7270-8f37-ce0969582859:default",
+  "author": "claude-code:bd37a83a-b606-50da-bb27-01fe15f7eb27:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:568:50: replace || with && in unlogged",
+        "why": "The fixtures use standalone `fn` tokens, so they may miss a false function boundary at `fn ` inside an identifier such as `helper_fn`.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 59
+}
