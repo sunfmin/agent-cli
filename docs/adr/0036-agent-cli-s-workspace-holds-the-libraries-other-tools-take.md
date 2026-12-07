@@ -12,4 +12,4 @@ So agent-cli departs from `crates`, declared in its `agent-cli.toml`: the worksp
 
 ## Consequences
 
-A departure silences the whole rule here: `doctor` no longer says when agent-cli's `src/main.rs` grows past its one call, or when another effect library crate joins the workspace. Other tools are held to `crates` as before.
+A departure silences the whole rule here: `doctor` no longer says when `crates/agent-cli/src/main.rs` grows past its one call, or when another effect library crate joins the workspace. Other tools are held to `crates` as before.
