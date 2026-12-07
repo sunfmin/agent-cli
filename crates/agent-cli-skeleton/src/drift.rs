@@ -334,13 +334,18 @@ fn arm(line: &str, mode: &str) -> bool {
 /// of its own, not a comment: `check` the whole word, so `check-tag` is
 /// another mode.
 fn unchecked(gate: &str) -> Option<Drift> {
+    const CHECK: &str = "release.sh check";
     let runs = gate.lines().any(|line| {
         let line = line.trim_start();
         !line.starts_with('#')
-            && line.match_indices("release.sh check").any(|(at, run)| {
-                line[at + run.len()..].chars().next().is_none_or(|next| {
-                    next.is_whitespace() || [';', '&', '|', '>', '<'].contains(&next)
-                })
+            && line.match_indices(CHECK).any(|(at, _)| {
+                line.get(at..)
+                    .and_then(|from| from.strip_prefix(CHECK))
+                    .is_some_and(|rest| {
+                        rest.chars().next().is_none_or(|next| {
+                            next.is_whitespace() || [';', '&', '|', '>', '<'].contains(&next)
+                        })
+                    })
             })
     });
     (!runs).then(|| {
