@@ -3,6 +3,8 @@
 //! behind the same authenticator, logged with its request's id, and
 //! drained on SIGTERM as a command is.
 
+mod stop;
+
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
@@ -17,7 +19,7 @@ use serde_json::{Value, json};
 /// How long a test waits for what it waits for.
 const UNTIL: Duration = Duration::from_secs(10);
 
-/// A served copy of `pages`, killed when dropped, its hold directory
+/// A served copy of `pages`, stopped when dropped, its hold directory
 /// removed.
 struct Served {
     child: Child,
@@ -27,8 +29,7 @@ struct Served {
 
 impl Drop for Served {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        stop::stop(&mut self.child);
         let _ = std::fs::remove_dir_all(&self.hold);
     }
 }
@@ -156,15 +157,23 @@ fn a_page_and_a_command_are_answered_on_one_kept_alive_connection_in_either_orde
         serde_json::from_str::<Value>(&ping.body).unwrap(),
         json!({"pong": true})
     );
-    // A form's `POST`, its body read by the page, and its headers answered.
-    let posted = send(&mut connection, "POST", "/form", &[ADA], "name=ada");
+    // A form's `POST`, its headers and body read by the page, and the page's
+    // headers answered.
+    let referer = ("Referer", "/?tab=1");
+    let posted = send(
+        &mut connection,
+        "POST",
+        "/form",
+        &[ADA, referer],
+        "name=ada",
+    );
     assert_eq!(
         (
             posted.status,
             posted.body.as_str(),
             posted.header("Location")
         ),
-        (303, "name=ada", Some("/"))
+        (303, "name=ada", Some("/?tab=1"))
     );
     // A `HEAD` is answered the head alone, its length the `GET`'s.
     let head = send(&mut connection, "HEAD", "/?tab=1", &[ADA], "");
@@ -196,16 +205,6 @@ fn a_page_is_answered_only_to_a_caller_the_authenticator_knows_or_on_an_open_pat
     );
 }
 
-/// Sends the served copy SIGTERM, as a container being stopped is.
-#[cfg(unix)]
-fn terminate(served: &Served) {
-    let sent = Command::new("kill")
-        .args(["-TERM", &served.child.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(sent.success());
-}
-
 /// Waits, at most [`UNTIL`], until the served copy ends: its exit status.
 #[cfg(unix)]
 fn ended(served: &mut Served) -> ExitStatus {
@@ -228,7 +227,7 @@ fn a_page_s_request_is_logged_with_its_id_and_answered_it() {
     let answer = send(&mut connection, "GET", "/", &[ADA, id], "");
     assert_eq!(answer.header("X-Request-Id"), Some("page-1"));
     drop(connection);
-    terminate(&served);
+    assert!(stop::terminate(&served.child));
     assert!(ended(&mut served).success());
     let mut stderr = String::new();
     served
@@ -269,7 +268,7 @@ fn sent_sigterm_a_server_answers_the_page_it_is_answering_refuses_the_next_and_e
         assert!(start.elapsed() < UNTIL, "the page was never reached");
         thread::sleep(Duration::from_millis(10));
     }
-    terminate(&served);
+    assert!(stop::terminate(&served.child));
     while TcpStream::connect(&served.address).is_ok() {
         assert!(start.elapsed() < UNTIL, "it still takes new connections");
         thread::sleep(Duration::from_millis(10));

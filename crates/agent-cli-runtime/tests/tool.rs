@@ -7,6 +7,7 @@
 //! jobs runs twice, on SQLite and on Postgres, a cluster of its own.
 
 mod cluster;
+mod stop;
 
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -111,7 +112,7 @@ fn notes_on(store: &str, args: &[&str]) -> (Value, u8) {
     (answer, u8::try_from(output.status.code().unwrap()).unwrap())
 }
 
-/// A served copy of `notes`, killed when dropped.
+/// A served copy of `notes`, stopped when dropped.
 struct Served {
     child: Child,
     url: String,
@@ -121,8 +122,7 @@ struct Served {
 
 impl Drop for Served {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        stop::stop(&mut self.child);
     }
 }
 
@@ -1265,16 +1265,6 @@ fn ready_only_while_its_store_answers(db: &Db) {
     assert_eq!(get(&server.url, "/healthz"), live);
 }
 
-/// Sends the served copy SIGTERM, as a container being stopped is.
-#[cfg(unix)]
-fn terminate(server: &Served) {
-    let sent = Command::new("kill")
-        .args(["-TERM", &server.child.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(sent.success());
-}
-
 #[cfg(unix)]
 /// Waits, at most `within`, until the served copy ends: its exit status
 /// and how long it took.
@@ -1308,7 +1298,7 @@ fn sent_sigterm_a_server_answers_what_it_is_answering_refuses_the_next_and_ends(
     let hold = Hold::steps(&[0]);
     let import = import_held(&server, &hold);
     hold.reached(0);
-    terminate(&server);
+    assert!(stop::terminate(&server.child));
     let address = server.url.trim_start_matches("http://").to_owned();
     let start = Instant::now();
     while std::net::TcpStream::connect(&address).is_ok() {
@@ -1333,7 +1323,7 @@ fn sent_sigterm_a_server_ends_within_its_drain_bound_a_request_that_does_not() {
     let hold = Hold::steps(&[0]);
     let import = import_held(&server, &hold);
     hold.reached(0);
-    terminate(&server);
+    assert!(stop::terminate(&server.child));
     let (status, took) = ended(&mut server, UNTIL);
     assert!(status.success(), "{status}");
     assert!(took >= Duration::from_millis(300), "it ended in {took:?}");

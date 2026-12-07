@@ -64,9 +64,11 @@ fn page(hold: &Path, call: &Call<String>, page: &mut Page<'_>) -> Reply {
             format!("<p>{} at {}</p>", call.identity, page.target()),
         ),
         ("POST", "/form") => {
+            // Back to the page the form was on.
+            let from = page.headers().get("Referer").unwrap_or("/").to_owned();
             let mut body = String::new();
             page.body().read_to_string(&mut body).unwrap();
-            Reply::new(303, html, body).header("Location", "/")
+            Reply::new(303, html, body).header("Location", &from)
         }
         ("GET", "/held") => {
             std::fs::write(hold.join("reached"), "").unwrap();
