@@ -363,6 +363,8 @@ mod http {
         });
         // A client that left has no one to end the body for.
         let _ = output.finish();
+        drop(input);
+        request.linger();
         200
     }
 

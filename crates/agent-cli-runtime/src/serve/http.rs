@@ -4,15 +4,20 @@
 
 use std::{
     io::{self, BufRead, BufReader, ErrorKind, Read, Write},
-    net::{SocketAddr, TcpStream},
+    net::{Shutdown, SocketAddr, TcpStream},
     sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use super::Headers;
 
 /// The most bytes a request's line and headers may be together.
 const HEAD_MAX: u64 = 64 * 1024;
+
+/// How long an answer written as chunks waits, once written, for its
+/// client to end the rest of the request's body or close: one that sends
+/// on, a terminal's stdin that never ends, is not waited for past it.
+const LINGER: Duration = Duration::from_secs(5);
 
 /// What a request says before its body.
 struct Head {
@@ -230,7 +235,8 @@ impl<'c> Request<'c> {
 
     /// Answers the head of a body written as chunks by its caller, under
     /// `status` with `headers`, the body's reader and the writer of the
-    /// chunks beside it: the connection ends after it.
+    /// chunks beside it: the connection ends after it, once
+    /// [`Request::linger`] has ended the answer.
     pub(crate) fn chunked(
         &mut self,
         status: u16,
@@ -240,6 +246,31 @@ impl<'c> Request<'c> {
         let head = self.head(status, headers, &[("Transfer-Encoding", "chunked")]);
         let _ = self.writer.write_all(head.as_bytes());
         (&mut self.body, self.writer)
+    }
+
+    /// Ends the answer [`Request::chunked`] began, its last chunk written:
+    /// the connection's writing half is shut, so the client reads all of
+    /// the answer, then what is left of the body is read and dropped, until
+    /// the client ends it or closes, or [`LINGER`] has passed. A connection
+    /// closed with bytes of the body unread in it is reset, and the client
+    /// loses what of the answer it had not read yet.
+    pub(crate) fn linger(&mut self) {
+        // A client that left has nothing more to send.
+        let _ = self.writer.shutdown(Shutdown::Write);
+        let deadline = Instant::now() + LINGER;
+        let mut dropped = [0; 8 * 1024];
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() || self.writer.set_read_timeout(Some(left)).is_err() {
+                return;
+            }
+            match self.body.read(&mut dropped) {
+                Ok(0) => return,
+                Ok(_) => {}
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(_) => return,
+            }
+        }
     }
 
     /// The head of an answer under `status`, with `headers` and `framing`,
