@@ -18,6 +18,7 @@ extern crate flux_alloc;
 extern crate flux_core;
 
 pub mod align;
+mod crates;
 mod diff;
 pub mod drift;
 pub mod generated;

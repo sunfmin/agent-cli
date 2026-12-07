@@ -7,7 +7,7 @@
 
 use crate::{
     Capability, Fault, File, Finding, History, Name, Pins, Plan, Refusal, Shape, Tree, VERSION,
-    capabilities, diff, drift, files, generated,
+    capabilities, crates, diff, drift, files, generated,
     generated::State,
     headed,
     record::{self, Record, Release},
@@ -126,7 +126,7 @@ pub(crate) fn described(
     let name = record
         .name
         .as_deref()
-        .or_else(|| first_member(&manifest))
+        .or_else(|| crates::first_member(&manifest))
         .and_then(Name::parse)
         .map(|name| String::from(name.0));
     if name.is_none() {
@@ -144,19 +144,12 @@ pub(crate) fn described(
             name,
             record,
             chosen,
-            cluster: drift::manifests(tree)
+            cluster: crates::read(tree)
                 .iter()
-                .any(|(_, manifest)| drift::clustered(manifest)),
+                .any(|krate| crates::clustered(&krate.manifest)),
         }),
         _ => Err(faults),
     }
-}
-
-/// The first workspace member of `manifest`, `crates/<name>`, as its name.
-pub(crate) fn first_member(manifest: &str) -> Option<&str> {
-    let (_, members) = manifest.split_once("members = [")?;
-    let (_, rest) = members.split_once("\"crates/")?;
-    rest.split_once('"').map(|(name, _)| name)
 }
 
 /// What each file of the skeleton is in `tree`, for `tool` with `now` chosen,
@@ -412,7 +405,7 @@ pub fn align(
             }
         }
     }
-    for drift in drift::pins(tree, &generated, pins)
+    for drift in drift::pins(&crates::read(tree), &generated, pins)
         .into_iter()
         .chain(workspace)
     {
