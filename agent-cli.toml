@@ -3,3 +3,8 @@
 name = "agent-cli"
 with = []
 release = true
+
+# The workspace also holds the libraries other tools take.
+[[departure]]
+rule = "crates"
+adr = "docs/adr/0036-agent-cli-s-workspace-holds-the-libraries-other-tools-take.md"
