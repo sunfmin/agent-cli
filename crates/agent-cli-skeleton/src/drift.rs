@@ -2459,6 +2459,21 @@ mod tests {
             .unwrap();
             let mut files = made.files;
             assert_eq!(release_drift(&files), Vec::<String>::new(), "{with:?}");
+            // The tool's own release.sh is checked beside the skeleton's
+            // other files, which stay generated.
+            let mut mixed = files.clone();
+            for file in &mut mixed {
+                if file.path == RELEASE {
+                    file.contents = String::from("#!/bin/sh\ncargo build --release\n");
+                }
+            }
+            let mut expected = vec![String::from(
+                "packaging/release.sh: packaging/release.sh answers no mode `build`, `check`",
+            )];
+            if with.iter().any(|it| it == "serve") {
+                expected[0].push_str(", `serves`");
+            }
+            assert_eq!(release_drift(&mixed), expected, "{with:?}, mixed");
             for file in &mut files {
                 if file.path == "gate.sh" || file.path == RELEASE {
                     let (state, body) = generated::state(&file.contents);

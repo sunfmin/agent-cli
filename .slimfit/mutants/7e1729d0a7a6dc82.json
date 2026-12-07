@@ -1,0 +1,16 @@
+{
+  "tree": "8d681a0bcac90b6c3f3a4142db0a9017d39ca9fb+9690a45bf4c2d6a6",
+  "picker": "codex:01a24e35-01b0-79a0-9c34-7965d5c118ae:default",
+  "author": "claude-code:c4e524b9-08ce-5f4b-856e-ce9c812779be:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:277:74: replace == with != in released",
+        "why": "An unrelated generated file can suppress findings for a tool-owned script. The mixed-ownership skeleton fixture uses compliant scripts, so it may miss the skipped checks.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 84
+}
