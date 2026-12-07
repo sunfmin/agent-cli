@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**Tests against a container or a shared server**: a host would need docker or an account; a cluster per test needs only the Postgres binaries and takes under a second.",
+  "source": "docs/adr/0021-the-runtime-has-a-postgres-store-beside-sqlite-a-tool-chooses-one.md:16",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

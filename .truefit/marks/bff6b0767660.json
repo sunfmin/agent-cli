@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "TAOUP asks it of every install, that `uninstall` \"should completely and perfectly reverse a make install\" (ch.",
+  "source": "docs/adr/0020-every-write-answers-its-undo-or-says-it-is-irreversible.md:3",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}

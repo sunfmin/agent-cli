@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 15104,
-      "test_lines": 16240,
+      "test_lines": 16270,
       "tests": 379,
       "failures": 0,
       "test_seconds": 1.341,
-      "covered_lines": 8826,
+      "covered_lines": 8829,
       "uncovered_lines": 27
     }
   },
@@ -17,6 +17,42 @@
       "test": "agent-cli::binary::version_answers_the_stamped_version",
       "hash": "3e5d1fcfd92a9171",
       "reason": "No assertion of it maps to help_answers_the_index_naming_every_topic: it checks --version and -V, which that test never runs. A merge saves no setup (each assertion is its own run of the binary) and would hide whether help or version broke."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::the_skeleton_is_formatted_for_the_shortest_and_the_longest_name",
+      "hash": "336cd6f2f8154bb9",
+      "reason": "Its assertion, that rustfmt leaves the Rust of every allowed set of capabilities as written for the shortest and the longest name, maps to none of the served gate's test, which makes one tool with one name and one set and stands in for cargo, so formats nothing. Its time is its cases, not a setup the two could share."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::add_answers_a_diff_for_each_file_the_tool_owns",
+      "hash": "2b0f3f95ac183d8c",
+      "reason": "It checks the diff beside each finding: the same with --dry-run, and applied, what new --with writes. add_writes_what_new_with_writes_and_never_the_tool_s_own checks no diff. The setups conflict: this one adds serve to a tool with db whose files are as new wrote them but the header, that one adds jobs to a bare tool, bringing db, with a file edited; add takes one capability."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::add_support_to_session_and_operators_writes_what_new_with_support_writes",
+      "hash": "4f80414bdffc3e3c",
+      "reason": "It checks that add support to a tool with session and operators writes the tree new --with support writes; the postgres tests compare no tree and choose none of these capabilities. No tool is shared, so a merge saves no run and would hide which capability's add broke."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::the_served_gate_runs_its_binary_in_a_home_of_its_own",
+      "hash": "5231dcc434c44dc9",
+      "reason": "It runs the written gate.sh and checks the HOME each served command gets; new_records_with_and_no_release_and_names_what_it_does_not_write runs no gate. The setups conflict: this one needs serve, session and operators and replaces verify.sh, that one checks the record of a tool with only stream and jobs."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::help_serve_names_the_skeleton_s_features_for_a_tool_made_by_hand",
+      "hash": "96f60b92f691ef18",
+      "reason": "It holds help serve to the skeleton's templates: the features, the refusal to build with no transport and the local call. the_skill_is_what_the_binary_writes compares help all with the committed skill, which agrees with itself when the templates move. A merge saves one 10 ms run and would hide which of the two drifted."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::an_unknown_argument_is_one_json_error",
+      "hash": "751d860631c8face",
+      "reason": "It checks that an argument the parser does not know is one JSON error naming it, with exit 1; a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40 passes only arguments the parser takes and checks only whether a name is refused. No setup is shared: each case is its own run of the binary."
     }
   ],
   "kept_spans": [
@@ -40,8 +76,8 @@
   ],
   "measured": {
     "rust": {
-      "uncovered_lines": 716,
-      "test_seconds": 135.16
+      "uncovered_lines": 713,
+      "test_seconds": 147.954
     }
   }
 }

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**`upgrade` merging into the tool's own files**: a three-way merge needs the file as the old skeleton wrote it, which only the headers' hash proves, and a merge an agent cannot see is worse than a finding it acts on.",
+  "source": "docs/adr/0014-a-file-of-the-skeleton-is-the-skeleton-s-while-its-header-s-hash-holds.md:18",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

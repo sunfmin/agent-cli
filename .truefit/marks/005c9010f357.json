@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "`jobs` still runs on SQLite only, and `agent-cli new` writes no tool with `postgres`: each is a change of its own after this one.",
+  "source": "docs/adr/0021-the-runtime-has-a-postgres-store-beside-sqlite-a-tool-chooses-one.md:20",
+  "why": "the state at that decision, ended by ADR 0022 (jobs in either store) and ADR 0024 (new writes a tool on Postgres)"
+}

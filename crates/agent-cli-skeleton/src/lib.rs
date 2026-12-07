@@ -610,21 +610,25 @@ fn filled(
     pins: &Pins,
 ) -> Vec<(String, String, Mode)> {
     let values = values(tool, chosen, shape, pins, VERSION);
-    let on = keeps(chosen, shape);
     let mut filled = Vec::new();
     for (path, _, template, mode) in TEMPLATES {
-        let kept = match mode {
-            Mode::Only(name) | Mode::Kept(name) => on(name),
-            Mode::Cluster => on(POSTGRES) || shape.cluster,
-            Mode::Own => !shape.in_repo,
-            Mode::Skeleton | Mode::Executable | Mode::Seed => true,
-        };
-        if !kept {
-            continue;
+        if has(chosen, shape, mode) {
+            filled.push((fill(path, &values), fill(template, &values), mode));
         }
-        filled.push((fill(path, &values), fill(template, &values), mode));
     }
     filled
+}
+
+/// Whether a tool choosing `chosen`, of `shape`, has a file written as
+/// `mode`.
+fn has(chosen: &[Capability], shape: Shape, mode: Mode) -> bool {
+    let on = keeps(chosen, shape);
+    match mode {
+        Mode::Only(name) | Mode::Kept(name) => on(name),
+        Mode::Cluster => on(POSTGRES) || shape.cluster,
+        Mode::Own => !shape.in_repo,
+        Mode::Skeleton | Mode::Executable | Mode::Seed => true,
+    }
 }
 
 /// Each placeholder of a template and its value, for `tool` choosing
@@ -701,8 +705,10 @@ fn sections_diff(
 ) -> Option<String> {
     let was = keeps(then, shape);
     let is = keeps(now, shape);
-    for (at, template, _) in filled(tool, then, shape, pins) {
-        if at == path {
+    let values = values(tool, then, shape, pins, VERSION);
+    for (at, _, template, mode) in TEMPLATES {
+        if has(then, shape, mode) && fill(at, &values) == path {
+            let template = fill(template, &values);
             return diff::unified(
                 path,
                 &text_lines(&template, &was),
@@ -1023,6 +1029,30 @@ mod tests {
         );
     }
 
+    /// What `with` and `more` choose, as `new` and `add` read them: none
+    /// when they are refused.
+    fn choice(with: &[Capability], more: Option<Capability>) -> Option<Vec<Capability>> {
+        let names = with.iter().chain(&more);
+        let names: Vec<String> = names.map(|(name, _)| name.to_string()).collect();
+        let mut faults = Vec::new();
+        let chosen = capabilities(&names, &mut faults);
+        faults.is_empty().then_some(chosen)
+    }
+
+    /// Every choice of capabilities a tool can have, each once: those that
+    /// bring no capability they lack.
+    fn choices() -> Vec<Vec<Capability>> {
+        let subsets = (0..1usize << CAPABILITIES.len()).map(|set| {
+            let bits = CAPABILITIES.iter().enumerate();
+            bits.filter(|(index, _)| set & (1 << index) != 0)
+                .map(|(_, capability)| *capability)
+                .collect()
+        });
+        subsets
+            .filter(|set: &Vec<_>| choice(set, None).as_ref() == Some(set))
+            .collect()
+    }
+
     /// Only `help openapi` and a store's changes read a JSON Schema, the
     /// changes for the personal marks they mask by: a tool with neither
     /// serve nor a store has no schemars in any crate, so it builds none for
@@ -1031,19 +1061,7 @@ mod tests {
     fn only_a_tool_with_serve_or_a_store_has_schemars() {
         let tool = Name("demo");
         let pins = Pins::current();
-        // A tool has one store: `db` and `postgres` together are refused;
-        // `session`, `operators` and `support` come with `serve` and a
-        // store, and `support` with `session` and `operators`.
-        let served = |set: u32| set & 224 == 0 || set & 7 > 4;
-        let supported = |set: u32| set & 128 == 0 || set & 96 == 96;
-        let valid = |set: &u32| set & 3 != 3 && served(*set) && supported(*set);
-        for set in (0..256u32).filter(valid) {
-            let chosen: Vec<_> = CAPABILITIES
-                .iter()
-                .enumerate()
-                .filter(|(index, _)| set & (1 << index) != 0)
-                .map(|(_, capability)| *capability)
-                .collect();
+        for chosen in choices() {
             let schema = chosen
                 .iter()
                 .any(|(name, _)| matches!(*name, "serve" | "db" | "postgres"));
@@ -1060,7 +1078,7 @@ mod tests {
                 if !schema {
                     assert!(
                         !file.contents.contains("schemars"),
-                        "{} with {set:08b}",
+                        "{} with {chosen:?}",
                         file.path
                     );
                 }
@@ -1072,7 +1090,7 @@ mod tests {
             assert_eq!(
                 core.contents.contains("derive(schemars::JsonSchema)"),
                 schema,
-                "{set:08b}"
+                "{chosen:?}"
             );
         }
     }
@@ -1117,10 +1135,10 @@ mod tests {
         new
     }
 
-    /// For every choice of capabilities and each one more, the diff of each
-    /// file but the seeds (which `add` never diffs) applied to what `new`
-    /// writes with the choice is what it writes with the one more too, and
-    /// there is a diff only where they differ:
+    /// For every choice a tool can have and each capability more, with those
+    /// it brings, the diff of each file but the seeds (which `add` never
+    /// diffs) applied to what `new` writes with the choice is what it writes
+    /// with the one more too, and there is a diff only where they differ:
     /// none for verify.sh, which has no section, and none for gate.sh when
     /// serve is chosen already and db is added. A file only the one more
     /// keeps `add` writes whole; a choice of both stores is none.
@@ -1128,36 +1146,31 @@ mod tests {
     fn a_capability_s_diff_applied_is_what_new_writes_with_it() {
         let tool = Name("demo");
         let pins = Pins::current();
-        let stores =
-            |set: &[Capability]| set.iter().filter(|(_, topic)| *topic == "database").count();
-        for set in 0..256u32 {
-            let then: Vec<_> = CAPABILITIES
+        let choices = choices();
+        for (release, in_repo) in [(true, false), (false, false), (false, true)] {
+            let shape = Shape {
+                release,
+                in_repo,
+                cluster: false,
+            };
+            // What `new` writes with each choice, written once.
+            let written: Vec<_> = choices
                 .iter()
-                .enumerate()
-                .filter(|(index, _)| set & (1 << index) != 0)
-                .map(|(_, capability)| *capability)
+                .map(|chosen| files(&tool, chosen, shape, &pins))
                 .collect();
-            for capability in CAPABILITIES.iter().filter(|c| !then.contains(c)) {
-                let now: Vec<_> = CAPABILITIES
-                    .iter()
-                    .filter(|c| then.contains(c) || *c == capability)
-                    .copied()
-                    .collect();
-                if stores(&now) > 1 {
-                    continue;
-                }
-                for (release, in_repo) in [(true, false), (false, false), (false, true)] {
-                    let shape = Shape {
-                        release,
-                        in_repo,
-                        cluster: false,
+            for (then, before) in choices.iter().zip(&written) {
+                for capability in CAPABILITIES.iter().filter(|c| !then.contains(c)) {
+                    let Some(now) = choice(then, Some(*capability)) else {
+                        continue;
                     };
-                    let before = files(&tool, &then, shape, &pins);
-                    let after = files(&tool, &now, shape, &pins);
+                    let after = choices.iter().position(|chosen| *chosen == now).unwrap();
                     for old in before.iter().filter(|old| !old.seed) {
-                        let new = after.iter().find(|new| new.path == old.path).unwrap();
-                        let diff = sections_diff(&tool, &then, &now, shape, &pins, &old.path);
-                        let at = format!("{} {then:?} + {capability:?}", old.path);
+                        let new = written[after]
+                            .iter()
+                            .find(|new| new.path == old.path)
+                            .unwrap();
+                        let diff = sections_diff(&tool, then, &now, shape, &pins, &old.path);
+                        let at = format!("{} {then:?} to {now:?}", old.path);
                         match diff {
                             Some(diff) => {
                                 assert_eq!(apply(&old.contents, &diff), new.contents, "{at}")

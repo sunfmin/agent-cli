@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**The plan's request only, not its answer**: a request confirmed after the world changed would run what nobody read; comparing the plan as JSON refuses it, `plan_changed`.",
+  "source": "docs/adr/0029-an-operator-holds-a-credential-of-a-role-and-every-write-is-audited.md:14",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

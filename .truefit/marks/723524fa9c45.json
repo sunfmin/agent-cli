@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**An integer `seq` for every store**: factum would keep its log twice, and its position is two numbers.",
+  "source": "docs/adr/0032-a-write-appends-its-changes-and-a-read-answers-its-cursor.md:16",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A tool's production backend runs as many `serve` processes behind a load balancer, each stateless, its data in Postgres (the owner, 2026-12-04: iMealAgent's backend runs on agent-cli's `serve`, scaled out). Behind one, a server needs four things the runtime gives every tool alike, so no tool writes them again:",
+  "source": "docs/adr/0025-a-server-behind-a-load-balancer-trusts-named-proxies-and-drains-on-sigterm.md:3",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}

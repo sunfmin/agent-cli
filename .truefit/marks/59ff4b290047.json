@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**The push called in the plan too, rolled back with it**: a plan could say how many devices it reaches, but every plan would run the tool's code, and a confirm would call it twice.",
+  "source": "docs/adr/0031-support-is-a-capability-its-help-the-contract-and-the-tool-pushes-a-reply.md:17",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

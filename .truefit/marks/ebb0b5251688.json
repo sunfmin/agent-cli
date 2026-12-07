@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**The runtime's `Cluster` carries the script**: refused in ADR 0024, since a tool's gate runs the script for its server; and it would leave every other headed file unread.",
+  "source": "docs/adr/0034-doctor-reads-a-tool-made-by-hand-s-headed-files-against-its-pins.md:10",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

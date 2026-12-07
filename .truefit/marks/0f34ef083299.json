@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "It would need a slimfit change before this repo's mutants could run, and every runner of cargo-mutants other than slimfit would still need to know the variable.",
+  "source": "docs/adr/0011-only-a-release-build-outside-git-must-name-its-commit.md:9",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

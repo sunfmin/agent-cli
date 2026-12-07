@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Changing the client later changes only `pg`'s inside.",
+  "source": "docs/adr/0021-the-runtime-has-a-postgres-store-beside-sqlite-a-tool-chooses-one.md:15",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

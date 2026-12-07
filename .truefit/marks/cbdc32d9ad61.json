@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**JWT through a library**: the format's choices (algorithms, headers) are attack surface a tool never uses; the runtime signs and verifies one shape, with one algorithm.",
+  "source": "docs/adr/0027-a-session-is-a-signed-access-token-and-a-rotated-refresh-token-in-the-store.md:17",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

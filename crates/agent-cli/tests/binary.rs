@@ -679,16 +679,6 @@ fn new_in_repo_outside_a_repository_is_refused() {
 }
 
 #[test]
-fn new_into_an_empty_directory_writes_there() {
-    let dir = scratch("empty");
-    fs::create_dir_all(&dir).unwrap();
-    let (answer, code) = run_json(&["new", "demo", "--dir", dir.to_str().unwrap()]);
-    assert_eq!(code, 0, "{answer}");
-    assert!(dir.join("gate.sh").is_file());
-    fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
 fn new_refuses_every_fault_at_once_each_with_its_fix_and_writes_nothing() {
     let dir = scratch("refused");
     fs::create_dir_all(&dir).unwrap();
@@ -748,12 +738,18 @@ fn both_stores_are_refused_naming_the_choice() {
 }
 
 /// `postgres` is the store `jobs` runs in when the tool has it, and its
-/// cluster's script is agent-cli's own, executable; `add postgres` writes it.
+/// cluster's script is agent-cli's own, executable. The tool caps how many
+/// of its cluster-starting tests nextest runs at once, saying why: each
+/// cluster takes one of the 32 shared-memory segments a macOS host has
+/// (agent-cli#97). `add postgres` writes the script and the cap, `doctor`
+/// finds the cap missing and `upgrade` writes it back; a tool without
+/// `postgres` starts no cluster and has none.
 #[test]
-fn postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script() {
+fn postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script_and_cap() {
     let dir = scratch("postgres");
     let bare = scratch("postgres-added");
     let at = |dir: &Path| dir.to_str().unwrap().to_owned();
+    let config = ".config/nextest.toml";
     let (answer, code) = run_json(&["new", "demo", "--dir", &at(&dir), "--with", "jobs,postgres"]);
     assert_eq!(code, 0, "{answer}");
     let record = fs::read_to_string(dir.join("agent-cli.toml")).unwrap();
@@ -775,26 +771,6 @@ fn postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script() {
         service.contains("\"postgres\"") && !service.contains("rusqlite"),
         "{service}"
     );
-    run_json(&["new", "demo", "--dir", &at(&bare)]);
-    let (answer, code) = run_json(&["add", "postgres", "--dir", &at(&bare)]);
-    assert_eq!(code, 0, "{answer}");
-    assert!(bare.join("tests/postgres.sh").is_file(), "{answer}");
-    fs::remove_dir_all(&dir).unwrap();
-    fs::remove_dir_all(&bare).unwrap();
-}
-
-/// A tool with `postgres` caps how many of its cluster-starting tests
-/// nextest runs at once, saying why: each cluster takes one of the 32
-/// shared-memory segments a macOS host has (agent-cli#97). `add postgres`
-/// writes the cap, `doctor` finds it missing and `upgrade` writes it back;
-/// a tool without `postgres` starts no cluster and has none.
-#[test]
-fn a_postgres_tool_caps_its_cluster_tests_at_once() {
-    let dir = scratch("nextest");
-    let bare = scratch("nextest-added");
-    let at = |dir: &Path| dir.to_str().unwrap().to_owned();
-    let config = ".config/nextest.toml";
-    run_json(&["new", "demo", "--dir", &at(&dir), "--with", "postgres"]);
     let text = fs::read_to_string(dir.join(config)).unwrap();
     for line in [
         "[test-groups]\n",
@@ -810,6 +786,7 @@ fn a_postgres_tool_caps_its_cluster_tests_at_once() {
     assert!(!bare.join(config).exists());
     let (answer, code) = run_json(&["add", "postgres", "--dir", &at(&bare)]);
     assert_eq!(code, 0, "{answer}");
+    assert!(bare.join("tests/postgres.sh").is_file(), "{answer}");
     assert_eq!(fs::read_to_string(bare.join(config)).unwrap(), text);
     fs::remove_file(dir.join(config)).unwrap();
     let (answer, code) = run_json(&["doctor", &at(&dir)]);

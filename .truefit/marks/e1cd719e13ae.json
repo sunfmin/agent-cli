@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**A secret's undo reading it on stdin**: its runner holds no copy; **always irreversible**: an agent stops where a sealed copy lets it act.",
+  "source": "docs/adr/0020-every-write-answers-its-undo-or-says-it-is-irreversible.md:17",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The output contract's root is McIlroy's maxim, which is about exactly this: \"Expect the output of every program to become the input to another, as yet unknown, program\" (BSTJ 57(6), 1978, Foreword; *The Art of Unix Programming*, ch.",
+  "source": "docs/adr/0017-a-command-reads-another-s-answer-as-its-own-type-stamped-and-strict.md:3",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}

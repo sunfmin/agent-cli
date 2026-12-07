@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**One cluster per gate run, its URL in `<NAME>_DB` for every test**: `slimfit init`, which `new` runs, runs the tests with no gate around them; and the rule of the database is a cluster per test.",
+  "source": "docs/adr/0024-new-writes-a-tool-on-postgres-and-the-gate-runs-its-sample.md:20",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

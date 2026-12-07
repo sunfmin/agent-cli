@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**The push as a callback after the commit**: a crash between the two sends a reply never pushed, or a push of a reply rolled back; a queue written in the transaction has neither.",
+  "source": "docs/adr/0031-support-is-a-capability-its-help-the-contract-and-the-tool-pushes-a-reply.md:16",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

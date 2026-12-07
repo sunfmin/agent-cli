@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The rules made every write idempotent, gave it `--dry-run`, and let the next run finish a killed one, but said nothing of how a write is taken back.",
+  "source": "docs/adr/0020-every-write-answers-its-undo-or-says-it-is-irreversible.md:3",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}

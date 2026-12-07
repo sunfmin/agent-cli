@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "`new` made only a repository of its own, so run in a subdirectory it made one repository inside another.",
+  "source": "docs/adr/0026-new-in-repo-writes-a-subdirectory-and-answers-the-root-s-lines.md:3",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}
