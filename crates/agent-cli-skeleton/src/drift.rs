@@ -7,10 +7,13 @@
 use crate::{
     Finding, History, Lacking, Pins, Tree, VERSION,
     align::{self, Kind, Surveyed},
+    crates::{self, Crate, dependencies, entries},
     generated,
-    lexed::{self, Piece},
+    lexed::{self, Source, identifiers, in_word},
     record::{self, Record, Release},
 };
+
+mod changes;
 
 /// Each rule `agent-cli doctor` checks, by the code its findings carry and a
 /// `[[departure]]` names.
@@ -136,13 +139,11 @@ impl Drift {
 pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drift> {
     let text = tree.read(record::PATH);
     let record = text.as_deref().map(record::parse).unwrap_or_default();
-    let manifest = tree.read("Cargo.toml").unwrap_or_default();
+    let crates = crates::read(tree);
     let name = record
         .name
         .clone()
-        .or_else(|| binary(tree))
-        .or_else(|| align::first_member(&manifest).map(String::from))
-        .or_else(|| package(&manifest))
+        .or_else(|| crates::tool_name(&crates))
         .unwrap_or_else(|| String::from("<name>"));
     let mut drifts = Vec::new();
     if text.is_none() {
@@ -157,7 +158,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
     }
     let departed = departures(tree, &record, &mut drifts);
     let generated = skeleton(tree, &record, pins, history, &mut drifts);
-    drifts.extend(self::pins(tree, &generated, pins));
+    drifts.extend(self::pins(&crates, &generated, pins));
     let gate = tree.read("gate.sh");
     if gate.is_none() {
         drifts.push(Drift::new(
@@ -170,11 +171,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
     if !generated.iter().any(|path| path == "gate.sh") {
         drifts.extend(gate.as_deref().and_then(|gate| nightly(gate, pins)));
     }
-    let manifests = manifests(tree);
-    let flux = manifests
-        .iter()
-        .any(|(_, text)| text.contains("[package.metadata.flux]"));
-    if !flux || tree.read("verify.sh").is_none() {
+    if !crates.iter().any(Crate::pure) || tree.read("verify.sh").is_none() {
         drifts.push(Drift::new(
             Rule::Flux,
             String::from("no pure crate is checked by Flux through verify.sh"),
@@ -184,8 +181,8 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
             &["verify.sh"],
         ));
     }
-    drifts.extend(unrefined(tree, &manifests));
-    drifts.extend(crates(tree, &manifests, &name));
+    drifts.extend(unrefined(tree, &crates));
+    drifts.extend(split(&crates, &name));
     for fit in FITS
         .into_iter()
         .filter(|fit| !(record.in_repo && AT_ROOT.contains(fit)))
@@ -199,9 +196,9 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
             ));
         }
     }
-    if !manifests
+    if !crates
         .iter()
-        .any(|(_, text)| text.contains("agent-help"))
+        .any(|krate| krate.manifest.contains("agent-help"))
     {
         drifts.push(Drift::new(
             Rule::Help,
@@ -236,12 +233,10 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
     if record.release != Release::Never {
         drifts.extend(released(tree, &record, gate.as_deref(), &generated));
     }
-    let code = tool_code(tree);
-    drifts.extend(unhandled(tree, &record, &manifests, &code));
+    let code = lexed::sources(tree);
+    drifts.extend(unhandled(&record, &crates, &code));
     drifts.extend(state(&code));
-    if stored(&record, &code) {
-        drifts.extend(unlogged(&code, &name));
-    }
+    drifts.extend(changes::drifts(&record, &code, &name));
     drifts.extend(raw_stdin(&code));
     drifts.extend(remotes(&code));
     drifts.retain(|drift| !departed.contains(&drift.rule));
@@ -384,59 +379,6 @@ fn nightly(gate: &str, pins: &Pins) -> Option<Drift> {
     ))
 }
 
-/// The name of the package `manifest` declares first.
-fn package(manifest: &str) -> Option<String> {
-    named(manifest, "[package]")
-}
-
-/// The `name` the first table headed `header` in `manifest` gives.
-fn named(manifest: &str, header: &str) -> Option<String> {
-    let (_, table) = manifest.split_once(header)?;
-    // The header's own line is left empty; the table ends at the next one.
-    for line in table.lines() {
-        let line = line.trim_start();
-        if line.starts_with('[') {
-            return None;
-        }
-        if line.starts_with("name") {
-            let (_, name) = line.split_once('"')?;
-            return name.split_once('"').map(|(name, _)| String::from(name));
-        }
-    }
-    None
-}
-
-/// The tool's binary, by the manifests' order: the first `[[bin]]`'s name,
-/// else the package that has `src/main.rs`; never a pure crate's, which
-/// has neither.
-fn binary(tree: &impl Tree) -> Option<String> {
-    let manifests = manifests(tree);
-    manifests
-        .iter()
-        .find_map(|(_, text)| named(text, "[[bin]]"))
-        .or_else(|| {
-            mains(tree, &manifests)
-                .into_iter()
-                .find_map(|(_, text, _)| package(text))
-        })
-}
-
-/// Each crate of `manifests` that has a `src/main.rs`: its directory, as
-/// its manifest's path less `Cargo.toml`, its manifest and its `main.rs`.
-fn mains<'a>(
-    tree: &impl Tree,
-    manifests: &'a [(String, String)],
-) -> Vec<(&'a str, &'a str, String)> {
-    manifests
-        .iter()
-        .filter_map(|(path, text)| {
-            let dir = path.strip_suffix("Cargo.toml").unwrap_or_default();
-            let main = tree.read(&format!("{dir}src/main.rs"))?;
-            Some((dir, text.as_str(), main))
-        })
-        .collect()
-}
-
 /// How a line of a pure crate opens a refinement: an attribute that states
 /// what Flux proves, not one that exempts a function from it.
 const REFINEMENTS: [&str; 4] = [
@@ -476,36 +418,15 @@ fn public_functions(text: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Each Rust file under `dir`, by path, with what it holds.
-fn sources(tree: &impl Tree, dir: String) -> Vec<(String, String)> {
-    let mut dirs = vec![dir];
-    let mut found = Vec::new();
-    while let Some(dir) = dirs.pop() {
-        for entry in tree.entries(&dir) {
-            let path = format!("{dir}/{entry}");
-            if !entry.ends_with(".rs") {
-                dirs.push(path);
-            } else if let Some(text) = tree.read(&path) {
-                found.push((path, text));
-            }
-        }
-    }
-    found.sort();
-    found
-}
-
-/// A drift for each pure crate of `manifests` whose every refinement is the
+/// A drift for each pure crate of `crates` whose every refinement is the
 /// skeleton's, naming its public functions that are not.
-fn unrefined(tree: &impl Tree, manifests: &[(String, String)]) -> Vec<Drift> {
+fn unrefined(tree: &impl Tree, crates: &[Crate]) -> Vec<Drift> {
     let skeleton = skeleton_core();
     let theirs = public_functions(skeleton);
     let mut drifts = Vec::new();
-    for (path, manifest) in manifests {
-        if !manifest.contains("[package.metadata.flux]") {
-            continue;
-        }
-        let dir = path.strip_suffix("Cargo.toml").unwrap_or_default();
-        let sources = sources(tree, format!("{dir}src"));
+    for krate in crates.iter().filter(|krate| krate.pure()) {
+        let dir = krate.dir.as_str();
+        let sources = lexed::files(tree, format!("{dir}src"));
         // Each of the skeleton's refinements is matched once: the same line
         // written again is the tool's.
         let mut skeleton_s: Vec<&str> = refinements(skeleton);
@@ -535,7 +456,7 @@ fn unrefined(tree: &impl Tree, manifests: &[(String, String)]) -> Vec<Drift> {
             [] => String::from("its only refinements are the skeleton's"),
             _ => format!("{} carry no refinement", functions.join(", ")),
         };
-        let name = package(manifest).unwrap_or_else(|| String::from(dir));
+        let name = krate.package().unwrap_or_else(|| String::from(dir));
         drifts.push(Drift::new(
             Rule::Refinement,
             format!("{name}, a pure crate, refines none of the tool's own decisions: {undecided}"),
@@ -553,9 +474,9 @@ fn unrefined(tree: &impl Tree, manifests: &[(String, String)]) -> Vec<Drift> {
 /// bool), a write, and builds no `undo` nor
 /// `irreversible` anywhere, or takes no `--dry-run` anywhere. What one write
 /// answers and takes is not read: one that keeps the rule hides another.
-fn state(code: &[(String, String)]) -> Vec<Drift> {
+fn state(code: &[Source]) -> Vec<Drift> {
     let (mut writes, mut undone, mut dry) = (Vec::new(), false, false);
-    for (path, code) in code {
+    for Source { path, code, .. } in code {
         let field = |line: &str| {
             let field = line.trim_start().trim_start_matches("pub ");
             field.starts_with("changed: bool")
@@ -620,7 +541,7 @@ fn answers_changed(code: &str) -> bool {
 /// `name: bool` anywhere (a parameter, a field) is shown a bool; a name the
 /// source never binds by `let` is not shown to be anything.
 fn bound_to_no_bool(code: &str, name: &str) -> bool {
-    let ident = !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+    let ident = !name.is_empty() && name.chars().all(in_word);
     if !ident || code.contains(&format!("{name}: bool")) {
         return false;
     }
@@ -651,136 +572,27 @@ fn bound_to_no_bool(code: &str, name: &str) -> bool {
     bound
 }
 
-/// Whether the tool has a store: `agent-cli.toml` records `db` or
-/// `postgres`, or a source of its `code`, comments and strings aside, opens
-/// the runtime's store or mounts `changes`. A driver in a manifest is none:
-/// the tool may be a client of another tool's store.
-fn stored(record: &Record, code: &[(String, String)]) -> bool {
-    record
-        .with
-        .iter()
-        .any(|with| matches!(with.as_str(), "db" | "postgres"))
-        || code.iter().any(|(_, code)| {
-            let code = lexed::blanked(&lexed::blanked(code, Piece::Comment), Piece::Literal);
-            opens_store(&code) || mounts_changes(&code)
-        })
-}
-
-/// Whether `code` names the runtime's store, `db::Store` or `pg::Store`,
-/// by its path or in a group of it (`db::{self, Store}`), `db` and `pg` each
-/// a whole identifier.
-fn opens_store(code: &str) -> bool {
-    let tight: String = code.split_whitespace().collect();
-    ["db::", "pg::"].iter().any(|module| {
-        tight.match_indices(module).any(|(at, _)| {
-            let before = tight[..at].chars().next_back();
-            if before.is_some_and(|c| c == '_' || c.is_alphanumeric()) {
-                return false;
-            }
-            let rest = tight[at..].strip_prefix(module).unwrap_or_default();
-            match rest.strip_prefix('{') {
-                Some(group) => {
-                    identifiers(group.split('}').next().unwrap_or_default()).contains(&"Store")
-                }
-                None => rest.strip_prefix("Store").is_some_and(|after| {
-                    !after.starts_with(|c: char| c == '_' || c.is_alphanumeric())
-                }),
-            }
-        })
-    })
-}
-
-/// Whether `code`, its literals blanked, mounts the `changes` command: names
-/// `ChangesCommand`, calls `Changes::answer`, or has a [`changes_variant`],
-/// the command a store of the tool's own mounts by hand.
-fn mounts_changes(code: &str) -> bool {
-    let tight: String = code.split_whitespace().collect();
-    identifiers(code).contains(&"ChangesCommand")
-        || tight.contains("Changes::answer")
-        || changes_variant(code)
-}
-
-/// The store drivers, `rusqlite` and `postgres`, that `manifest` takes.
-fn drivers(manifest: &str) -> Vec<&'static str> {
-    ["rusqlite", "postgres"]
-        .into_iter()
-        .filter(|driver| {
-            manifest.lines().any(|line| {
-                line.trim_start()
-                    .strip_prefix(driver)
-                    .is_some_and(|rest| rest.trim_start().starts_with(['=', '.']))
-            })
-        })
-        .collect()
-}
-
-/// Whether `manifest` takes agent-cli-runtime's feature `cluster`: in its
-/// inline table, over as many lines as it spans, or in a table of its own,
-/// `[dependencies.agent-cli-runtime]`. The runtime's own manifest, which
-/// takes itself for its tests, does not: its repository's `tests/postgres.sh`
-/// is the one `new` heads and writes, not a copy, and a header there would be
-/// written twice into every tool.
-pub(crate) fn clustered(manifest: &str) -> bool {
-    if package(manifest).as_deref() == Some("agent-cli-runtime") {
-        return false;
-    }
-    let mut within = false;
-    let mut open = false;
-    for line in manifest.lines().map(str::trim) {
-        if line.starts_with('[') && !open {
-            within = line.ends_with(".agent-cli-runtime]");
-            continue;
-        }
-        let entry = line
-            .strip_prefix("agent-cli-runtime")
-            .is_some_and(|rest| rest.trim_start().starts_with(['=', '.']));
-        if entry {
-            open = line.contains('{') && !line.contains('}');
-        } else if open {
-            open = !line.contains('}');
-        } else if !within {
-            continue;
-        }
-        if line.contains("\"cluster\"") && !line.starts_with('#') {
-            return true;
-        }
-    }
-    false
-}
-
-/// The drift of a workspace of `manifests` that keeps not the crates `agent-cli
+/// The drift of a workspace of `crates` that keeps not the crates `agent-cli
 /// help crates` asks: a binary crate (`src/main.rs`) with no effect library
 /// crate (`src/lib.rs`, no `src/main.rs`, not pure) apart from it, so the
 /// binary crate holds the effect code; more than one effect library crate;
 /// and each `src/main.rs` that declares a module or a function beside `main`,
 /// more than a call into a library. A tool with no binary crate is left to
 /// the other rules. `name` is the tool's, which the crate to add takes.
-fn crates(tree: &impl Tree, manifests: &[(String, String)], name: &str) -> Vec<Drift> {
-    let at = |dir: &str| match dir.trim_end_matches('/') {
+fn split(crates: &[Crate], name: &str) -> Vec<Drift> {
+    let at = |krate: &Crate| match krate.dir.trim_end_matches('/') {
         "" => String::from("."),
         dir => String::from(dir),
     };
-    let pure = |manifest: &str| manifest.contains("[package.metadata.flux]");
-    let binaries = mains(tree, manifests);
-    let binaries: Vec<_> = binaries
-        .iter()
-        .filter(|(_, manifest, _)| !pure(manifest))
-        .collect();
-    let Some((dir, manifest, _)) = binaries.first() else {
+    let Some(first) = crates.iter().find(|krate| krate.binary()) else {
         return Vec::new();
     };
-    let binary = package(manifest).unwrap_or_else(|| at(dir));
+    let binary = first.package().unwrap_or_else(|| at(first));
     let (mut dirs, mut effects) = (Vec::new(), Vec::new());
-    for (path, manifest) in manifests {
-        let dir = path.strip_suffix("Cargo.toml").unwrap_or_default();
-        let lib = |file: &str| tree.read(&format!("{dir}src/{file}")).is_some();
-        if let Some(krate) = package(manifest)
-            && !pure(manifest)
-            && lib("lib.rs")
-            && !lib("main.rs")
-        {
-            dirs.push(at(dir));
-            effects.push(krate);
+    for krate in crates.iter().filter(|krate| krate.effect()) {
+        if let Some(package) = krate.package() {
+            dirs.push(at(krate));
+            effects.push(package);
         }
     }
     let fix = |what: &str| {
@@ -793,7 +605,7 @@ fn crates(tree: &impl Tree, manifests: &[(String, String)], name: &str) -> Vec<D
     match effects.as_slice() {
         [] => {
             let service = format!("crates/{name}-service");
-            let taken = drivers(manifest);
+            let taken = first.drivers();
             let deps = match taken.as_slice() {
                 [] => String::new(),
                 _ => format!(", with its dependencies on {}", taken.join(", ")),
@@ -802,7 +614,7 @@ fn crates(tree: &impl Tree, manifests: &[(String, String)], name: &str) -> Vec<D
                 Rule::Crates,
                 format!("{binary}, the binary crate, holds the effect code: no library crate apart from it and the pure ones holds `handle`"),
                 fix(&format!("add {service}, as `agent-cli new` names it, the one effect library crate, holding `handle(Request) -> Answer`; move into it what of {binary} reads and changes the world (opens the store, runs programs){deps}, and leave {binary} the parse, the `Request`, the transport and the print of the `Answer`")),
-                &[&at(dir), &service],
+                &[&at(first), &service],
             ));
         }
         [_] => {}
@@ -820,12 +632,13 @@ fn crates(tree: &impl Tree, manifests: &[(String, String)], name: &str) -> Vec<D
             ));
         }
     }
-    for (dir, _, main) in binaries {
-        let code = lexed::blanked(&lexed::blanked(main, Piece::Comment), Piece::Literal);
+    for krate in crates.iter().filter(|krate| krate.binary()) {
+        let main = krate.main.as_deref().unwrap_or_default();
+        let code = lexed::bare(main);
         let words = identifiers(&code);
         let fns = words.iter().filter(|word| **word == "fn").count();
         if words.contains(&"mod") || fns != 1 {
-            let path = format!("{dir}src/main.rs");
+            let path = format!("{}src/main.rs", krate.dir);
             drifts.push(Drift::new(
                 Rule::Crates,
                 format!("{path} does more than call into a library: it declares modules or more than `main`"),
@@ -838,38 +651,22 @@ fn crates(tree: &impl Tree, manifests: &[(String, String)], name: &str) -> Vec<D
 }
 
 /// The one drift of `Rule::Handle`, naming each part of `code` that departs.
-fn unhandled<T: Tree>(
-    tree: &T,
-    record: &Record,
-    manifests: &[(String, String)],
-    code: &[(String, String)],
-) -> Option<Drift> {
-    let pure = |manifest: &str| manifest.contains("[package.metadata.flux]");
-    let mut binary = false;
-    for (_, manifest, _) in mains(tree, manifests) {
-        binary = binary || !pure(manifest);
-    }
-    if !binary {
+fn unhandled(record: &Record, crates: &[Crate], code: &[Source]) -> Option<Drift> {
+    if !crates.iter().any(Crate::binary) {
         return None;
     }
-    let (mut dirs, mut crates) = (Vec::new(), Vec::new());
-    for (path, manifest) in manifests {
-        if pure(manifest) {
-            let dir = path.strip_suffix("Cargo.toml").unwrap_or_default();
-            dirs.push(format!("{dir}src"));
-            crates.extend(package(manifest).map(|name| name.replace('-', "_")));
-        }
+    let (mut dirs, mut names) = (Vec::new(), Vec::new());
+    for krate in crates.iter().filter(|krate| krate.pure()) {
+        dirs.push(format!("{}src", krate.dir));
+        names.extend(krate.package().map(|name| name.replace('-', "_")));
     }
     let in_pure = |path: &str| dirs.iter().any(|dir| path.starts_with(&format!("{dir}/")));
     let with = |capability: &str| record.with.iter().any(|with| with == capability);
-    let (mut typed, mut handled, mut blanked) = (false, false, Vec::new());
-    for (path, text) in code {
-        let code = lexed::blanked(text, Piece::Literal);
-        typed = typed || in_pure(path) && typed_request(&code);
-        handled = handled || !in_pure(path) && handles_request(&code, &crates);
-        blanked.push((path.as_str(), code));
+    let (mut typed, mut handled) = (false, false);
+    for Source { path, bare, .. } in code {
+        typed = typed || in_pure(path) && typed_request(bare);
+        handled = handled || !in_pure(path) && handles_request(bare, &names);
     }
-    let code = blanked;
     let (mut parts, mut files) = (Vec::new(), Vec::new());
     if !typed {
         parts.push(String::from(
@@ -881,10 +678,10 @@ fn unhandled<T: Tree>(
         parts.push(String::from("no `fn handle(` takes the `Request`"));
     }
     let mut operated = false;
-    for (path, code) in &code {
+    for Source { path, bare, .. } in code {
         let before = parts.len();
         // A JSON object or value, which a parse must read again for its command.
-        let tight: String = code.split_whitespace().collect();
+        let tight: String = bare.split_whitespace().collect();
         let untyped = tight.split("structRequest(").skip(1).any(|after| {
             let after = after.trim_start_matches("serde_json::");
             after.starts_with("Map<") || after.starts_with("Value)")
@@ -894,12 +691,12 @@ fn unhandled<T: Tree>(
                 "{path}: `Request` wraps an untyped JSON map or value"
             ));
         }
-        if with("serve") && reparses(code) {
+        if with("serve") && reparses(bare) {
             parts.push(format!(
                 "{path} builds a command line from a request for clap to parse again"
             ));
         }
-        for after in code.split("Operated for ").skip(1) {
+        for after in bare.split("Operated for ").skip(1) {
             let Some(named) = after
                 .split_whitespace()
                 .next()
@@ -915,7 +712,7 @@ fn unhandled<T: Tree>(
             }
         }
         if parts.len() > before {
-            files.push(path);
+            files.push(path.as_str());
         }
     }
     if with("operators") && !operated {
@@ -942,8 +739,7 @@ fn typed_request(code: &str) -> bool {
         code.match_indices(opens).any(|(at, _)| {
             let after = code[at.saturating_add(opens.len())..].chars().next();
             let attributes = code[..at].rsplit([';', '}']).next().unwrap_or_default();
-            !after.is_some_and(|c| c == '_' || c.is_alphanumeric())
-                && identifiers(attributes).contains(&"Deserialize")
+            !after.is_some_and(in_word) && identifiers(attributes).contains(&"Deserialize")
         })
     })
 }
@@ -1007,244 +803,15 @@ fn reparses(code: &str) -> bool {
     })
 }
 
-/// The drift `changes` of the tool `name` with a store, its `code` read
-/// with its string literals no call: first, when no source mounts the
-/// `changes` command (names `ChangesCommand`, calls `Changes::answer` or
-/// has a variant `Changes`, as [`mounts_changes`] reads), that
-/// drift; then one for each function that commits a transaction
-/// (`.commit()?` or `.commit().map_err(`, a commit whose failure it answers)
-/// and appends no change (`.append(`), a write that leaves a
-/// gap in `changes`, its fix pointing at the first when there is one, since
-/// the appends are read by no command until it is mounted. A function is
-/// read from its `fn` to the next; it appends when it calls a function of
-/// its crate (the sources under one `src/`) that appends, itself or through
-/// such a call. A write that commits outside a transaction is not seen,
-/// nor a schema migration, which [`migrates`] the store, nor a wipe, which
-/// [`wipes`] it: each owes none.
-fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
-    let written = code;
-    let code: Vec<(&String, String)> = code
-        .iter()
-        .map(|(path, code)| (path, lexed::blanked(code, Piece::Literal)))
-        .collect();
-    let mounted = code.iter().any(|(_, code)| mounts_changes(code));
-    let mut drifts = Vec::new();
-    let mut writes = std::collections::BTreeSet::new();
-    let unmounted = format!("{UNMOUNTED} (`{name} changes`)");
-    let per_write = if mounted {
-        String::new()
-    } else {
-        format!("adopt the changes log as one task with the finding \"{unmounted}\": ")
-    };
-    // Each function: its source, its line, its name, its body and its body
-    // with whitespace dropped; it runs from its `fn` to the next, the last
-    // to the end.
-    let mut functions = Vec::new();
-    for ((path, code), (_, written)) in code.iter().zip(written) {
-        // Blanking keeps each character's place, not its bytes: a body's
-        // text with its literals is found by its characters.
-        let bytes: Vec<usize> = written
-            .char_indices()
-            .map(|(at, _)| at)
-            .chain([written.len()])
-            .collect();
-        let at = |byte: usize| {
-            bytes
-                .get(code[..byte].chars().count())
-                .copied()
-                .unwrap_or(written.len())
-        };
-        let mut starts: Vec<usize> = code
-            .match_indices("fn ")
-            .map(|(at, _)| at)
-            .filter(|at| {
-                let before = code[..*at].chars().next_back();
-                !before.is_some_and(|c| c == '_' || c.is_alphanumeric())
-            })
-            .collect();
-        starts.push(code.len());
-        for pair in starts.windows(2) {
-            let &[start, end] = pair else {
-                continue;
-            };
-            let body = &code[start..end];
-            let name = identifiers(body).get(1).copied().unwrap_or_default();
-            let line = code[..start].matches('\n').count().saturating_add(1);
-            let text = written.get(at(start)..at(end)).unwrap_or_default();
-            if migrates(text) || wipes(text) {
-                continue;
-            }
-            let tight: String = body.split_whitespace().collect();
-            functions.push((path.as_str(), line, name, body, tight));
-        }
-    }
-    // The functions that append, by crate and name: those that call
-    // `.append(`, then, until none is added, those that call one of their
-    // crate's.
-    let mut appending: Vec<(&str, &str)> = Vec::new();
-    for (path, _, name, _, tight) in &functions {
-        if tight.contains(".append(") {
-            appending.push((crate_of(path), *name));
-        }
-    }
-    let mut added = true;
-    while added {
-        added = false;
-        for (path, _, name, body, _) in &functions {
-            let key = (crate_of(path), *name);
-            if !appending.contains(&key) && calls_any(body, key.0, &appending) {
-                appending.push(key);
-                added = true;
-            }
-        }
-    }
-    for (path, line, name, body, tight) in &functions {
-        let owner = crate_of(path);
-        let appends = tight.contains(".append(") || calls_any(body, owner, &appending);
-        // A transaction's commit can fail, and the write answers it; a
-        // method named `commit` that answers a value (a sha) is none.
-        let commits = tight
-            .split(".commit()")
-            .skip(1)
-            .any(|after| after.starts_with('?') || after.starts_with(".map_err("));
-        if !commits || appends {
-            continue;
-        }
-        writes.insert(*path);
-        drifts.push(Drift::new(
-            Rule::Changes,
-            format!("{path}:{line}: `{name}` commits a transaction of the store and appends no change"),
-            format!(
-                "{per_write}append what the write changed before it commits, in its transaction: `transaction.append(&[changes::Edit::of::<T>(kind, id, from, to)?])?`, as `agent-cli help database` says; or declare a `[[departure]]` from `{}`",
-                Rule::Changes.code()
-            ),
-            &[path],
-        ));
-    }
-    if !mounted {
-        let files: Vec<&str> = writes.into_iter().collect();
-        let writes = drifts.len();
-        drifts.insert(
-            0,
-            Drift::new(
-                Rule::Changes,
-                unmounted,
-                format!(
-                    "mount `changes`, as `agent-cli help database` says: a `Changes(ChangesCommand)` command answered by `changes::Changes::answer`, as `agent-cli new` with `db` or `postgres` writes it; then append in each write ({writes} found here) with `transaction.append(&[changes::Edit::of::<T>(kind, id, from, to)?])?`, one task; or declare a `[[departure]]` from `{}`",
-                    Rule::Changes.code()
-                ),
-                &files,
-            ),
-        );
-    }
-    drifts
-}
-
-/// Whether a clap command enum of `code` (an `enum` under a `derive` that
-/// names `Subcommand`), its comments and literals blanked, has a variant
-/// `Changes`: an identifier at the enum's top level after its `{`, a `,` or
-/// an attribute's `]`.
-fn changes_variant(code: &str) -> bool {
-    code.match_indices("derive(").any(|(at, _)| {
-        let rest = &code[at..];
-        let derived = rest.split(')').next().unwrap_or_default();
-        let Some((_, body)) = rest
-            .split_once("enum ")
-            .and_then(|(_, e)| e.split_once('{'))
-        else {
-            return false;
-        };
-        if !identifiers(derived).contains(&"Subcommand") {
-            return false;
-        }
-        let (mut depth, mut last, mut word) = (1_usize, '{', None);
-        for (at, c) in body.char_indices() {
-            if c == '_' || c.is_alphanumeric() {
-                if word.is_none() && depth == 1 && matches!(last, '{' | ',' | ']') {
-                    word = Some(at);
-                }
-                continue;
-            }
-            if word.take().is_some_and(|from| &body[from..at] == "Changes") {
-                return true;
-            }
-            match c {
-                '{' | '(' | '[' => depth = depth.saturating_add(1),
-                '}' | ')' | ']' => depth = depth.saturating_sub(1),
-                _ => {}
-            }
-            if !c.is_whitespace() {
-                last = c;
-            }
-            if depth == 0 {
-                return false;
-            }
-        }
-        false
-    })
-}
-
-/// Whether the function `text`, its literals kept, migrates the store's
-/// schema: it sets the store's version, SQLite's `user_version` (by
-/// `pragma_update` or `PRAGMA user_version =`) or Postgres' `store_version`
-/// row (`UPDATE` or `INSERT INTO` it), as the runtime's own migration does.
-/// Such a commit writes no row of the tool's, so it owes `changes` nothing.
-fn migrates(text: &str) -> bool {
-    let tight: String = text.split_whitespace().collect::<String>().to_lowercase();
-    (tight.contains("pragma_update(") && tight.contains("\"user_version\""))
-        || tight.contains("pragmauser_version=")
-        || tight.contains("updatestore_versionset")
-        || tight.contains("insertintostore_version")
-}
-
-/// Whether the function `text`, its literals kept, wipes the store: it
-/// takes the tables a wipe empties (`.wiped_tables()`, on either driver's
-/// `Store`) and deletes rows (`DELETE FROM`), as `agent-cli help database`
-/// says a wipe does. Those tables hold `changes` itself: an append there
-/// would write the user's data back into the log the wipe empties.
-fn wipes(text: &str) -> bool {
-    let tight: String = text.split_whitespace().collect::<String>().to_lowercase();
-    tight.contains(".wiped_tables()") && tight.contains("deletefrom")
-}
-
-/// The crate of the source `path`: what comes before its `/src/`.
-fn crate_of(path: &str) -> &str {
-    path.split_once("/src/").map_or("", |(root, _)| root)
-}
-
-/// Whether the function `body`, of the crate `owner`, calls one of the
-/// `functions` (by crate and name): the name, no identifier character on
-/// either side, then `(`, not after `fn`.
-fn calls_any(body: &str, owner: &str, functions: &[(&str, &str)]) -> bool {
-    functions.iter().any(|(of, callee)| {
-        *of == owner
-            && !callee.is_empty()
-            && body.match_indices(callee).any(|(at, _)| {
-                let before = body[..at].chars().next_back();
-                let defined = identifiers(&body[..at]).last() == Some(&"fn");
-                body[at.saturating_add(callee.len())..]
-                    .trim_start()
-                    .starts_with('(')
-                    && !before.is_some_and(|c| c == '_' || c.is_alphanumeric())
-                    && !defined
-            })
-    })
-}
-
-/// The start of the finding of a tool with a store that mounts no
-/// `changes` command: `next` folds the store's other `changes` drift into it.
-const UNMOUNTED: &str = "the tool has a store and mounts no `changes` command";
-
 /// A drift for each source of the tool, its tests' aside, that parses JSON
 /// from stdin: in one statement, or from a binding it read from stdin, its
 /// string literals no statement's words. Each source is read alone: a read
 /// in one file passed to a parse in another is not found.
-fn raw_stdin(code: &[(String, String)]) -> Vec<Drift> {
+fn raw_stdin(code: &[Source]) -> Vec<Drift> {
     let mut drifts = Vec::new();
-    for (path, code) in code {
-        let code = lexed::blanked(code, Piece::Literal);
+    for Source { path, bare, .. } in code {
         let mut from_stdin: Vec<&str> = Vec::new();
-        let parsed = code.split([';', '{', '}']).any(|statement| {
+        let parsed = bare.split([';', '{', '}']).any(|statement| {
             let reads = reads_stdin(statement);
             if reads && let Some((bound, _)) = statement.trim_start().split_once('=') {
                 from_stdin.extend(identifiers(bound));
@@ -1280,8 +847,7 @@ fn reads_stdin(statement: &str) -> bool {
     statement.match_indices("stdin").any(|(at, word)| {
         let before = statement[..at].chars().next_back();
         let after = statement[at.saturating_add(word.len())..].trim_start();
-        !before.is_some_and(|c| c == '.' || c == '_' || c.is_alphanumeric())
-            && after.starts_with('(')
+        !before.is_some_and(|c| c == '.' || in_word(c)) && after.starts_with('(')
     })
 }
 
@@ -1291,9 +857,9 @@ const REMOTES: [&str; 4] = ["ssh", "scp", "sftp", "rsync"];
 
 /// A drift for each line of a source of the tool, its tests aside, that
 /// runs a program of `REMOTES`.
-fn remotes(code: &[(String, String)]) -> Vec<Drift> {
+fn remotes(code: &[Source]) -> Vec<Drift> {
     let mut drifts = Vec::new();
-    for (path, code) in code {
+    for Source { path, code, .. } in code {
         for (at, line) in code.lines().enumerate() {
             if let Some(program) = runs(line) {
                 drifts.push(Drift::new(
@@ -1324,42 +890,6 @@ fn runs(line: &str) -> Option<&'static str> {
         let program = string.rsplit('/').next()?;
         REMOTES.into_iter().find(|remote| *remote == program)
     })
-}
-
-/// The code of each source of the tool's own crates, at `src/` or
-/// `crates/*/src/`, with its path: its comments blanked, its lines as
-/// written, and its tests aside, which drive what they like: its test crates,
-/// and each item under `#[cfg(test)]`, its test module or a test-only
-/// helper, blanked so the code after it is still read.
-fn tool_code(tree: &impl Tree) -> Vec<(String, String)> {
-    let krates = tree.entries("crates").into_iter();
-    std::iter::once(String::from("src"))
-        .chain(krates.map(|krate| format!("crates/{krate}/src")))
-        .flat_map(|dir| sources(tree, dir))
-        .map(|(path, text)| (path, lexed::untested(&text)))
-        .collect()
-}
-
-/// The identifiers of `code` but `let` and `mut`, the words of a binding.
-fn identifiers(code: &str) -> Vec<&str> {
-    let mut words = Vec::new();
-    let mut start = None;
-    for (at, c) in code.char_indices().chain([(code.len(), ' ')]) {
-        let word = c.is_alphanumeric() || c == '_';
-        match start {
-            None if word => start = Some(at),
-            Some(from) if !word => {
-                start = None;
-                let found = code.get(from..at).unwrap_or_default();
-                let ident = !found.starts_with(|c: char| c.is_ascii_digit());
-                if ident && !matches!(found, "let" | "mut") {
-                    words.push(found);
-                }
-            }
-            _ => {}
-        }
-    }
-    words
 }
 
 /// The rules `record` departs from validly; a drift for each departure that
@@ -1489,27 +1019,16 @@ pub(crate) fn edited(path: &str) -> Drift {
     )
 }
 
-/// The root manifest and each of `crates/`, by path.
-pub(crate) fn manifests(tree: &impl Tree) -> Vec<(String, String)> {
-    let mut paths = vec![String::from("Cargo.toml")];
-    for krate in tree.entries("crates") {
-        paths.push(format!("crates/{krate}/Cargo.toml"));
-    }
-    paths
-        .into_iter()
-        .filter_map(|path| tree.read(&path).map(|text| (path, text)))
-        .collect()
-}
-
 /// A drift for each manifest the tool owns, none of `generated` nor one
 /// headed as the skeleton's, that pins agent-help or agent-cli-runtime to a
 /// commit other than `pins`'. A headed manifest's pin is the skeleton's to
 /// move: a pin set by hand there is one more edit under its header.
-pub(crate) fn pins(tree: &impl Tree, generated: &[String], pins: &Pins) -> Vec<Drift> {
+pub(crate) fn pins(crates: &[Crate], generated: &[String], pins: &Pins) -> Vec<Drift> {
     let current = &pins.agent_cli;
     let mut drifts = Vec::new();
-    for (path, text) in manifests(tree) {
-        if generated.contains(&path) || generated::state(&text).0 != generated::State::Own {
+    for krate in crates {
+        let (path, text) = (krate.path(), krate.manifest.as_str());
+        if generated.contains(&path) || generated::state(text).0 != generated::State::Own {
             continue;
         }
         let stale = text.lines().any(|line| {
@@ -1556,13 +1075,12 @@ pub(crate) fn workspace(tree: &impl Tree, surveyed: &[Surveyed]) -> Vec<Drift> {
         .filter(|member| member.file.path.ends_with("/Cargo.toml") && !owned(member.kind))
     {
         let path = member.file.path.as_str();
-        for (name, _) in entries(&member.file.contents, |section| {
-            section.ends_with("dependencies]")
-        })
-        .into_iter()
-        .filter(|(name, line)| {
-            line.contains("workspace = true") && !has.iter().any(|(had, _)| had == name)
-        }) {
+        for (name, _) in dependencies(&member.file.contents)
+            .into_iter()
+            .filter(|(name, line)| {
+                line.contains("workspace = true") && !has.iter().any(|(had, _)| had == name)
+            })
+        {
             let line = skeleton_s
                 .iter()
                 .find(|(theirs, _)| *theirs == name)
@@ -1611,10 +1129,9 @@ pub(crate) fn dropped(tree: &impl Tree, tool: &align::Tool, surveyed: &[Surveyed
         had.extend(dependencies(&old));
         let mut own = Vec::new();
         for dir in ["src", "tests"] {
-            for (source, text) in sources(tree, format!("{krate}/{dir}")) {
+            for (source, text) in lexed::files(tree, format!("{krate}/{dir}")) {
                 if !skeleton_s(&source) {
-                    let code = lexed::blanked(&text, Piece::Comment);
-                    own.push((source, lexed::blanked(&code, Piece::Literal)));
+                    own.push((source, lexed::bare(&text)));
                 }
             }
         }
@@ -1647,48 +1164,23 @@ pub(crate) fn dropped(tree: &impl Tree, tool: &align::Tool, surveyed: &[Surveyed
     drifts
 }
 
-/// Each dependency of `manifest`, in any of its dependency sections: its
-/// name and its line.
-fn dependencies(manifest: &str) -> Vec<(&str, &str)> {
-    entries(manifest, |section| section.ends_with("dependencies]"))
-}
-
 /// Whether `code`, its comments and literals blanked, names the crate
 /// `ident`: a path from it (`ident::`, `::ident::`) or a `use ident`.
 fn uses(code: &str, ident: &str) -> bool {
-    let word = |c: char| c.is_alphanumeric() || c == '_';
     code.match_indices(ident).any(|(at, _)| {
         let (before, rest) = code.split_at(at);
         let after = rest.get(ident.len()..).unwrap_or_default();
         // `::ident` is the crate; `module::ident` is no crate.
         let rooted = before.strip_suffix("::").unwrap_or(before);
-        if rooted.ends_with(|c: char| word(c) || c == ':') || after.starts_with(word) {
+        if rooted.ends_with(|c| in_word(c) || c == ':') || after.starts_with(in_word) {
             return false;
         }
         let used = rooted
             .trim_end()
             .strip_suffix("use")
-            .is_some_and(|rest| !rest.ends_with(word));
+            .is_some_and(|rest| !rest.ends_with(in_word));
         after.starts_with("::") || used
     })
-}
-
-/// Each entry of the sections of `manifest` that `section` takes: its name
-/// and its line, trimmed.
-fn entries(manifest: &str, section: impl Fn(&str) -> bool) -> Vec<(&str, &str)> {
-    let mut within = false;
-    let mut found = Vec::new();
-    for line in manifest.lines().map(str::trim) {
-        if line.starts_with('[') {
-            within = section(line);
-        } else if within
-            && !line.starts_with('#')
-            && let Some((name, _)) = line.split_once('=')
-        {
-            found.push((name.split('.').next().unwrap_or_default().trim(), line));
-        }
-    }
-    found
 }
 
 /// What a tool `new` writes still lacks: the drift of the files it plans,
@@ -1729,7 +1221,7 @@ pub fn tasks(drifts: &[Drift]) -> Vec<Task> {
             task.kind == kind(drift.rule)
                 && (drift.rule == Rule::Skeleton
                     || drift.rule == Rule::Changes
-                        && task.evidence.iter().any(|seen| seen.starts_with(UNMOUNTED)))
+                        && task.evidence.iter().any(|seen| changes::unmounted(seen)))
         });
         match merged {
             Some(task) => {
@@ -2861,29 +2353,6 @@ mod tests {
         assert!(on_script(None).is_empty());
     }
 
-    /// The runtime's `cluster` is taken in an inline table, on one line or
-    /// several, or in a table of its own; a feature that names it, another
-    /// dependency's, or the runtime's own manifest taking itself, is not.
-    #[test]
-    fn a_manifest_takes_the_cluster_in_any_form_of_its_dependency() {
-        for taken in [
-            "[workspace.dependencies]\nagent-cli-runtime = { git = \"x\", features = [\"cluster\"] }\n",
-            "[dependencies]\nagent-cli-runtime = { workspace = true, features = [\n    \"db\",\n    \"cluster\",\n] }\n",
-            "[dev-dependencies.agent-cli-runtime]\nworkspace = true\nfeatures = [\"cluster\"]\n",
-        ] {
-            assert!(super::clustered(taken), "{taken}");
-        }
-        for not in [
-            "[dependencies]\nagent-cli-runtime.workspace = true\nother = { features = [\"cluster\"] }\n",
-            "[dev-dependencies.agent-cli-runtime]\nworkspace = true\n[dependencies.other]\nfeatures = [\"cluster\"]\n",
-            "[features]\nlocal = [\"agent-cli-runtime/cluster\"]\n",
-            "[dependencies]\nagent-cli-runtime = { workspace = true }\n# features = [\"cluster\"]\n",
-            include_str!("../../agent-cli-runtime/Cargo.toml"),
-        ] {
-            assert!(!super::clustered(not), "{not}");
-        }
-    }
-
     #[test]
     fn the_skeleton_s_drift_is_one_task_and_each_other_one_its_own() {
         let mut files = HAND_MADE.to_vec();
@@ -2921,11 +2390,7 @@ mod tests {
     /// word in a comment or a string, inside a longer name, or after `::`.
     #[test]
     fn a_crate_is_used_by_a_path_or_a_use_of_it_in_code() {
-        let used = |text: &str| {
-            let code = crate::lexed::blanked(text, crate::lexed::Piece::Comment);
-            let code = crate::lexed::blanked(&code, crate::lexed::Piece::Literal);
-            super::uses(&code, "schemars")
-        };
+        let used = |text: &str| super::uses(&crate::lexed::bare(text), "schemars");
         for text in [
             "#[cfg_attr(not(flux), derive(schemars::JsonSchema))]\n",
             "use schemars;\n",
@@ -3139,7 +2604,7 @@ mod tests {
             ));
             unlogged(&tree(&files))
                 .into_iter()
-                .any(|(finding, _)| finding.starts_with(super::UNMOUNTED))
+                .any(|(finding, _)| super::changes::unmounted(&finding))
         };
         for mounted in [
             "#[derive(Subcommand)]\nenum Top {\n    /// Answers the changes.\n    #[command(next_help_heading = OWNER)]\n    Changes {\n        #[arg(long)]\n        since: Option<String>,\n        limit: usize,\n    },\n    Doctor,\n}\n",
