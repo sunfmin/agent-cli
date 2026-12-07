@@ -851,8 +851,9 @@ fn reparses(code: &str) -> bool {
 /// and appends no change (`.append(`), a write that leaves a
 /// gap in `changes`, its fix pointing at the first when there is one, since
 /// the appends are read by no command until it is mounted. A function is
-/// read from its `fn` to the next: one that appends for its caller, and a
-/// write that commits outside a transaction, are not seen.
+/// read from its `fn` to the next; it appends when it calls a function of
+/// its crate (the sources under one `src/`) that appends, itself or through
+/// such a call. A write that commits outside a transaction is not seen.
 fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
     let code: Vec<(&String, String)> = code
         .iter()
@@ -870,8 +871,11 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
     } else {
         format!("adopt the changes log as one task with the finding \"{unmounted}\": ")
     };
+    // Each function: its source, its line, its name, its body and its body
+    // with whitespace dropped; it runs from its `fn` to the next, the last
+    // to the end.
+    let mut functions = Vec::new();
     for (path, code) in &code {
-        // Each function runs from its `fn` to the next, the last to the end.
         let mut starts: Vec<usize> = code
             .match_indices("fn ")
             .map(|(at, _)| at)
@@ -886,29 +890,54 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
                 continue;
             };
             let body = &code[start..end];
-            let tight: String = body.split_whitespace().collect();
-            // A transaction's commit can fail, and the write answers it; a
-            // method named `commit` that answers a value (a sha) is none.
-            let commits = tight
-                .split(".commit()")
-                .skip(1)
-                .any(|after| after.starts_with('?') || after.starts_with(".map_err("));
-            if !commits || tight.contains(".append(") {
-                continue;
-            }
             let name = identifiers(body).get(1).copied().unwrap_or_default();
             let line = code[..start].matches('\n').count().saturating_add(1);
-            writes.insert(path.as_str());
-            drifts.push(Drift::new(
-                Rule::Changes,
-                format!("{path}:{line}: `{name}` commits a transaction of the store and appends no change"),
-                format!(
-                    "{per_write}append what the write changed before it commits, in its transaction: `transaction.append(&[changes::Edit::of::<T>(kind, id, from, to)?])?`, as `agent-cli help database` says; or declare a `[[departure]]` from `{}`",
-                    Rule::Changes.code()
-                ),
-                &[path.as_str()],
-            ));
+            let tight: String = body.split_whitespace().collect();
+            functions.push((path.as_str(), line, name, body, tight));
         }
+    }
+    // The functions that append, by crate and name: those that call
+    // `.append(`, then, until none is added, those that call one of their
+    // crate's.
+    let mut appending: Vec<(&str, &str)> = Vec::new();
+    for (path, _, name, _, tight) in &functions {
+        if tight.contains(".append(") {
+            appending.push((crate_of(path), *name));
+        }
+    }
+    let mut added = true;
+    while added {
+        added = false;
+        for (path, _, name, body, _) in &functions {
+            let key = (crate_of(path), *name);
+            if !appending.contains(&key) && calls_any(body, key.0, &appending) {
+                appending.push(key);
+                added = true;
+            }
+        }
+    }
+    for (path, line, name, body, tight) in &functions {
+        let owner = crate_of(path);
+        let appends = tight.contains(".append(") || calls_any(body, owner, &appending);
+        // A transaction's commit can fail, and the write answers it; a
+        // method named `commit` that answers a value (a sha) is none.
+        let commits = tight
+            .split(".commit()")
+            .skip(1)
+            .any(|after| after.starts_with('?') || after.starts_with(".map_err("));
+        if !commits || appends {
+            continue;
+        }
+        writes.insert(*path);
+        drifts.push(Drift::new(
+            Rule::Changes,
+            format!("{path}:{line}: `{name}` commits a transaction of the store and appends no change"),
+            format!(
+                "{per_write}append what the write changed before it commits, in its transaction: `transaction.append(&[changes::Edit::of::<T>(kind, id, from, to)?])?`, as `agent-cli help database` says; or declare a `[[departure]]` from `{}`",
+                Rule::Changes.code()
+            ),
+            &[path],
+        ));
     }
     if !mounted {
         let files: Vec<&str> = writes.into_iter().collect();
@@ -927,6 +956,30 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
         );
     }
     drifts
+}
+
+/// The crate of the source `path`: what comes before its `/src/`.
+fn crate_of(path: &str) -> &str {
+    path.split_once("/src/").map_or("", |(root, _)| root)
+}
+
+/// Whether the function `body`, of the crate `owner`, calls one of the
+/// `functions` (by crate and name): the name, no identifier character on
+/// either side, then `(`, not after `fn`.
+fn calls_any(body: &str, owner: &str, functions: &[(&str, &str)]) -> bool {
+    functions.iter().any(|(of, callee)| {
+        *of == owner
+            && !callee.is_empty()
+            && body.match_indices(callee).any(|(at, _)| {
+                let before = body[..at].chars().next_back();
+                let defined = identifiers(&body[..at]).last() == Some(&"fn");
+                body[at.saturating_add(callee.len())..]
+                    .trim_start()
+                    .starts_with('(')
+                    && !before.is_some_and(|c| c == '_' || c.is_alphanumeric())
+                    && !defined
+            })
+    })
 }
 
 /// The start of the finding of a tool with a store that mounts no
@@ -2486,6 +2539,30 @@ mod tests {
             "    let undo_fn = 1;\n    let undofn = 2;\n    transaction\n",
         );
         assert!(writing(&named, stored).is_empty());
+        // An append made in a function of its crate that the committing one
+        // calls, itself or through another such call, is its append.
+        let helper = "fn add(store: &mut Store) -> Result<(), Refusal> {\n    let mut tx = store.connection().transaction()?;\n    record(&mut tx)?;\n    tx.commit()?;\n    Ok(())\n}\nfn record(tx: &mut Transaction) -> Result<(), Refusal> {\n    log(tx)\n}\nfn log(tx: &mut Transaction) -> Result<(), Refusal> {\n    tx.append(&edits)\n}\n";
+        assert!(writing(helper, stored).is_empty());
+        // A name that only ends in the helper's calls no helper.
+        let unlike = helper.replace("    record(&mut tx)?;\n", "    unrecord(&mut tx)?;\n");
+        assert_eq!(writing(&unlike, stored).len(), 1);
+        // Through a path, from another source of the crate; a function of
+        // another crate is not its helper.
+        let import = "fn import(store: &mut Store) {\n    let mut tx = store.transaction()?;\n    store::record(&mut tx)?;\n    tx.commit()?;\n}\n";
+        let mut files = HAND_MADE.to_vec();
+        files.push(("crates/tool/src/main.rs", helper));
+        files.push(("crates/tool/src/command.rs", MOUNTED));
+        files.push(("crates/tool/src/sqlite.rs", import));
+        files.push(("crates/other/src/lib.rs", import));
+        files.push(("agent-cli.toml", stored));
+        let found = unlogged(&tree(&files));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0]
+                .0
+                .starts_with("crates/other/src/lib.rs:1: `import`"),
+            "{found:?}"
+        );
         // Each function is read alone: one that appends hides no other.
         let both = format!("{appended}{}", dropped.replace("fn add", "fn remove"));
         let found = writing(&both, stored);
