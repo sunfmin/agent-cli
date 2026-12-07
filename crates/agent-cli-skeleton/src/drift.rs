@@ -716,8 +716,14 @@ fn drivers(manifest: &str) -> Vec<&'static str> {
 
 /// Whether `manifest` takes agent-cli-runtime's feature `cluster`: in its
 /// inline table, over as many lines as it spans, or in a table of its own,
-/// `[dependencies.agent-cli-runtime]`.
+/// `[dependencies.agent-cli-runtime]`. The runtime's own manifest, which
+/// takes itself for its tests, does not: its repository's `tests/postgres.sh`
+/// is the one `new` heads and writes, not a copy, and a header there would be
+/// written twice into every tool.
 pub(crate) fn clustered(manifest: &str) -> bool {
+    if package(manifest).as_deref() == Some("agent-cli-runtime") {
+        return false;
+    }
     let mut within = false;
     let mut open = false;
     for line in manifest.lines().map(str::trim) {
@@ -2856,8 +2862,8 @@ mod tests {
     }
 
     /// The runtime's `cluster` is taken in an inline table, on one line or
-    /// several, or in a table of its own; a feature that names it, or
-    /// another dependency's, is not.
+    /// several, or in a table of its own; a feature that names it, another
+    /// dependency's, or the runtime's own manifest taking itself, is not.
     #[test]
     fn a_manifest_takes_the_cluster_in_any_form_of_its_dependency() {
         for taken in [
@@ -2872,6 +2878,7 @@ mod tests {
             "[dev-dependencies.agent-cli-runtime]\nworkspace = true\n[dependencies.other]\nfeatures = [\"cluster\"]\n",
             "[features]\nlocal = [\"agent-cli-runtime/cluster\"]\n",
             "[dependencies]\nagent-cli-runtime = { workspace = true }\n# features = [\"cluster\"]\n",
+            include_str!("../../agent-cli-runtime/Cargo.toml"),
         ] {
             assert!(!super::clustered(not), "{not}");
         }
