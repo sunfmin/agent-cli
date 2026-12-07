@@ -216,23 +216,22 @@ fn run(help: &Help, args: impl IntoIterator<Item = OsString>) -> Result<Printed,
         Err(e) => return Err(e.to_string().trim_end().to_owned()),
     };
     let cli = Cli::from_arg_matches(&matches).map_err(|e| e.to_string())?;
-    let request = match cli.command {
-        None | Some(Command::Help { topic: None }) => {
-            let index = help.index().map_err(|e| e.to_string())?;
-            return Ok(Printed::Markdown(index));
+    let request = match cli.command.unwrap_or(Command::Help { topic: None }) {
+        Command::Help { topic } => {
+            let markdown = match topic {
+                None => help.index(),
+                Some(topic) => help.topic_help(&topic),
+            };
+            return markdown.map(Printed::Markdown).map_err(|e| e.to_string());
         }
-        Some(Command::Help { topic: Some(topic) }) => {
-            let topic = help.topic_help(&topic).map_err(|e| e.to_string())?;
-            return Ok(Printed::Markdown(topic));
-        }
-        Some(Command::New {
+        Command::New {
             name,
             dir,
             with,
             dry_run: DryRun { dry_run },
             no_release,
             in_repo,
-        }) => Request::New {
+        } => Request::New {
             dir: dir.unwrap_or_else(|| PathBuf::from(&name)),
             name,
             with,
@@ -240,20 +239,20 @@ fn run(help: &Help, args: impl IntoIterator<Item = OsString>) -> Result<Printed,
             in_repo,
             dry_run,
         },
-        Some(Command::Add { capability, at }) => Request::Add {
+        Command::Add { capability, at } => Request::Add {
             capability,
             dir: here(at.dir),
             dry_run: at.dry_run.dry_run,
         },
-        Some(Command::Upgrade { at }) => Request::Upgrade {
+        Command::Upgrade { at } => Request::Upgrade {
             dir: here(at.dir),
             dry_run: at.dry_run.dry_run,
         },
-        Some(Command::Doctor { dir }) => Request::Doctor { dir: here(dir) },
-        Some(Command::Next {
+        Command::Doctor { dir } => Request::Doctor { dir: here(dir) },
+        Command::Next {
             all: All { all },
             dir,
-        }) => Request::Next {
+        } => Request::Next {
             dir: here(dir),
             all,
         },

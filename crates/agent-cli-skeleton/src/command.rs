@@ -39,8 +39,7 @@ pub enum Request {
 }
 
 /// What a command answers, the JSON object it prints. Read back, it is the
-/// first kind whose fields fit: `Tasks` is ahead of `Task`, whose `task` may
-/// be missing.
+/// first kind whose fields fit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Answer {
@@ -56,20 +55,25 @@ pub enum Answer {
         findings: Vec<Drift>,
         counts: BTreeMap<String, u64>,
     },
-    /// `next --all`: every task, and how many of each kind.
-    Tasks {
+    /// `next`: its tasks, and how many there are of each kind.
+    Next {
         by: String,
-        tasks: Vec<Task>,
+        #[serde(flatten)]
+        tasks: Tasks,
         counts: BTreeMap<String, u64>,
         next: String,
     },
-    /// `next`: the first task, if any, and how many there are of each kind.
-    Task {
-        by: String,
-        task: Option<Task>,
-        counts: BTreeMap<String, u64>,
-        next: String,
-    },
+}
+
+/// The tasks `next` answers. `All` is ahead of `First`, whose `task` may be
+/// missing when read back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Tasks {
+    /// With `--all`, every one.
+    All { tasks: Vec<Task> },
+    /// Without, the first, if any.
+    First { task: Option<Task> },
 }
 
 /// Why a command did not do what it was asked: a summary, and every fault
@@ -118,20 +122,16 @@ impl Answer {
             Some(_) => "do each task by its steps, then check its accept and commit",
             None => "nothing: the repository keeps every rule, or declares where it departs",
         });
-        if all {
-            Answer::Tasks {
-                by,
-                tasks,
-                counts,
-                next,
-            }
-        } else {
-            Answer::Task {
-                by,
-                task: tasks.into_iter().next(),
-                counts,
-                next,
-            }
+        Answer::Next {
+            by,
+            tasks: if all {
+                Tasks::All { tasks }
+            } else {
+                let task = tasks.into_iter().next();
+                Tasks::First { task }
+            },
+            counts,
+            next,
         }
     }
 
