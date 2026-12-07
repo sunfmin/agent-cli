@@ -1,5 +1,5 @@
 //! A tool's `agent-cli.toml`, the record of what it chose: its name, the
-//! skeleton it was made from, its capabilities, whether it is released and
+//! skeleton it was made from, its capabilities, what it is released for and
 //! whether it lives in a subdirectory of an existing repository, and
 //! each rule it departs from with the decision that says why. A tool made by
 //! hand has no `skeleton`. Only the form agent-cli writes is read: each value
@@ -15,13 +15,24 @@ pub struct Record {
     pub name: Option<String>,
     pub skeleton: Option<u32>,
     pub with: Vec<String>,
-    /// Released unless it says `release = false`.
-    pub release: bool,
+    pub release: Release,
     /// Written into a subdirectory of an existing repository, as
     /// `in_repo = true` says: the repository's root has its own gate, fits'
     /// configuration, factorium.toml and rolesmith.toml.
     pub in_repo: bool,
     pub departures: Vec<Departure>,
+}
+
+/// What a tool is released for, as `release` says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Release {
+    /// Every platform `agent-cli help release` names: `true`, or no `release`.
+    #[default]
+    Every,
+    /// macOS alone: `"macos"`.
+    Macos,
+    /// Not released: `false`.
+    Never,
 }
 
 /// A rule a tool keeps otherwise, as a `[[departure]]` declares it.
@@ -35,10 +46,7 @@ pub struct Departure {
 
 /// What `text` records.
 pub fn parse(text: &str) -> Record {
-    let mut record = Record {
-        release: true,
-        ..Record::default()
-    };
+    let mut record = Record::default();
     // The `[[departure]]` being read, until the next table.
     let mut departure: Option<Departure> = None;
     let mut in_table = false;
@@ -69,7 +77,13 @@ pub fn parse(text: &str) -> Record {
                 "name" => record.name = Some(string(value)),
                 "skeleton" => record.skeleton = value.parse().ok(),
                 "with" => record.with = list(value),
-                "release" => record.release = value != "false",
+                "release" => {
+                    record.release = match value {
+                        "false" => Release::Never,
+                        "\"macos\"" => Release::Macos,
+                        _ => Release::Every,
+                    }
+                }
                 "in_repo" => record.in_repo = value == "true",
                 _ => {}
             }
@@ -151,7 +165,7 @@ fn key(line: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Departure, Record, parse, rewrite};
+    use super::{Departure, Record, Release, parse, rewrite};
 
     #[test]
     fn it_reads_what_agent_cli_writes_and_each_departure() {
@@ -162,7 +176,7 @@ mod tests {
                 name: Some("plans".into()),
                 skeleton: Some(2),
                 with: vec!["db".into(), "jobs".into()],
-                release: false,
+                release: Release::Never,
                 in_repo: false,
                 departures: vec![
                     Departure {
@@ -177,7 +191,12 @@ mod tests {
             }
         );
         let bare = parse("with = []\n[other]\nname = \"no\"\n");
-        assert_eq!((bare.name, bare.with.len(), bare.release), (None, 0, true));
+        assert_eq!(
+            (bare.name, bare.with.len(), bare.release),
+            (None, 0, Release::Every)
+        );
+        assert_eq!(parse("release = true\n").release, Release::Every);
+        assert_eq!(parse("release = \"macos\"\n").release, Release::Macos);
         assert!(!bare.in_repo);
         assert!(parse("release = false\nin_repo = true\n").in_repo);
     }

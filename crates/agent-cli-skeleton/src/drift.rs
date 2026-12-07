@@ -9,7 +9,7 @@ use crate::{
     align::{self, Kind, Surveyed},
     generated,
     lexed::{self, Piece},
-    record::{self, Record},
+    record::{self, Record, Release},
 };
 
 /// Each rule `agent-cli doctor` checks, by the code its findings carry and a
@@ -48,7 +48,7 @@ pub enum Rule {
     Readme,
     /// There is no `skills/<name>/SKILL.md`.
     Skill,
-    /// The tool is released, and there is no `packaging/release.sh`; or the `packaging/release.sh` it owns (not headed as the skeleton's) has no `case` arm for a mode `agent-cli help release` names, `build`, `check`, and `serves` with `serve` in `agent-cli.toml`; or the `gate.sh` it owns runs no `packaging/release.sh check`.
+    /// The tool is released, and there is no `packaging/release.sh`; or the `packaging/release.sh` it owns (not headed as the skeleton's) has no `case` arm for a mode `agent-cli help release` names, `build`, `check`, and `serves` with `serve` in `agent-cli.toml`; or the `gate.sh` it owns runs no `packaging/release.sh check`. With `release = "macos"` in `agent-cli.toml`, macOS released alone, neither is asked for `check`.
     Release,
     /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()` or a local the source binds by `let` to no bool), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
@@ -135,10 +135,7 @@ impl Drift {
 /// writes pinned to `pins`.
 pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drift> {
     let text = tree.read(record::PATH);
-    let record = text.as_deref().map(record::parse).unwrap_or(Record {
-        release: true,
-        ..Record::default()
-    });
+    let record = text.as_deref().map(record::parse).unwrap_or_default();
     let manifest = tree.read("Cargo.toml").unwrap_or_default();
     let name = record
         .name
@@ -153,7 +150,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
             Rule::Record,
             String::from("no agent-cli.toml records the tool's choices and departures"),
             format!(
-                "write agent-cli.toml: `name = \"{name}\"`, `with = [<capabilities>]`, `release = true` or `false`, and a `[[departure]]` with `rule` and `adr` for each rule the tool keeps otherwise, as `agent-cli help alignment` says"
+                "write agent-cli.toml: `name = \"{name}\"`, `with = [<capabilities>]`, `release = true`, `\"macos\"` or `false`, and a `[[departure]]` with `rule` and `adr` for each rule the tool keeps otherwise, as `agent-cli help alignment` says"
             ),
             &[record::PATH],
         ));
@@ -236,7 +233,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
             &[&skill],
         ));
     }
-    if record.release {
+    if record.release != Release::Never {
         drifts.extend(released(tree, &record, gate.as_deref(), &generated));
     }
     let code = tool_code(tree);
@@ -257,7 +254,8 @@ const RELEASE: &str = "packaging/release.sh";
 
 /// The drift of a released tool's release: no `packaging/release.sh`; or,
 /// for each of it and `gate` the tool owns, not in `generated`, a mode the
-/// script answers no `case` arm for, and a gate that runs no `check`.
+/// script answers no `case` arm for, and a gate that runs no `check`. A tool
+/// released for macOS alone has no platform to `check`, and is asked for none.
 fn released<T: Tree>(
     tree: &T,
     record: &Record,
@@ -276,11 +274,13 @@ fn released<T: Tree>(
     };
     let owned = |path: &str| !generated.iter().any(|generated| generated == path);
     let serve = record.with.iter().any(|with| with == "serve");
+    let check = record.release != Release::Macos;
     let mut drifts = Vec::new();
     if owned(RELEASE) {
-        drifts.extend(unanswered(&script, serve));
+        drifts.extend(unanswered(&script, check, serve));
     }
     if let Some(gate) = gate
+        && check
         && owned("gate.sh")
     {
         drifts.extend(unchecked(gate));
@@ -289,15 +289,12 @@ fn released<T: Tree>(
 }
 
 /// The modes `agent-cli help release` names that `script` has no `case` arm
-/// for (`check)`, `build | x)`): `build` and `check`, and `serves` for a tool
-/// with `serve`, as one drift naming each.
-fn unanswered(script: &str, serve: bool) -> Option<Drift> {
+/// for (`check)`, `build | x)`): `build`, `check` where `check` is asked, and
+/// `serves` for a tool with `serve`, as one drift naming each.
+fn unanswered(script: &str, check: bool, serve: bool) -> Option<Drift> {
     let mut named = Vec::new();
-    for mode in ["build", "check", "serves"] {
-        if mode == "serves" && !serve {
-            continue;
-        }
-        if !script.lines().any(|line| arm(line, mode)) {
+    for (mode, asked) in [("build", true), ("check", check), ("serves", serve)] {
+        if asked && !script.lines().any(|line| arm(line, mode)) {
             named.push(format!("`{mode}`"));
         }
     }
@@ -2543,6 +2540,40 @@ mod tests {
         bare[0].1 = "name = \"usales\"\nwith = [\"serve\"]\n[[departure]]\nrule = \"release\"\nadr = \"README.md\"\n";
         bare.push(("README.md", "# usales\n"));
         assert_eq!(release_drift(&tree(&bare)), Vec::<String>::new());
+    }
+
+    /// sesame's: macOS released alone, its release.sh with no `check` and its
+    /// gate running none; what else the rule asks is asked still.
+    #[test]
+    fn a_tool_released_for_macos_alone_is_asked_for_its_release_but_no_check() {
+        let drift = |release: &str, script: Option<&str>| {
+            let record = format!("name = \"sesame\"\nwith = [\"serve\"]\nrelease = {release}\n");
+            let mut files = vec![
+                ("agent-cli.toml", record.as_str()),
+                ("gate.sh", "#!/bin/sh\npackaging/release.sh dry\n"),
+            ];
+            files.extend(script.map(|script| ("packaging/release.sh", script)));
+            release_drift(&tree(&files))
+        };
+        let whole = "#!/bin/sh\ncase \"$1\" in\nbuild) build ;;\nserves) serves ;;\nesac\n";
+        assert_eq!(drift("\"macos\"", Some(whole)), Vec::<String>::new());
+        assert_eq!(
+            drift("true", Some(whole)),
+            [
+                "packaging/release.sh: packaging/release.sh answers no mode `check`",
+                "gate.sh: gate.sh runs no `packaging/release.sh check`"
+            ]
+        );
+        assert_eq!(
+            drift("\"macos\"", Some("#!/bin/sh\n")),
+            ["packaging/release.sh: packaging/release.sh answers no mode `build`, `serves`"]
+        );
+        assert_eq!(
+            drift("\"macos\"", None),
+            [
+                "packaging/release.sh: the release (packaging/release.sh, the CI workflow) is not written yet"
+            ]
+        );
     }
 
     /// The release.sh and gate.sh `new` writes keep the rule, as the
