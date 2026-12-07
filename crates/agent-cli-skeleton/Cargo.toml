@@ -15,6 +15,7 @@ flux-core.workspace = true
 # rustc's own lexer: what of a source `agent-cli doctor` reads is code, not
 # a comment or a string literal.
 ra-ap-rustc_lexer = "=0.186.0"
+serde = { version = "1", features = ["derive"] }
 
 # `cargo flux` (through ../../verify.sh) checks every function of this crate,
 # and ../../gate.sh fails unless none is trusted or ignored.
@@ -26,7 +27,6 @@ check-overflow = "strict"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(flux)'] }
 
 [dev-dependencies]
-# tests/serde_shape.rs: the JSON `agent-cli help handle` shows is what serde
-# writes for the shape it names.
-serde = { version = "1", features = ["derive"] }
+# tests/serde_shape.rs and tests/command.rs: the JSON `agent-cli help handle`
+# shows is what serde writes for the shape it names, and for agent-cli's own.
 serde_json = "1"

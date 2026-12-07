@@ -1,0 +1,10 @@
+{
+  "tree": "d6f06162fcd4226cabcfece896ebb17f9bad8799+d1fba762150c532c",
+  "lines": 71,
+  "serves": "agent-cli#177",
+  "considered": "the binary's hand-built JSON of each answer, its counts and its refusal, deleted for the serde types; Fault, Finding, Drift, Task, Rule and Refusal reused with serde derives instead of second types",
+  "reviewer": "codex:01a25249-1629-7f63-bed5-9f83d558dc08:default",
+  "author": "claude-code:5dd9a1df-a1c4-5a58-9fc5-ea2c004bf086:opus",
+  "cut": "In crates/agent-cli-skeleton/src/command.rs, build the `next` answer once with shared `by`, `counts`, and `next` fields and flatten an untagged payload for `tasks` or nullable `task`, keeping `tasks` first for deserialization. In crates/agent-cli/src/lib.rs, default an absent command to help without a topic and share the Markdown and error conversion for index and topic help.",
+  "answer": "made both: next's answer is one variant with its tasks flattened in, and index and topic help share one arm; what is left is the Request and Answer types the handle rule asks for"
+}

@@ -18,12 +18,15 @@ extern crate flux_alloc;
 extern crate flux_core;
 
 pub mod align;
+pub mod command;
 mod crates;
 mod diff;
 pub mod drift;
 pub mod generated;
 mod lexed;
 pub mod record;
+
+use serde::{Deserialize, Serialize};
 
 /// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
 /// raised whenever a template changes what a new tool gets.
@@ -192,7 +195,8 @@ const TEMPLATES: [(&str, &str, &str, Mode); 22] = templates![
 ];
 
 /// Why `agent-cli new` refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, agent_help::Help)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, agent_help::Help)]
+#[serde(rename_all = "snake_case")]
 pub enum Refusal {
     /// The name is not one a tool can have: lowercase ASCII letters, digits and single `-` between them, starting with a letter, at most {const:MAX_NAME} characters, since it names the binary and its crates.
     BadName,
@@ -222,7 +226,7 @@ impl Refusal {
 }
 
 /// One reason `new` was refused: its code, what was wrong, and the fix.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fault {
     pub code: Refusal,
     pub message: String,
@@ -232,10 +236,11 @@ pub struct Fault {
 /// Something the new tool lacks that this skeleton does not write yet, and
 /// how to add it: for a file the tool made its own, with what a capability
 /// changes in it, as a unified diff.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
     pub finding: String,
     pub fix: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diff: Option<String>,
 }
 
