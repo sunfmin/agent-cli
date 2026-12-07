@@ -52,7 +52,7 @@ pub enum Rule {
     Release,
     /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()` or a local the source binds by `let` to no bool), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
-    /// A tool with a store (`db` or `postgres` in `agent-cli.toml`, or a manifest taking `rusqlite` or `postgres`) mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`. A schema migration is no write: a function that sets the store's version (`PRAGMA user_version` on SQLite, the `store_version` row on Postgres), as the runtime's own migration does, needs no append.
+    /// A tool with a store (`db` or `postgres` in `agent-cli.toml`, or a manifest taking `rusqlite` or `postgres`) mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`, no variant `Changes` of a clap `Subcommand` enum), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`. A schema migration is no write: a function that sets the store's version (`PRAGMA user_version` on SQLite, the `store_version` row on Postgres), as the runtime's own migration does, needs no append.
     Changes,
     /// A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
     Compose,
@@ -958,7 +958,8 @@ fn reparses(code: &str) -> bool {
 
 /// The drift `changes` of the tool `name` with a store, its `code` read
 /// with its string literals no call: first, when no source mounts the
-/// `changes` command (names `ChangesCommand` or calls `Changes::answer`), that
+/// `changes` command (names `ChangesCommand`, calls `Changes::answer` or
+/// has a variant `Changes` among its [`commands`]), that
 /// drift; then one for each function that commits a transaction
 /// (`.commit()?` or `.commit().map_err(`, a commit whose failure it answers)
 /// and appends no change (`.append(`), a write that leaves a
@@ -976,7 +977,9 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
         .collect();
     let mounted = code.iter().any(|(_, code)| {
         let tight: String = code.split_whitespace().collect();
-        identifiers(code).contains(&"ChangesCommand") || tight.contains("Changes::answer")
+        identifiers(code).contains(&"ChangesCommand")
+            || tight.contains("Changes::answer")
+            || commands(code).contains(&"Changes")
     });
     let mut drifts = Vec::new();
     let mut writes = std::collections::BTreeSet::new();
@@ -1087,6 +1090,55 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
         );
     }
     drifts
+}
+
+/// The variants of each clap command enum of `code` (an `enum` under a
+/// `derive` that names `Subcommand`), its comments and literals blanked:
+/// each identifier at the enum's top level that starts a variant, after its
+/// `{`, a `,` or an attribute's `]`.
+fn commands(code: &str) -> Vec<&str> {
+    let mut variants = Vec::new();
+    for (at, _) in code.match_indices("derive(") {
+        let rest = &code[at..];
+        let derived = rest.split(')').next().unwrap_or_default();
+        if !identifiers(derived).contains(&"Subcommand") {
+            continue;
+        }
+        let Some(open) = rest.find("enum ").and_then(|start| {
+            rest[start..]
+                .find('{')
+                .map(|open| start.saturating_add(open))
+        }) else {
+            continue;
+        };
+        let body = &rest[open..];
+        let mut depth = 0_usize;
+        let mut last = ' ';
+        let mut word: Option<usize> = None;
+        for (at, c) in body.char_indices() {
+            if c == '_' || c.is_alphanumeric() {
+                if word.is_none() && depth == 1 && matches!(last, '{' | ',' | ']') {
+                    word = Some(at);
+                }
+                continue;
+            }
+            if let Some(from) = word.take() {
+                variants.push(&body[from..at]);
+            }
+            match c {
+                '{' | '(' | '[' => depth = depth.saturating_add(1),
+                '}' | ')' | ']' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            if !c.is_whitespace() {
+                last = c;
+            }
+            if depth == 0 {
+                break;
+            }
+        }
+    }
+    variants
 }
 
 /// Whether the function `text`, its literals kept, migrates the store's
@@ -2937,6 +2989,43 @@ mod tests {
             assert_eq!(found.len(), 2, "{found:?}");
             assert!(found.iter().all(|write| write.fix.starts_with("append")));
             assert_eq!(tasks(&found).len(), 2);
+        }
+    }
+
+    /// A tool with a store of its own, not the runtime's, mounts `changes`
+    /// by hand: a variant `Changes` of its clap command enum is its
+    /// `changes` command, though it names no `ChangesCommand` and calls no
+    /// `Changes::answer`; a `Changes` anywhere else is none.
+    #[test]
+    fn a_changes_command_a_tool_mounts_by_hand_is_mounted() {
+        let finding = |command: &str| {
+            let mut files = HAND_MADE.to_vec();
+            files.push((
+                "crates/tool/Cargo.toml",
+                "[dependencies]\nrusqlite = { version = \"0.37\" }\n",
+            ));
+            files.push(("crates/tool/src/cli.rs", command));
+            unlogged(&tree(&files))
+                .into_iter()
+                .any(|(finding, _)| finding.starts_with(super::UNMOUNTED))
+        };
+        for mounted in [
+            "#[derive(Subcommand)]\nenum Top {\n    /// Answers the changes.\n    #[command(next_help_heading = OWNER)]\n    Changes {\n        #[arg(long)]\n        since: Option<String>,\n        limit: usize,\n    },\n    Doctor,\n}\n",
+            "#[derive(Debug, clap::Subcommand)]\npub enum Command {\n    Doctor { at: Vec<(u8, u8)> },\n    Changes(ChangesArgs),\n}\n",
+        ] {
+            assert!(!finding(mounted), "{mounted}");
+        }
+        for unmounted in [
+            // No clap command: a domain enum's variant.
+            "#[derive(Debug)]\nenum Event {\n    Changes { since: u64 },\n}\n",
+            // A field of a variant, not a variant.
+            "#[derive(Subcommand)]\nenum Top {\n    Log { changes: Changes },\n}\n",
+            // Another enum after the command's.
+            "#[derive(Subcommand)]\nenum Top {\n    Doctor,\n}\nenum Other {\n    Changes { since: u64 },\n}\n",
+            // A variant named in a comment or a string.
+            "#[derive(Subcommand)]\nenum Top {\n    // Changes { since },\n    Doctor,\n}\nconst C: &str = \"Changes {\";\n",
+        ] {
+            assert!(finding(unmounted), "{unmounted}");
         }
     }
 
