@@ -340,3 +340,163 @@ fn bad(message: &str) -> Refusal {
         message: message.to_owned(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A part `request` holding `{}`, then the start of a part `photo`.
+    const PHOTO: &str = "--b\r\nContent-Disposition: form-data; name=\"request\"\r\n\r\n{}\r\n\
+                         --b\r\nContent-Disposition: form-data; name=\"photo\"\r\n\r\n";
+
+    /// What [`read`] answers for `body`, its boundary `b` and its length
+    /// not said, from a command whose file parameters are `files`: at most
+    /// 4 bytes a file, and 6 together.
+    fn read_parts(mut body: impl Read, files: &[&str]) -> Result<(Vec<u8>, Vec<File>), Refusal> {
+        let files: Vec<String> = files.iter().map(|&file| file.to_owned()).collect();
+        let content_type = Some("multipart/form-data; boundary=b");
+        read(&mut body, content_type, None, &files, 4, 6)
+    }
+
+    /// A body that arrives a byte at a time, each after an interrupted read.
+    struct Trickle<'a> {
+        left: &'a [u8],
+        interrupted: bool,
+    }
+
+    impl Read for Trickle<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.interrupted = !self.interrupted;
+            if self.interrupted {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            self.left.read(&mut buffer[..1])
+        }
+    }
+
+    #[test]
+    fn a_body_is_read_the_same_whole_and_a_byte_at_a_time() {
+        // A file that starts as the delimiter does, one that says neither
+        // its name nor its type, and header names in any case.
+        let body = b"before the first boundary\r\n\
+            --b\r\ncontent-disposition: form-data; NAME=\"page\"; filename=\"a;\\\"b\\\".jpg\"\r\n\
+            content-type: image/jpeg\r\n\r\n\r\n--\r\n\
+            --b\r\nContent-Disposition: form-data; name=request\r\n\r\n{\"n\":1}\r\n\
+            --b\r\nX-Other: 1\r\nContent-Disposition: form-data; name=\"page\"\r\n\r\n\x00\xff\r\n\
+            --b--\r\n";
+        let file = |name: &str, content_type: &str, bytes: &[u8]| File {
+            part: "page".to_owned(),
+            name: name.to_owned(),
+            content_type: content_type.to_owned(),
+            bytes: bytes.to_owned(),
+        };
+        let expected = Ok((
+            b"{\"n\":1}".to_vec(),
+            vec![
+                file("a;\"b\".jpg", "image/jpeg", b"\r\n--"),
+                file("page", "application/octet-stream", b"\x00\xff"),
+            ],
+        ));
+        assert_eq!(read_parts(&body[..], &["page", "page"]), expected);
+        let trickle = Trickle {
+            left: body,
+            interrupted: false,
+        };
+        assert_eq!(read_parts(trickle, &["page", "page"]), expected);
+    }
+
+    #[test]
+    fn a_part_past_its_limit_is_refused_before_the_rest_is_read() {
+        let too_large = |what: &str, limit| {
+            Err(Refusal::TooLarge {
+                what: what.to_owned(),
+                limit,
+            })
+        };
+        let files = ["photo", "page"];
+        let page = "\r\n--b\r\nContent-Disposition: form-data; name=\"page\"\r\n\r\n";
+
+        // Each file at its limit, and the two at theirs together, are taken.
+        let body = format!("{PHOTO}1234{page}56\r\n--b--");
+        let (_, read) = read_parts(body.as_bytes(), &files).unwrap();
+        let bytes: Vec<&[u8]> = read.iter().map(|file| &file.bytes[..]).collect();
+        assert_eq!(bytes, [&b"1234"[..], b"56"]);
+
+        // A byte more is refused, the part ended or not.
+        let over = format!("{PHOTO}12345\r\n--b--");
+        let file = too_large("the file photo", 4);
+        assert_eq!(read_parts(over.as_bytes(), &files), file);
+        let over = format!("{PHOTO}1234{page}567\r\n--b--");
+        let sum = too_large("the sum of the body's files", 6);
+        assert_eq!(read_parts(over.as_bytes(), &files), sum);
+
+        // A part that never ends is refused: were it read on, this would
+        // not return.
+        let request = "--b\r\nContent-Disposition: form-data; name=\"request\"\r\n\r\n";
+        for (head, refused) in [
+            (PHOTO.to_owned(), file),
+            (format!("{PHOTO}1234{page}"), sum),
+            (
+                request.to_owned(),
+                too_large("the request's JSON", 1024 * 1024),
+            ),
+        ] {
+            let endless = head.as_bytes().chain(io::repeat(0));
+            assert_eq!(read_parts(endless, &files), refused, "{head}");
+        }
+    }
+
+    #[test]
+    fn a_body_that_is_not_the_command_s_is_refused_saying_why() {
+        let long = "x".repeat(9 * 1024);
+        let photo = &PHOTO[PHOTO.rfind("--b").unwrap()..];
+        for (body, message) in [
+            (long.clone(), "no boundary starts the body"),
+            (
+                "--bc\r\n".to_owned(),
+                "a boundary is not followed by a line's end",
+            ),
+            (
+                format!("--b\r\nX-Long: {long}\r\n\r\n"),
+                "a part's headers are too long",
+            ),
+            (
+                "--b\r\nno colon\r\nContent-Disposition: form-data; filename=\"a\"\r\n\r\n"
+                    .to_owned(),
+                "a part's Content-Disposition names no part",
+            ),
+            (
+                PHOTO.replace("photo", "video"),
+                "the command has no file parameter video",
+            ),
+            (
+                format!("{PHOTO}1\r\n{PHOTO}2\r\n--b--"),
+                "the part request is sent twice",
+            ),
+            (
+                format!("{PHOTO}1\r\n{photo}2\r\n--b--"),
+                "the file photo is sent more than 1 times",
+            ),
+            ("--b--".to_owned(), "no part request holds the Request"),
+            (format!("{PHOTO}1"), "the body ends inside a part"),
+            (
+                format!("{PHOTO}1\r\n--b"),
+                "the body ends before its last boundary",
+            ),
+        ] {
+            assert_eq!(read_parts(body.as_bytes(), &["photo"]), Err(bad(message)));
+        }
+
+        // A connection that fails midway is refused with its error.
+        struct Reset;
+        impl Read for Reset {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::other("connection reset"))
+            }
+        }
+        assert_eq!(
+            read_parts(PHOTO.as_bytes().chain(Reset), &["photo"]),
+            Err(bad("connection reset"))
+        );
+    }
+}
