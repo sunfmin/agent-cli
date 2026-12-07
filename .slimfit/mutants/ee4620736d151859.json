@@ -1,0 +1,34 @@
+{
+  "tree": "aab40db1f0b006cd1ee6f5908e2442ef85502faf+31746721df88ba5f",
+  "picker": "codex:01a24d6a-a030-74d3-9ed9-de25f2a66298:default",
+  "author": "claude-code:ed050b5c-e896-5197-8519-8faed46516c4:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime/src/serve/bodies.rs:183:9: delete match arm Some(Value::Array(kinds)) in least",
+        "why": "The role assertions do not exercise a required field with several allowed types, where falling back to null can make the sample fail to deserialize.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/serve/bodies.rs:184:14: replace match guard schema.contains_key(\"properties\") with false in least",
+        "why": "The guarded fixtures use derived object schemas, leaving role inference for an object with properties but no explicit type unchecked.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/serve/bodies.rs:194:9: delete match arm \"boolean\" in least",
+        "why": "The commands with asserted roles have no required boolean field that needs a synthesized false value.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/serve/bodies.rs:197:9: delete match arm \"array\" in least",
+        "why": "The role fixture's tags list is optional and can be omitted, leaving the empty-array sample for a required list unchecked.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 207
+}

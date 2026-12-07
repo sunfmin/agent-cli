@@ -52,7 +52,7 @@ pub enum Rule {
     Release,
     /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()` or a local the source binds by `let` to no bool), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
-    /// A tool with a store (`db` or `postgres` in `agent-cli.toml`, or a manifest taking `rusqlite` or `postgres`) mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`), or a function of it, its tests aside, commits a transaction (`.commit()`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`.
+    /// A tool with a store (`db` or `postgres` in `agent-cli.toml`, or a manifest taking `rusqlite` or `postgres`) mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`.
     Changes,
     /// A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
     Compose,
@@ -847,7 +847,8 @@ fn reparses(code: &str) -> bool {
 /// with its string literals no call: first, when no source mounts the
 /// `changes` command (names `ChangesCommand` or calls `Changes::answer`), that
 /// drift; then one for each function that commits a transaction
-/// (`.commit()`) and appends no change (`.append(`), a write that leaves a
+/// (`.commit()?` or `.commit().map_err(`, a commit whose failure it answers)
+/// and appends no change (`.append(`), a write that leaves a
 /// gap in `changes`, its fix pointing at the first when there is one, since
 /// the appends are read by no command until it is mounted. A function is
 /// read from its `fn` to the next; it appends when it calls a function of
@@ -918,7 +919,13 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
     for (path, line, name, body, tight) in &functions {
         let owner = crate_of(path);
         let appends = tight.contains(".append(") || calls_any(body, owner, &appending);
-        if !tight.contains(".commit()") || appends {
+        // A transaction's commit can fail, and the write answers it; a
+        // method named `commit` that answers a value (a sha) is none.
+        let commits = tight
+            .split(".commit()")
+            .skip(1)
+            .any(|after| after.starts_with('?') || after.starts_with(".map_err("));
+        if !commits || appends {
             continue;
         }
         writes.insert(*path);
@@ -2569,13 +2576,17 @@ mod tests {
         let none = "// transaction.commit()\nfn sql() -> &'static str {\n    \".commit()\"\n}\n#[cfg(test)]\nmod tests {\n    fn t() { tx.commit(); }\n}\n";
         assert!(writing(none, stored).is_empty());
         // A test-only item hides only itself: the write after it is read.
-        let helper = "#[cfg(test)]\nfn helper(tx: Transaction) {\n    tx.commit();\n}\nfn write(tx: Transaction) {\n    tx.commit();\n}\n";
+        let helper = "#[cfg(test)]\nfn helper(tx: Transaction) {\n    tx.commit()?;\n}\nfn write(tx: Transaction) {\n    tx.commit().map_err(failed)?;\n}\n";
         let found = writing(helper, stored);
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(
             found[0].0.starts_with("crates/tool/src/main.rs:5: `write`"),
             "{found:?}"
         );
+        // A method of the tool's own named `commit` is no transaction's: a
+        // commit counts only when its failure is answered, `?` or `map_err`.
+        let pin = "pub struct Target;\nimpl Target {\n    pub fn commit(&self) -> &str {\n        \"sha\"\n    }\n}\nfn moved(target: &Target, pin: &str) -> bool {\n    target.commit() != pin\n}\nfn bumps(git: &Git, to: &Target) -> Result<(), Refusal> {\n    git.landings(to.commit(), to\n        .commit())?;\n    Ok(())\n}\n";
+        assert_eq!(writing(pin, stored), [], "{pin}");
         // A tool with no store commits no store's transaction; a manifest
         // that takes a driver gives it one.
         assert!(writing(dropped, "name = \"tool\"\nrelease = false\n").is_empty());
