@@ -2,7 +2,7 @@ A tool is one workspace: pure packages decide, one effect package acts, a thin b
 
 - **Pure packages**, as many as the domain has parts. No I/O. Clock, environment and randomness arrive as arguments. None is published.
 - **One effect package**, a library holding `handle(Request) -> Answer` ([handle](help:handle)). It reads the world, asks the pure packages what to do, and does it.
-- **One binary package**: parse, `Request`, the transport, `Answer`, print, exit code; its build options choose the build ([serve](help:serve)). Its entry point is one line calling `main(args) -> ExitCode`.
+- **One binary package**: parse, `Request`, the transport, `Answer`, print, exit code ([serve](help:serve)).
 
 ## Pure and effect
 
@@ -20,6 +20,6 @@ A tool is one workspace: pure packages decide, one effect package acts, a thin b
 
 ## Dependencies
 
-Dependencies stay few: the argument parser, the help library, JSON, and, for a tool that chose a capability, the runtime with that capability alone ([capabilities](help:capabilities)). No async runtime.
+Dependencies stay few: the argument parser, the help library, JSON, and, for a tool that chose a capability, the runtime with that capability alone ([capabilities](help:capabilities)).
 
 Reach other systems through their own CLIs, one module per command, the only place that builds its command line. No SDKs, no tokens handled. That module is a real seam, filled twice, by the command and by its stand-in on `PATH`, so it needs no interface: an interface or generic with one filler is indirection, not a seam.

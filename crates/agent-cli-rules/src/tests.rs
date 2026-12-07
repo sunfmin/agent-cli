@@ -1,5 +1,6 @@
 //! The topics' two parts: each file under `src/help/` is a part of a topic,
-//! and each file under `src/help/common/` names no Rust word.
+//! and each file under `src/help/common/` names no Rust word, nothing only
+//! agent-cli's Rust runtime or its own commands hold, and no topic it lacks.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -24,6 +25,19 @@ const WHOLE: &[(&str, &str)] = &[(
 const RUST_WORDS: &[&str] = &[
     "cargo", "crate", "crates", "flux", "clap", "serde", "rustfmt", "nextest", "rust", "rustup",
     "clippy", "rs", "proptest", "rusqlite", "schemars", "ureq",
+];
+
+/// What only agent-cli's Rust form holds, matched anywhere in a line and in
+/// any case: its own name, commands and files (`agent-cli new`,
+/// `agent-cli.toml`), its runtime's threads, which another language's runtime
+/// may run on an async one, and Flux's verify script, which another prover
+/// lacks. A common part says what every generator, runtime and prover does.
+const RUST_FORM: &[&str] = &[
+    "agent-cli",
+    "async",
+    "synchronous",
+    "thread of its own",
+    "verify script",
 ];
 
 fn help() -> &'static Path {
@@ -115,5 +129,51 @@ fn a_topic_link_s_target_is_not_read_as_a_word() {
     assert_eq!(
         without_link_targets("see [the prover](help:flux) and [state](help:state)."),
         "see [the prover] and [state]."
+    );
+}
+
+#[test]
+fn a_common_part_names_nothing_only_agent_cli_s_rust_form_holds() {
+    let mut found = Vec::new();
+    for name in markdown(&help().join("common")) {
+        let path = help().join("common").join(format!("{name}.md"));
+        let text = fs::read_to_string(&path).expect("a common part is read");
+        for (line, words) in text.lines().enumerate() {
+            let words = without_link_targets(words).to_lowercase();
+            for phrase in RUST_FORM {
+                if words.contains(phrase) {
+                    found.push(format!("common/{name}.md:{}: {phrase}", line + 1));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a common part names nothing only agent-cli's Rust form holds; move each to the topic's Rust part, src/help/<topic>.md, or say it of every generator, runtime or prover:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn a_common_part_links_only_topics_with_a_common_part() {
+    let common = with("common");
+    let mut found = Vec::new();
+    for name in markdown(&help().join("common")) {
+        let path = help().join("common").join(format!("{name}.md"));
+        let text = fs::read_to_string(&path).expect("a common part is read");
+        for (line, mut rest) in text.lines().enumerate() {
+            while let Some(at) = rest.find("](help:") {
+                rest = &rest[at + "](help:".len()..];
+                let target = rest.split(')').next().unwrap_or_default();
+                if !common.contains(target) {
+                    found.push(format!("common/{name}.md:{}: help:{target}", line + 1));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a common part links only a topic that has a common part, which another language's reader of the common parts has:\n{}",
+        found.join("\n")
     );
 }
