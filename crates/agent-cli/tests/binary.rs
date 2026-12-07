@@ -1793,6 +1793,17 @@ fn upgrade_refuses_a_tool_new_did_not_make_and_doctor_a_dir_that_is_none() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// agent-cli keeps its own rule: each command is a `Request` of a pure crate,
+/// answered by one `handle`.
+#[test]
+fn agent_cli_s_own_commands_run_through_handle() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let (answer, code) = run_json(&["doctor", root]);
+    assert_eq!(code, 0, "{answer}");
+    let handle = answer["counts"].get("handle");
+    assert_eq!(handle, None, "{answer}");
+}
+
 /// A tool whose writes answer `changed` and no `undo` is drift of `state`,
 /// and `next --all` answers it as a task of its own.
 #[test]

@@ -4,6 +4,8 @@
 //! `agent-cli new` is read from its `agent-cli.toml`; one made by hand, from
 //! its repository alone.
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     Finding, History, Lacking, Pins, Tree, VERSION,
     align::{self, Kind, Surveyed},
@@ -14,7 +16,8 @@ use crate::{
 
 /// Each rule `agent-cli doctor` checks, by the code its findings carry and a
 /// `[[departure]]` names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, agent_help::Help)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, agent_help::Help)]
+#[serde(rename_all = "snake_case")]
 pub enum Rule {
     /// The repository has no `agent-cli.toml`, the record of the tool's name, capabilities, release and departures.
     Record,
@@ -110,7 +113,7 @@ pub const AT_ROOT: [&str; 2] = ["slimfit", "docfit"];
 
 /// One drift: the rule, what departs from it, the fix, and the files the fix
 /// changes.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Drift {
     pub rule: Rule,
     pub finding: String,
@@ -1699,7 +1702,7 @@ pub(crate) fn of_new(tree: &impl Tree, pins: &Pins) -> Vec<Finding> {
 }
 
 /// A task of `next`, in the form factorium's idle work files.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Task {
     /// `drift-<rule>`: factorium keeps one open issue per kind.
     pub kind: String,

@@ -1,6 +1,7 @@
-//! `agent-cli`, the effect crate: it reads its arguments, asks the manual
-//! `agent_cli_rules` assembles or the skeleton `agent_cli_skeleton` plans,
-//! and prints the answer or writes the plan's files.
+//! `agent-cli`, the effect crate: it parses its arguments into a `Request`,
+//! which [`handle`] answers from the skeleton `agent_cli_skeleton` plans,
+//! writing the plan's files, and prints the `Answer`; help it answers from
+//! the manual `agent_cli_rules` assembles.
 
 use std::{
     ffi::OsString,
@@ -27,10 +28,14 @@ mod slimfit;
 mod tap;
 mod truefit;
 
-use agent_cli_skeleton::{Fault, File, Finding, Home, Pins, Plan, Target, Tree};
+use agent_cli_skeleton::{
+    File, Finding, Home, Pins, Plan, Target, Tree,
+    command::{Answer, Refused, Request},
+    drift::Drift,
+};
 use agent_help::{All, DryRun, Help};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, error::ErrorKind};
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// How every command-line tool (CLI) is built here: in Rust, read first by an AI agent, with pure crates checked by Flux, a thin effect crate, help as the only manual, one JSON object on stdout, no state in the process, released for macOS, Linux and Windows through Homebrew and Scoop.
 ///
@@ -174,49 +179,52 @@ fn help() -> Help {
         .constant("MAX_NAME", agent_cli_skeleton::MAX_NAME)
 }
 
-/// What a command answers: Markdown help, or one JSON object.
-enum Answer {
+/// What the binary prints: Markdown help, or a command's one JSON object.
+enum Printed {
     Markdown(String),
-    Json(Value),
+    Answer(Answer),
 }
 
 /// Runs `agent-cli` with `args`, its own name first: prints its one answer on
 /// stdout and returns its exit code.
 pub fn main(args: impl IntoIterator<Item = OsString>) -> ExitCode {
-    let help = help();
-    match answer(&help, args) {
-        Ok(Answer::Markdown(markdown)) => {
+    let printed = run(&help(), args)
+        .unwrap_or_else(|error| Printed::Answer(Answer::Refused(Refused::from(error))));
+    match printed {
+        Printed::Markdown(markdown) => {
             print!("{markdown}");
             ExitCode::SUCCESS
         }
-        Ok(Answer::Json(answer)) => {
-            println!("{answer}");
-            ExitCode::SUCCESS
-        }
-        Err(answer) => {
-            println!("{answer}");
-            ExitCode::FAILURE
+        Printed::Answer(answer) => {
+            println!("{}", json!(answer));
+            ExitCode::from(answer.exit_code())
         }
     }
 }
 
-/// What `args` asks of `help`: the answer to print, or the failure to print.
-fn answer(help: &Help, args: impl IntoIterator<Item = OsString>) -> Result<Answer, Value> {
-    let error = |error: String| json!({ "error": error });
-    let command = help.clap().map_err(|e| error(e.to_string()))?;
+/// What `args` asks: help, answered from `help`, or a command, parsed into
+/// its `Request` and answered by [`handle`]. The error is a usage's.
+fn run(help: &Help, args: impl IntoIterator<Item = OsString>) -> Result<Printed, String> {
+    let command = help.clap().map_err(|e| e.to_string())?;
     let matches = match command.try_get_matches_from(args) {
         Ok(matches) => matches,
         // `--help` and `-h`, at any depth: clap answers from the manual.
         // `--version` and `-V`: `agent-cli <version>`, as build.rs stamped it.
         Err(e) if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) => {
-            return Ok(Answer::Markdown(e.to_string()));
+            return Ok(Printed::Markdown(e.to_string()));
         }
-        Err(e) => return Err(error(e.to_string().trim_end().to_owned())),
+        Err(e) => return Err(e.to_string().trim_end().to_owned()),
     };
-    let cli = Cli::from_arg_matches(&matches).map_err(|e| error(e.to_string()))?;
-    let markdown = match cli.command {
-        None | Some(Command::Help { topic: None }) => help.index(),
-        Some(Command::Help { topic: Some(topic) }) => help.topic_help(&topic),
+    let cli = Cli::from_arg_matches(&matches).map_err(|e| e.to_string())?;
+    let request = match cli.command {
+        None | Some(Command::Help { topic: None }) => {
+            let index = help.index().map_err(|e| e.to_string())?;
+            return Ok(Printed::Markdown(index));
+        }
+        Some(Command::Help { topic: Some(topic) }) => {
+            let topic = help.topic_help(&topic).map_err(|e| e.to_string())?;
+            return Ok(Printed::Markdown(topic));
+        }
         Some(Command::New {
             name,
             dir,
@@ -224,23 +232,60 @@ fn answer(help: &Help, args: impl IntoIterator<Item = OsString>) -> Result<Answe
             dry_run: DryRun { dry_run },
             no_release,
             in_repo,
-        }) => {
-            let dir = dir.unwrap_or_else(|| PathBuf::from(&name));
-            return new(&name, &dir, &with, !no_release, in_repo, dry_run).map(Answer::Json);
-        }
-        Some(Command::Add { capability, at }) => {
-            return align(at, Some(&capability)).map(Answer::Json);
-        }
-        Some(Command::Upgrade { at }) => return align(at, None).map(Answer::Json),
-        Some(Command::Doctor { dir }) => return doctor(&here(dir)).map(Answer::Json),
+        }) => Request::New {
+            dir: dir.unwrap_or_else(|| PathBuf::from(&name)),
+            name,
+            with,
+            release: !no_release,
+            in_repo,
+            dry_run,
+        },
+        Some(Command::Add { capability, at }) => Request::Add {
+            capability,
+            dir: here(at.dir),
+            dry_run: at.dry_run.dry_run,
+        },
+        Some(Command::Upgrade { at }) => Request::Upgrade {
+            dir: here(at.dir),
+            dry_run: at.dry_run.dry_run,
+        },
+        Some(Command::Doctor { dir }) => Request::Doctor { dir: here(dir) },
         Some(Command::Next {
             all: All { all },
             dir,
-        }) => return next(&here(dir), all).map(Answer::Json),
+        }) => Request::Next {
+            dir: here(dir),
+            all,
+        },
     };
-    markdown
-        .map(Answer::Markdown)
-        .map_err(|e| error(e.to_string()))
+    Ok(Printed::Answer(handle(request)))
+}
+
+/// Answers `request`: every command runs through here. It reads and writes
+/// only the machine it runs on.
+pub fn handle(request: Request) -> Answer {
+    let answer = match request {
+        Request::New {
+            name,
+            dir,
+            with,
+            release,
+            in_repo,
+            dry_run,
+        } => new(&name, &dir, &with, release, in_repo, dry_run),
+        Request::Add {
+            capability,
+            dir,
+            dry_run,
+        } => align(&dir, dry_run, Some(&capability)),
+        Request::Upgrade { dir, dry_run } => align(&dir, dry_run, None),
+        Request::Doctor { dir } => drifts(&dir).map(Answer::doctor),
+        Request::Next { dir, all } => drifts(&dir).map(|drifts| {
+            let by = format!("agent-cli {}", env!("AGENT_CLI_VERSION"));
+            Answer::next(by, &drifts, all)
+        }),
+    };
+    answer.unwrap_or_else(Answer::Refused)
 }
 
 /// `agent-cli new`: plans the skeleton for what is at `dir`, in an existing
@@ -252,8 +297,8 @@ fn new(
     release: bool,
     in_repo: bool,
     dry_run: bool,
-) -> Result<Value, Value> {
-    let failed = |e: io::Error| json!({ "error": format!("{}: {e}", dir.display()) });
+) -> Result<Answer, Refused> {
+    let failed = |e: io::Error| format!("{}: {e}", dir.display());
     let target = target(dir).map_err(failed)?;
     let home = match in_repo {
         true => git::home(dir).map_err(failed)?,
@@ -265,15 +310,14 @@ fn new(
         tap: tap::rev(),
         ..pins
     };
-    let mut plan = agent_cli_skeleton::plan(name, with, release, &shown, target, &home, &pins)
-        .map_err(refused)?;
+    let mut plan = agent_cli_skeleton::plan(name, with, release, &shown, target, &home, &pins)?;
     plan.findings.extend(unpinned);
     plan.findings.extend(needs::missing(dir, &plan.files));
     if !dry_run {
         write(dir, &plan.files).map_err(failed)?;
         plan.findings.extend(set_up(dir, &home));
     }
-    Ok(written(dir, &plan))
+    Ok(written(dir, plan))
 }
 
 /// What `new` does in `dir` once the files are written: a repository of its
@@ -328,37 +372,27 @@ impl Tree for Disk<'_> {
 
 /// A repository `doctor`, `next`, `add` and `upgrade` can read: a
 /// directory.
-fn repository(dir: &Path) -> Result<Disk<'_>, Value> {
+fn repository(dir: &Path) -> Result<Disk<'_>, Refused> {
     match fs::metadata(dir) {
         Ok(metadata) if metadata.is_dir() => Ok(Disk(dir)),
-        Ok(_) => Err(json!({ "error": format!("{} is not a directory", dir.display()) })),
-        Err(e) => Err(json!({ "error": format!("{}: {e}", dir.display()) })),
+        Ok(_) => Err(format!("{} is not a directory", dir.display()).into()),
+        Err(e) => Err(format!("{}: {e}", dir.display()).into()),
     }
 }
 
 /// `agent-cli add` and `upgrade`: plans the tool at `dir` at this skeleton,
 /// with `add` too, then writes it unless `dry_run`.
-fn align(
-    Rewrite {
-        dir,
-        dry_run: DryRun { dry_run },
-    }: Rewrite,
-    add: Option<&str>,
-) -> Result<Value, Value> {
-    let dir = &here(dir);
+fn align(dir: &Path, dry_run: bool, add: Option<&str>) -> Result<Answer, Refused> {
     let tree = repository(dir)?;
     let (pins, unpinned) = flux::pins();
-    let mut plan = agent_cli_skeleton::align::align(&tree, add, &pins, &history::Cargo::here())
-        .map_err(refused)?;
+    let mut plan = agent_cli_skeleton::align::align(&tree, add, &pins, &history::Cargo::here())?;
     plan.findings.extend(unpinned);
     if !dry_run {
         for file in &plan.files {
-            replace(dir, file).map_err(
-                |e| json!({ "error": format!("{}: {e}", dir.join(&file.path).display()) }),
-            )?;
+            replace(dir, file).map_err(|e| format!("{}: {e}", dir.join(&file.path).display()))?;
         }
     }
-    Ok(written(dir, &plan))
+    Ok(written(dir, plan))
 }
 
 /// Writes `file` beside its path under `dir`, then moves it there whole.
@@ -377,75 +411,13 @@ fn replace(dir: &Path, file: &File) -> io::Result<()> {
     fs::rename(&staged, &path)
 }
 
-/// `agent-cli doctor`: the drift of the repository at `dir`.
-fn doctor(dir: &Path) -> Result<Value, Value> {
-    let drifts = agent_cli_skeleton::drift::doctor(
+/// The drift of the repository at `dir`, which `doctor` and `next` answer.
+fn drifts(dir: &Path) -> Result<Vec<Drift>, Refused> {
+    Ok(agent_cli_skeleton::drift::doctor(
         &repository(dir)?,
         &flux::pins().0,
         &history::Cargo::here(),
-    );
-    let findings: Vec<Value> = drifts
-        .iter()
-        .map(|drift| {
-            json!({
-                "rule": drift.rule.code(),
-                "finding": drift.finding,
-                "fix": drift.fix,
-                "files": drift.files,
-            })
-        })
-        .collect();
-    let counts = counts(drifts.iter().map(|drift| drift.rule.code()));
-    Ok(json!({ "findings": findings, "counts": counts }))
-}
-
-/// How many of each of `keys` there are.
-fn counts<'a>(keys: impl Iterator<Item = &'a str>) -> Value {
-    let mut counts = std::collections::BTreeMap::<&str, u64>::new();
-    for key in keys {
-        *counts.entry(key).or_default() += 1;
-    }
-    json!(counts)
-}
-
-/// `agent-cli next`: the drift of the repository at `dir` as tasks, every
-/// one with `all`.
-fn next(dir: &Path, all: bool) -> Result<Value, Value> {
-    let drifts = agent_cli_skeleton::drift::doctor(
-        &repository(dir)?,
-        &flux::pins().0,
-        &history::Cargo::here(),
-    );
-    let tasks = agent_cli_skeleton::drift::tasks(&drifts);
-    let counts = counts(tasks.iter().map(|task| task.kind.as_str()));
-    let tasks: Vec<Value> = tasks
-        .into_iter()
-        .map(|task| {
-            json!({
-                "kind": task.kind,
-                "summary": task.summary,
-                "files": task.files,
-                "evidence": task.evidence,
-                "steps": task.steps,
-                "accept": task.accept,
-            })
-        })
-        .collect();
-    let next = match tasks.first() {
-        Some(_) => "do each task by its steps, then check its accept and commit",
-        None => "nothing: the repository keeps every rule, or declares where it departs",
-    };
-    let mut answer = json!({
-        "by": format!("agent-cli {}", env!("AGENT_CLI_VERSION")),
-        "counts": counts,
-        "next": next,
-    });
-    if all {
-        answer["tasks"] = json!(tasks);
-    } else {
-        answer["task"] = tasks.into_iter().next().unwrap_or(Value::Null);
-    }
-    Ok(answer)
+    ))
 }
 
 /// What is at `dir`.
@@ -506,36 +478,12 @@ fn executable(_: &Path) -> io::Result<()> {
 }
 
 /// The answer: each file at its path under `dir`, and each finding.
-fn written(dir: &Path, plan: &Plan) -> Value {
-    let written: Vec<String> = plan
-        .files
-        .iter()
-        .map(|file| dir.join(&file.path).display().to_string())
-        .collect();
-    let findings: Vec<Value> = plan
-        .findings
-        .iter()
-        .map(|Finding { finding, fix, diff }| match diff {
-            Some(diff) => json!({ "finding": finding, "fix": fix, "diff": diff }),
-            None => json!({ "finding": finding, "fix": fix }),
-        })
-        .collect();
-    json!({ "written": written, "findings": findings })
-}
-
-/// The refusal: a summary, and every fault with its fix.
-fn refused(faults: Vec<Fault>) -> Value {
-    let error = match faults.as_slice() {
-        [fault] => fault.message.clone(),
-        _ => format!("{} faults: see each one's fix", faults.len()),
-    };
-    let faults: Vec<Value> = faults
-        .iter()
-        .map(|fault| {
-            json!({ "code": fault.code.code(), "message": fault.message, "fix": fault.fix })
-        })
-        .collect();
-    json!({ "error": error, "faults": faults })
+fn written(dir: &Path, plan: Plan) -> Answer {
+    let path = |file: &File| dir.join(&file.path).display().to_string();
+    Answer::Written {
+        written: plan.files.iter().map(path).collect(),
+        findings: plan.findings,
+    }
 }
 
 #[cfg(test)]
