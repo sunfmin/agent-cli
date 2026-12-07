@@ -52,7 +52,7 @@ pub enum Rule {
     Release,
     /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()` or a local the source binds by `let` to no bool), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
-    /// A tool with a store (`db` or `postgres` in `agent-cli.toml`, or a manifest taking `rusqlite` or `postgres`) mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`.
+    /// A tool with a store mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`. A tool has a store when `agent-cli.toml` records `db` or `postgres`, or a source of it, comments and strings aside, opens the runtime's store (names `db::Store` or `pg::Store`) or mounts `changes`. A driver alone (`rusqlite`, `postgres` in a manifest) makes none: a tool may be a client of another tool's store (a deployer, a migrator, a backup), whose `changes` that tool mounts. Nor does an event log of the tool's own, kept on a driver and not through the runtime's store: its log is its history, and `changes` is the runtime store's; such a tool is not asked to mount it.
     Changes,
     /// A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
     Compose,
@@ -242,7 +242,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
     let code = tool_code(tree);
     drifts.extend(unhandled(tree, &record, &manifests, &code));
     drifts.extend(state(&code));
-    if stored(&record, &manifests) {
+    if stored(&record, &code) {
         drifts.extend(unlogged(&code, &name));
     }
     drifts.extend(raw_stdin(&code));
@@ -644,15 +644,49 @@ fn bound_to_no_bool(code: &str, name: &str) -> bool {
 }
 
 /// Whether the tool has a store: `agent-cli.toml` records `db` or
-/// `postgres`, or a manifest takes `rusqlite` or `postgres`, a driver.
-fn stored(record: &Record, manifests: &[(String, String)]) -> bool {
+/// `postgres`, or a source of its `code`, comments and strings aside, opens
+/// the runtime's store or mounts `changes`. A driver in a manifest is none:
+/// the tool may be a client of another tool's store.
+fn stored(record: &Record, code: &[(String, String)]) -> bool {
     record
         .with
         .iter()
         .any(|with| matches!(with.as_str(), "db" | "postgres"))
-        || manifests
-            .iter()
-            .any(|(_, manifest)| !drivers(manifest).is_empty())
+        || code.iter().any(|(_, code)| {
+            let code = lexed::blanked(&lexed::blanked(code, Piece::Comment), Piece::Literal);
+            opens_store(&code) || mounts_changes(&code)
+        })
+}
+
+/// Whether `code` names the runtime's store, `db::Store` or `pg::Store`,
+/// by its path or in a group of it (`db::{self, Store}`), `db` and `pg` each
+/// a whole identifier.
+fn opens_store(code: &str) -> bool {
+    let tight: String = code.split_whitespace().collect();
+    ["db::", "pg::"].iter().any(|module| {
+        tight.match_indices(module).any(|(at, _)| {
+            let before = tight[..at].chars().next_back();
+            if before.is_some_and(|c| c == '_' || c.is_alphanumeric()) {
+                return false;
+            }
+            let rest = &tight[at + module.len()..];
+            match rest.strip_prefix('{') {
+                Some(group) => {
+                    identifiers(group.split('}').next().unwrap_or_default()).contains(&"Store")
+                }
+                None => rest.strip_prefix("Store").is_some_and(|after| {
+                    !after.starts_with(|c: char| c == '_' || c.is_alphanumeric())
+                }),
+            }
+        })
+    })
+}
+
+/// Whether `code`, its literals blanked, mounts the `changes` command: names
+/// `ChangesCommand` or calls `Changes::answer`.
+fn mounts_changes(code: &str) -> bool {
+    let tight: String = code.split_whitespace().collect();
+    identifiers(code).contains(&"ChangesCommand") || tight.contains("Changes::answer")
 }
 
 /// The store drivers, `rusqlite` and `postgres`, that `manifest` takes.
@@ -949,10 +983,7 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
         .iter()
         .map(|(path, code)| (path, lexed::blanked(code, Piece::Literal)))
         .collect();
-    let mounted = code.iter().any(|(_, code)| {
-        let tight: String = code.split_whitespace().collect();
-        identifiers(code).contains(&"ChangesCommand") || tight.contains("Changes::answer")
-    });
+    let mounted = code.iter().any(|(_, code)| mounts_changes(code));
     let mut drifts = Vec::new();
     let mut writes = std::collections::BTreeSet::new();
     let unmounted = format!("{UNMOUNTED} (`{name} changes`)");
@@ -2801,15 +2832,24 @@ mod tests {
         // commit counts only when its failure is answered, `?` or `map_err`.
         let pin = "pub struct Target;\nimpl Target {\n    pub fn commit(&self) -> &str {\n        \"sha\"\n    }\n}\nfn moved(target: &Target, pin: &str) -> bool {\n    target.commit() != pin\n}\nfn bumps(git: &Git, to: &Target) -> Result<(), Refusal> {\n    git.landings(to.commit(), to\n        .commit())?;\n    Ok(())\n}\n";
         assert_eq!(writing(pin, stored), [], "{pin}");
-        // A tool with no store commits no store's transaction; a manifest
-        // that takes a driver gives it one.
-        assert!(writing(dropped, "name = \"tool\"\nrelease = false\n").is_empty());
+        // A tool with no store commits no store's transaction; mounting
+        // `changes` or opening the runtime's store gives it one, the driver
+        // alone none.
+        let mut files = HAND_MADE.to_vec();
+        files.push(("crates/tool/src/main.rs", dropped));
+        files.push(("agent-cli.toml", "name = \"tool\"\nrelease = false\n"));
+        assert_eq!(unlogged(&tree(&files)), []);
+        assert_eq!(
+            writing(dropped, "name = \"tool\"\nrelease = false\n").len(),
+            1
+        );
+        let opening = format!("use agent_cli_runtime::db::{{self, Store}};\n{dropped}");
         let mut files = HAND_MADE.to_vec();
         files.push((
             "crates/tool/Cargo.toml",
             "[dependencies]\nrusqlite = { version = \"0.37\" }\n",
         ));
-        files.push(("crates/tool/src/main.rs", dropped));
+        files.push(("crates/tool/src/main.rs", &opening));
         files.push(("crates/tool/src/command.rs", MOUNTED));
         assert_eq!(unlogged(&tree(&files)).len(), 1);
         let departed = format!(
@@ -2866,6 +2906,46 @@ mod tests {
             assert!(found.iter().all(|write| write.fix.starts_with("append")));
             assert_eq!(tasks(&found).len(), 2);
         }
+    }
+
+    /// A tool whose sources open no runtime store and mount no `changes`
+    /// has no store, whatever driver its manifests take: hoist, a client of
+    /// another tool's Postgres; factorium, an event log of its own on
+    /// rusqlite. One that opens `db::Store` or `pg::Store` has one.
+    #[test]
+    fn a_driver_alone_is_no_store_and_a_source_opening_the_runtime_s_store_is_one() {
+        let record = "name = \"tool\"\nwith = []\nrelease = false\n";
+        let found = |driver: &str, main: &str| {
+            let mut files = HAND_MADE.to_vec();
+            files.push(("agent-cli.toml", record));
+            files.push(("crates/tool/Cargo.toml", driver));
+            files.push(("crates/tool/src/main.rs", main));
+            unlogged(&tree(&files))
+        };
+        let postgres = "[dependencies]\npostgres = \"0.19.15\"\n";
+        let migrate = "fn migrate(url: &str) -> Result<(), Refusal> {\n    let mut client = postgres::Client::connect(url, NoTls)?;\n    let mut tx = client.transaction()?;\n    tx.execute(\"SELECT pg_advisory_lock(1)\", &[])?;\n    tx.commit()?;\n    Ok(())\n}\n";
+        assert_eq!(found(postgres, migrate), [], "hoist");
+        let rusqlite = "[dependencies]\nrusqlite = { version = \"0.37\" }\n";
+        let log = "use factum::Log;\nfn record(log: &mut Log) -> Result<(), Refusal> {\n    let tx = log.connection().transaction()?;\n    tx.execute(\"INSERT INTO event (body) VALUES (?1)\", [body])?;\n    tx.commit()?;\n    Ok(())\n}\n";
+        assert_eq!(found(rusqlite, log), [], "factorium");
+        // Named only in a comment or a string, the store is opened by none.
+        let named = format!("// db::Store\nconst S: &str = \"pg::Store\";\n{log}");
+        assert_eq!(found(rusqlite, &named), []);
+        for opens in [
+            "use agent_cli_runtime::db::Store;\n",
+            "use agent_cli_runtime::{db, pg::Store};\n",
+            "use agent_cli_runtime::db::{self, Store};\n",
+            "fn open() { agent_cli_runtime::pg :: Store::open(\"t\", None, &[]); }\n",
+        ] {
+            let found = found(rusqlite, &format!("{opens}{log}"));
+            assert_eq!(found.len(), 2, "{opens}: {found:?}");
+            assert_eq!(
+                found[0].0,
+                "the tool has a store and mounts no `changes` command (`tool changes`)"
+            );
+        }
+        // A store of another crate's name is not the runtime's.
+        assert_eq!(found(rusqlite, &format!("use mydb::Store;\n{log}")), []);
     }
 
     /// The skeleton's writes, on each store, append their changes; a sample
