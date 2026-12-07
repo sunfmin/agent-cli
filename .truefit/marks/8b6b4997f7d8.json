@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**A lost job only resumed by `job resume` or a `serve` that starts**: a server killed with its jobs would leave them lost while every other server runs.",
+  "source": "docs/adr/0022-jobs-run-in-either-store-and-a-runner-takes-a-lost-job-on.md:14",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

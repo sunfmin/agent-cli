@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**`<NAME>_DB` as clap's `env` of `--db`**: a type's env is fixed at compile time, without the tool's name; the help names it through `{const:DB_ENV}`, which every manual answers.",
+  "source": "docs/adr/0019-shared-flags-are-agent-help-s-types-and-a-command-takes-at-most-nine-options.md:24",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

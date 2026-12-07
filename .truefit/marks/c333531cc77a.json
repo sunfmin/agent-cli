@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**A section `db` that `postgres` keeps too, with sections for SQLite only**: fewer marker lines, but a section's names would no longer say which choice keeps it.",
+  "source": "docs/adr/0024-new-writes-a-tool-on-postgres-and-the-gate-runs-its-sample.md:19",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

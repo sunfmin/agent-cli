@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**A trait the tool implements to list its `Request`'s files**: no thread-scoped hand-off, but every tool writes and keeps in step a list its types already say.",
+  "source": "docs/adr/0023-a-file-parameter-is-a-path-here-and-a-multipart-part-served.md:14",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

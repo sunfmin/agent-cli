@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**The audit written before the command, its answer after**: an append-only table cannot update its row; a row written after, and logged on stderr when it cannot be, keeps one row per call.",
+  "source": "docs/adr/0029-an-operator-holds-a-credential-of-a-role-and-every-write-is-audited.md:15",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

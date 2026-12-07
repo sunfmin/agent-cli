@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**A derive or attribute macro of our own**: one more proc-macro crate to keep in step with serde's renames; schemars already knows each field's JSON name and nests through every variant.",
+  "source": "docs/adr/0030-a-personal-field-is-marked-in-its-schema-and-masked-unless-revealed.md:12",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

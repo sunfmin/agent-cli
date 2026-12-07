@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The bare and full samples run their gates; every choice's Rust is held to rustfmt by `agent-cli`'s tests.",
+  "source": "docs/adr/0013-a-capability-is-sections-of-the-skeleton-on-the-runtime-and-the-gate-runs-the-full-sample.md:15",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

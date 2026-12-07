@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A tool's `gate.sh` ran fmt, clippy and the tests on `RUSTUP_TOOLCHAIN=nightly-2026-09-25`, a date set once in agent-cli's own `gate.sh` and copied into each new tool, while Flux in the same gate ran on the nightly `sunfmin/tap/flux-toolchain` names (nightly-2026-11-23 with 2026.11.29). The toolchain moves to Flux's newest nightly and `verify.sh` refuses any but the newest toolchain, so the gap only grew: two nightlies in one gate, the older one kept by hand.",
+  "source": "docs/adr/0016-the-gate-runs-on-the-nightly-the-flux-toolchain-names.md:3",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}

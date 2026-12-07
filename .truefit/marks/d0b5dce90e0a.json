@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**Kind and version as fields of each answer type**: every type repeats them, and a reader could build one with any value; as constants of `Format` they are written once and printed only by `Stamped`.",
+  "source": "docs/adr/0017-a-command-reads-another-s-answer-as-its-own-type-stamped-and-strict.md:18",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**An outbox table of the runtime's, which the tool drains**: one more table and schema for every tool, and each tool's push already has its own queue (imealagent's devices and APNs).",
+  "source": "docs/adr/0031-support-is-a-capability-its-help-the-contract-and-the-tool-pushes-a-reply.md:18",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

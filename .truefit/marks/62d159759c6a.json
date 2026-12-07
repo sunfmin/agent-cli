@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**Opaque access tokens looked up in the store**: one row per request either way, but the token itself proves nothing without the store, and every expiry is a write.",
+  "source": "docs/adr/0027-a-session-is-a-signed-access-token-and-a-rotated-refresh-token-in-the-store.md:16",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

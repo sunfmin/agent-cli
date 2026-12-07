@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "`Server::run_streams` reads the request's first line, the `Request`, then answers its head, `Transfer-Encoding: chunked`, which hands it the body's reader and the socket's writer together, and writes the chunks itself (ADR 0033). Every other command keeps `ureq` and the server's own answer.",
+  "source": "docs/adr/0012-a-stream-s-bodies-flow-at-once-over-the-runtime-s-own-socket.md:5",
+  "why": "a description of how it is built or laid out, not a behaviour it promises"
+}

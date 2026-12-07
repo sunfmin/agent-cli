@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**Choosing the one variant an untagged answer is**: serde's choice is not in the schema; masking a field marked in any variant it could be masks more, never less.",
+  "source": "docs/adr/0030-a-personal-field-is-marked-in-its-schema-and-masked-unless-revealed.md:14",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

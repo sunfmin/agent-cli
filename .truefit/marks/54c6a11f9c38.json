@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A tool that also serves pages to a browser (lightbox's review pages) had no way to answer a route of its own on the runtime's server, which answered only a command's `POST`, `/healthz` and `/readyz`. So it bound a front listener, peeked each connection's first request and relayed it to the runtime's server on a second port, or answered it with an HTTP/1.1 loop of its own: a second home for what the runtime's HTTP layer (ADR 0033) already does, and a kept-alive connection handed whole by its first request reached only the pages, never a command.",
+  "source": "docs/adr/0035-a-tool-s-pages-are-answered-beside-its-commands-on-its-one-server.md:3",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}

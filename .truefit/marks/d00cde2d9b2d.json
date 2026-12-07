@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "cargo-mutants builds each mutant in a copy of the tree with no `.git`, so every mutant of the workspace failed to build and was recorded `unviable`: a mutants run here was void unless whoever ran it knew to set the variable: `slimfit check --sample 5` answered all 10 drawn mutants `unviable`, each log ending in build.rs's panic (2026-12-04).",
+  "source": "docs/adr/0011-only-a-release-build-outside-git-must-name-its-commit.md:3",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}

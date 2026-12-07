@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**Write the root's lines into its files**: the root is the product's, holding other tools' lines; `new` writes only where it was sent.",
+  "source": "docs/adr/0026-new-in-repo-writes-a-subdirectory-and-answers-the-root-s-lines.md:14",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

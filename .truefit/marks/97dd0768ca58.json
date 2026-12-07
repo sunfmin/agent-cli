@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**One mount, `support <verb>`**, every path under `/support/`, as agent-xcode's already were.",
+  "source": "docs/adr/0031-support-is-a-capability-its-help-the-contract-and-the-tool-pushes-a-reply.md:7",
+  "why": "a description of how it is built or laid out, not a behaviour it promises"
+}

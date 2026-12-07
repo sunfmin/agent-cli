@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "1.6, McIlroy against Postel), and its Rule of Extensibility: \"Always, always either include a version number, or compose the format from self-contained, self-describing clauses\" (ch.",
+  "source": "docs/adr/0017-a-command-reads-another-s-answer-as-its-own-type-stamped-and-strict.md:5",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}

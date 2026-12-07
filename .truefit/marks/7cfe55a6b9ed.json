@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The owner decided (2026-12-06) that every tool with a store keeps its changes and answers them from a cursor, so an agent, and later a GUI, follows state without polling.",
+  "source": "docs/adr/0032-a-write-appends-its-changes-and-a-read-answers-its-cursor.md:3",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}

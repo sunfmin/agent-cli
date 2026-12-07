@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The runtime's store was one SQLite file that belongs to `handle`, which only processes on one machine can share.",
+  "source": "docs/adr/0021-the-runtime-has-a-postgres-store-beside-sqlite-a-tool-chooses-one.md:3",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}

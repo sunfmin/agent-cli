@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**A capability's code in files of its own only**: `Request`, `Answer`, the clap tree and `handle`'s match are shared, so every capability still edits them.",
+  "source": "docs/adr/0013-a-capability-is-sections-of-the-skeleton-on-the-runtime-and-the-gate-runs-the-full-sample.md:12",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

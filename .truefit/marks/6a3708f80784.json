@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**A set of roles per command instead of a ladder**: more general, but each command would list every role that may call it, and a role added later would be added to each.",
+  "source": "docs/adr/0029-an-operator-holds-a-credential-of-a-role-and-every-write-is-audited.md:12",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

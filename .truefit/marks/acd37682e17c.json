@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The rules already said `handle` reads only the machine it runs on, and that a tool's own way to another machine is its `serve`.",
+  "source": "docs/adr/0018-a-tool-reaches-no-other-machine-itself-its-caller-does.md:5",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}
