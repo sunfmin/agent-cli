@@ -1,0 +1,16 @@
+{
+  "tree": "87c2527cf4199da713411f775443fe95dff886e9+d1fba762150c532c",
+  "picker": "codex:01a24f18-1154-71c1-ae39-8765728b6606:default",
+  "author": "claude-code:69368e55-36b5-5dd1-8616-751c83212859:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:699:9: replace || with && in mounts_changes",
+        "why": "The new fixtures still pass, so this can survive unless an existing test checks that either legacy mounting form suffices on its own.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 42
+}
