@@ -17,5 +17,5 @@ A tool with `jobs` runs a long command as a job: a row of its database, run by a
 ## How many run
 
 - At most N jobs run at once: by default half the cores, set by a flag or `<NAME>_JOBS` and kept in the database's config. The rest queue.
-- Each runner, as it ends, takes the next queued job. There is no daemon: the queue is the database, and the runners are processes and threads, never an async runtime.
+- Each runner, as it ends, takes the next queued job. There is no daemon: the queue is the database, and the runners are the tool's own processes.
 - On Postgres ([database](help:database)) the queue and the cap are every server's: a runner takes a job in a transaction that holds the job table, so each job is taken by one runner and the cap counts them all.

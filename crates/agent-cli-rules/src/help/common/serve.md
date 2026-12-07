@@ -1,4 +1,4 @@
-A tool with `serve` builds as one, two or three binaries of one name: local, server and client, chosen by build options of its one binary package.
+A tool with `serve` builds as one, two or three binaries of one name: local, server and client, each built from its one binary package.
 
 ## Builds
 
@@ -6,14 +6,13 @@ A tool with `serve` builds as one, two or three binaries of one name: local, ser
 - `serve`: adds `<name> serve`; needs `local`, since it serves the `handle` in the process.
 - `remote`: an HTTP client to a server's `handle`, chosen by `--server <url>` or the environment variable `<NAME>_SERVER`.
 - The builds: all-in-one, `local,serve,remote`; a server, `serve`; a client, `remote` alone, which has no database driver and no `handle` package in it.
-- Each build's binary has the tool's one name. A release ships the all-in-one build ([release](help:release)).
+- Each build's binary has the tool's one name.
 
 ## HTTP
 
 - HTTP/1.1 and JSON. Each command has one path, derived from the command tree: `POST /<command>/<subcommand>`. The request body is the `Request`, the response body the `Answer`, and the status is derived from the refusal as the exit code is ([handle](help:handle)).
 - The body is the tool's whole `Request` as JSON, not the subcommand's arguments alone. The skeleton's `Request` is tagged `"command"` and a group's command (`session`, `job`) `"verb"`, both snake_case, each argument a field of its own name, as the session commands' bodies show ([sessions](help:sessions)). A `--dry-run` left out is false. A client in another language writes that JSON; `help openapi` gives each body's schema.
 - The path routes and authenticates; the body alone says which command `handle` runs, and nothing checks one against the other. An unknown path is refused `unknown_path` (404), a body that is not a `Request` `bad_request` (400). A caller of an open path is anyone whatever its body names, so `handle` decides from the caller's identity, never from the path it was sent to; the call carries the path.
-- No async runtime: a request is served by a thread of its own.
 - `<name> help api`, made from the same help, lists every path with its command's line. `<name> help openapi` answers the same paths as an OpenAPI 3.1 document, for a client generator: its schemas are derived from the `Request` and `Answer` types of the tool's pure package, each operation takes its command's part of the `Request` (the variant its path names by its tags, `command` and `verb`, as a schema of its own; the whole `Request` where none is found) and answers the `Answer`, and a status from 400 up answers the refused shape, its fault codes the runtime's and the tool's. A guarded server's document declares each credential it takes, among its `securitySchemes`, `operator` (the header `X-Operator-Token`) and `bearer` (`Authorization: Bearer`); gives every operation but an open path's `security`, any one of them; and, with operators, names in each operation's `description` and `x-role` the least role its command needs. Both are derived, from the command tree and the types, each time they are asked for: the OpenAPI document is not a second home of the API, and nothing keeps it by hand.
 
 ## Pages
@@ -27,7 +26,7 @@ A tool that also serves pages to a browser serves them on the same server and ad
 
 ## A tool made by hand
 
-A tool `agent-cli new` did not make (`agent-cli add serve` answers `no_skeleton`) wires `serve` into its binary package by hand, as the skeleton's binary does: the builds above, none of them without a transport; a `Request` and `Answer` read and written as JSON, with their schema for `help openapi`, the `Answer` deciding its exit code and HTTP status and answering a call refused before `handle`; the `Request` a type of its own, never the parser's; the API, made from the command tree, naming the commands the binary answers itself, never served (`help`, `serve`, with jobs `job/run`, or a command of the tool's own such as `db/import`); the client, which calls `handle` in the process when there is no `--server`; the server; and `help api` and `help openapi` answered from the API.
+A tool the generator's `new` did not make (its `add serve` answers `no_skeleton`) wires `serve` into its binary package by hand, as the skeleton's binary does: the builds above, none of them without a transport; a `Request` and `Answer` read and written as JSON, with their schema for `help openapi`, the `Answer` deciding its exit code and HTTP status and answering a call refused before `handle`; the `Request` a type of its own, never the parser's; the API, made from the command tree, naming the commands the binary answers itself, never served (`help`, `serve`, with jobs `job/run`, or a command of the tool's own such as `db/import`); the client, which calls `handle` in the process when there is no `--server`; the server; and `help api` and `help openapi` answered from the API.
 
 ## Files
 
