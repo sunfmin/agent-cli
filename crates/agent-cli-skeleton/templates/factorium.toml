@@ -2,8 +2,9 @@
 # (`agent-cli help gate`).
 [gate]
 fast = "./gate.sh"
-# About twice what `./gate.sh` takes from an empty target on a quiet host:
-# time it, and set it so.
+# Set as `agent-cli help gate` says: about twice what `./gate.sh` takes cold,
+# timed at the load this host's gates run at. Write the load and the times
+# measured here.
 fast_limit = 600
 # Records a command rewrites whole: on a merge conflict take either side and
 # run it again.
