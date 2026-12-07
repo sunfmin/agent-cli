@@ -1,0 +1,10 @@
+{
+  "tree": "c2b8e9bdd63c089d227bcf47816c75a0f5157240+d1fba762150c532c",
+  "lines": 88,
+  "serves": "agent-cli#152",
+  "considered": "making serve/http.rs's connection, Request and Body public for tools; a route table in the runtime; reusing route() for the page fallback",
+  "reviewer": "codex:01a24ea2-eaa6-7943-b786-a7ca759a537e:default",
+  "author": "claude-code:8ea71faf-be38-5a51-8cc6-95a1f60b8072:opus",
+  "cut": "In serve/http.rs and serve/pages.rs, borrow Page metadata and the body reader directly from the existing Request to remove the method, target, and header copies. In serve.rs, compute the command route once and reuse its result for page fallback, stream selection, and command dispatch, eliminating the separate shared path list. In tests/pages.rs, assert against the responses from the existing page–ping–page sequence and remove the duplicate page and ping requests.",
+  "answer": "Page is now a newtype over the Request, no copies; the test asserts on the page-ping-page answers and drops the repeats; the route is kept per site: passing a routed flag into served() and the stream closure would thread a parameter through both and still need served's own unknown_path refusal, no fewer lines than one route() call in each"
+}

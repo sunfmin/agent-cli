@@ -89,6 +89,15 @@ test = false
 doc = false
 bench = false
 
+# `pages`, the tool its tests serve pages of beside a command.
+[[bin]]
+name = "pages"
+path = "tests/bin/pages.rs"
+required-features = ["serve"]
+test = false
+doc = false
+bench = false
+
 [dev-dependencies]
 # Validates `help openapi` against OpenAPI 3.1's own schema, read from
 # tests/openapi, not the network.

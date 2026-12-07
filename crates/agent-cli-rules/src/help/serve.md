@@ -15,6 +15,10 @@
 - The server: `Server::bind(&listen)`, then `server.run(&api(), handle)`; with an authenticator, `Server::guarded` and `run_as`, as Auth says.
 - `help api` answers `api().markdown()`, and `help openapi` `api().openapi::<Request, Answer>(own)`, `own` the entries of the tool's refusal table. A guarded tool's is `api().guarded(SCHEMES, OPEN).openapi::<Request, Answer>(own)`: `SCHEMES` the credentials its server takes, `Scheme::Operator(operator::needs_of::<Request>)` with operators and `Scheme::Bearer` with sessions, and `OPEN` the paths its authenticator opens, the same const its `guard` and `bearer` take.
 
+### Pages
+
+- The page handler: `server.pages(|call, page| …)` before `run_as` (or `run`, `run_streams_as`). `page` is a `serve::Page`: `method()`, `target()` (path and query), `path()`, `headers()` and `body()`, a `Read` the handler bounds itself. It answers a `serve::Reply`: `Reply::new(status, "text/html; charset=utf-8", body)`, and `.header("Location", "/")` for each header besides.
+
 ### Files
 
 - A file parameter is a field of type `agent_cli_runtime::file::FileArg` in its clap command (`#[arg(long)] photo: FileArg`, the runtime's feature `files`). Its `Request` holds the `agent_cli_runtime::File` the binary reads from it, `photo.read(LIMIT)`. `serve::call` sends it as multipart.

@@ -582,6 +582,15 @@ A tool with `serve` builds as one, two or three binaries of one name: local, ser
 - No async runtime: a request is served by a thread of its own.
 - `<name> help api`, made from the same help, lists every path with its command's line. `<name> help openapi` answers the same paths as an OpenAPI 3.1 document, for a client generator: its schemas are derived from the `Request` and `Answer` types of the tool's pure package, each operation takes its command's part of the `Request` (the variant its path names by its tags, `command` and `verb`, as a schema of its own; the whole `Request` where none is found) and answers the `Answer`, and a status from 400 up answers the refused shape, its fault codes the runtime's and the tool's. A guarded server's document declares each credential it takes, among its `securitySchemes`, `operator` (the header `X-Operator-Token`) and `bearer` (`Authorization: Bearer`); gives every operation but an open path's `security`, any one of them; and, with operators, names in each operation's `description` and `x-role` the least role its command needs. Both are derived, from the command tree and the types, each time they are asked for: the OpenAPI document is not a second home of the API, and nothing keeps it by hand.
 
+#### Pages
+
+A tool that also serves pages to a browser serves them on the same server and address as its commands, with no listener or HTTP code of its own: it gives the server a page handler, which answers every request that is not a command's `POST`, a health check or a stream, a page's `GET` or `HEAD`, a form's `POST`.
+
+- The handler takes the call, as `handle` does, and the request: its method, target (its path and query), path, headers and body. It answers a status, headers and a body; the server adds the body's length and `X-Request-Id`, and answers a `HEAD` the head alone.
+- A page is authenticated as a command is, an open path matched without its query, and a refused caller is answered the refusal as JSON. It is logged, and drained on SIGTERM, as a command is.
+- One kept-alive connection carries pages and commands in any order. Which pages there are, and how much of a body a page reads, are the tool's; a request no page answers is answered as the tool says, such as 404.
+- Pages are no part of the API: `help api` and `help openapi` list the commands alone.
+
 #### A tool made by hand
 
 A tool `agent-cli new` did not make (`agent-cli add serve` answers `no_skeleton`) wires `serve` into its binary package by hand, as the skeleton's binary does: the builds above, none of them without a transport; a `Request` and `Answer` read and written as JSON, with their schema for `help openapi`, the `Answer` deciding its exit code and HTTP status and answering a call refused before `handle`; the `Request` a type of its own, never the parser's; the API, made from the command tree, naming the commands the binary answers itself, never served (`help`, `serve`, with jobs `job/run`, or a command of the tool's own such as `db/import`); the client, which calls `handle` in the process when there is no `--server`; the server; and `help api` and `help openapi` answered from the API.
@@ -637,6 +646,10 @@ A tool scaled out runs as many `serve` processes behind a load balancer, each st
 - The client: `serve::call(server, &Api::path(&matches), &request)`, `matches` what clap parsed; it answers the `Answer` or the refusal. With no `--server`, the binary calls `handle` in the process.
 - The server: `Server::bind(&listen)`, then `server.run(&api(), handle)`; with an authenticator, `Server::guarded` and `run_as`, as Auth says.
 - `help api` answers `api().markdown()`, and `help openapi` `api().openapi::<Request, Answer>(own)`, `own` the entries of the tool's refusal table. A guarded tool's is `api().guarded(SCHEMES, OPEN).openapi::<Request, Answer>(own)`: `SCHEMES` the credentials its server takes, `Scheme::Operator(operator::needs_of::<Request>)` with operators and `Scheme::Bearer` with sessions, and `OPEN` the paths its authenticator opens, the same const its `guard` and `bearer` take.
+
+##### Pages
+
+- The page handler: `server.pages(|call, page| …)` before `run_as` (or `run`, `run_streams_as`). `page` is a `serve::Page`: `method()`, `target()` (path and query), `path()`, `headers()` and `body()`, a `Read` the handler bounds itself. It answers a `serve::Reply`: `Reply::new(status, "text/html; charset=utf-8", body)`, and `.header("Location", "/")` for each header besides.
 
 ##### Files
 

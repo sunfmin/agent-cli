@@ -49,4 +49,5 @@ ignore = [
 "docs/adr/0032-a-write-appends-its-changes-and-a-read-answers-its-cursor.md" = "adr"
 "docs/adr/0033-the-runtime-serves-each-connection-on-a-thread-of-its-own.md" = "adr"
 "docs/adr/0034-doctor-reads-a-tool-made-by-hand-s-headed-files-against-its-pins.md" = "adr"
+"docs/adr/0035-a-tool-s-pages-are-answered-beside-its-commands-on-its-one-server.md" = "adr"
 "skills/agent-cli/.skill-spec.md" = "skill"
