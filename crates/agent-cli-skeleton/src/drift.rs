@@ -669,7 +669,7 @@ fn opens_store(code: &str) -> bool {
             if before.is_some_and(|c| c == '_' || c.is_alphanumeric()) {
                 return false;
             }
-            let rest = &tight[at + module.len()..];
+            let rest = tight[at..].strip_prefix(module).unwrap_or_default();
             match rest.strip_prefix('{') {
                 Some(group) => {
                     identifiers(group.split('}').next().unwrap_or_default()).contains(&"Store")
