@@ -14,39 +14,34 @@ pub(super) type Handler<I> = dyn Fn(&Call<I>, &mut Page<'_>) -> Reply + Send + S
 
 /// A request for one of the tool's own routes, such as a browser's `GET`
 /// of a page or a form's `POST`.
-pub struct Page<'r> {
-    method: String,
-    target: String,
-    headers: Vec<(String, String)>,
-    body: &'r mut dyn Read,
-}
+pub struct Page<'c>(Request<'c>);
 
 impl Page<'_> {
     /// Its method, `GET`, `HEAD`, `POST` or any other.
     pub fn method(&self) -> &str {
-        &self.method
+        self.0.method()
     }
 
     /// Its target, its path and query, as sent: `/notes?page=2`.
     pub fn target(&self) -> &str {
-        &self.target
+        self.0.url()
     }
 
     /// Its path, the target without its query: `/notes`.
     pub fn path(&self) -> &str {
-        path_of(&self.target)
+        path_of(self.0.url())
     }
 
     /// Its headers, as its authenticator read them.
     pub fn headers(&self) -> Headers<'_> {
-        Headers(&self.headers)
+        Headers(self.0.headers())
     }
 
     /// Its body, as it comes, unbounded: the handler reads what it takes,
     /// and bounds it. What it leaves unread is read after its reply, and
     /// the connection then ends.
     pub fn body(&mut self) -> &mut dyn Read {
-        &mut *self.body
+        self.0.body()
     }
 }
 
@@ -88,7 +83,7 @@ pub(super) fn path_of(target: &str) -> &str {
 pub(super) fn answer<Au: Authenticator>(
     handler: &Handler<Au::Identity>,
     auth: &Au,
-    mut request: Request<'_>,
+    request: Request<'_>,
     seen: &Call<()>,
 ) -> u16 {
     let id = &seen.request_id;
@@ -96,23 +91,14 @@ pub(super) fn answer<Au: Authenticator>(
         Ok(identity) => seen.of(identity),
         Err(refusal) => return respond::<Refused>(request, Err(refusal), id),
     };
-    let (method, target) = (request.method().to_owned(), request.url().to_owned());
-    let headers = request.headers().to_vec();
-    let reply = handler(
-        &call,
-        &mut Page {
-            method,
-            target,
-            headers,
-            body: request.body(),
-        },
-    );
+    let mut page = Page(request);
+    let reply = handler(&call, &mut page);
     let mut headers: Vec<(&str, &str)> = reply
         .headers
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
     headers.push((REQUEST_ID, id));
-    request.respond(reply.status, &headers, &reply.body);
+    page.0.respond(reply.status, &headers, &reply.body);
     reply.status
 }

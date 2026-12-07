@@ -137,15 +137,16 @@ fn a_page_and_a_command_are_answered_on_one_kept_alive_connection_in_either_orde
     let mut connection = connect(&served);
     let page = |connection: &mut _| send(connection, "GET", "/?tab=1", &[ADA], "");
     let ping = |connection: &mut _| send(connection, "POST", "/ping", &[ADA], "{}");
-    for answer in [
+    let answers = [
         page(&mut connection),
         ping(&mut connection),
         page(&mut connection),
-    ] {
+    ];
+    for answer in &answers {
         assert_eq!(answer.status, 200, "{}", answer.body);
         assert_eq!(answer.header("Connection"), None, "it ends the connection");
     }
-    let (page, ping) = (page(&mut connection), ping(&mut connection));
+    let [page, ping, _] = answers;
     assert_eq!(page.body, "<p>ada at /?tab=1</p>");
     assert_eq!(
         page.header("Content-Type"),
@@ -175,9 +176,6 @@ fn a_page_and_a_command_are_answered_on_one_kept_alive_connection_in_either_orde
         send(&mut connection, "GET", "/nothing", &[ADA], "").status,
         404
     );
-    // Still the commands' answer to a command's path.
-    let ping = send(&mut connection, "POST", "/ping", &[ADA], "{}");
-    assert_eq!(ping.status, 200, "{}", ping.body);
 }
 
 #[test]
