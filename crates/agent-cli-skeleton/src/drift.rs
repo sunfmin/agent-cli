@@ -801,11 +801,12 @@ fn unhandled<T: Tree>(
     if !binary {
         return None;
     }
-    let mut dirs = Vec::new();
+    let (mut dirs, mut crates) = (Vec::new(), Vec::new());
     for (path, manifest) in manifests {
         if pure(manifest) {
             let dir = path.strip_suffix("Cargo.toml").unwrap_or_default();
             dirs.push(format!("{dir}src"));
+            crates.extend(package(manifest).map(|name| name.replace('-', "_")));
         }
     }
     let in_pure = |path: &str| dirs.iter().any(|dir| path.starts_with(&format!("{dir}/")));
@@ -814,7 +815,7 @@ fn unhandled<T: Tree>(
     for (path, text) in code {
         let code = lexed::blanked(text, Piece::Literal);
         typed = typed || in_pure(path) && typed_request(&code);
-        handled = handled || !in_pure(path) && handles_request(&code);
+        handled = handled || !in_pure(path) && handles_request(&code, &crates);
         blanked.push((path.as_str(), code));
     }
     let code = blanked;
@@ -896,12 +897,34 @@ fn typed_request(code: &str) -> bool {
     })
 }
 
-/// Whether `code` declares a `fn handle(` one of whose parameters names
-/// `Request`.
-fn handles_request(code: &str) -> bool {
+/// Whether `code` declares a `fn handle(` taking the `Request` of one of the
+/// pure crates `pure` (their names as paths spell them): a parameter names
+/// `Request` with a path through one of them, or bare where a `use` from
+/// one of them brings `Request` in. A `Request` the source defines itself,
+/// or takes from anywhere else, answers no command.
+fn handles_request(code: &str, pure: &[String]) -> bool {
+    let from_pure = |words: &[&str]| {
+        words
+            .iter()
+            .any(|word| pure.iter().any(|krate| krate == word))
+            && words.contains(&"Request")
+    };
+    let imported = code.split(';').any(|statement| {
+        let words = identifiers(statement);
+        let used = words.iter().position(|word| *word == "use");
+        used.is_some_and(|at| {
+            let path = words.get(at.saturating_add(1)..).unwrap_or_default();
+            path.first()
+                .is_some_and(|first| pure.iter().any(|krate| krate == first))
+                && path.contains(&"Request")
+        })
+    });
     code.split("fn handle(").skip(1).any(|after| {
         let parameters = after.split(')').next().unwrap_or_default();
-        identifiers(parameters).contains(&"Request")
+        parameters.split(',').any(|parameter| {
+            let words = identifiers(parameter);
+            words.contains(&"Request") && (imported || from_pure(&words))
+        })
     })
 }
 
@@ -2040,13 +2063,31 @@ mod tests {
         ));
         typed.push((
             "crates/usales/src/lib.rs",
-            "pub fn handle(\n    process: &Process,\n    request: Request,\n    events: &mut Events<'_>,\n) -> Answer {\n    todo!()\n}\n",
+            "use usales_core::{Answer, Request};\n\npub fn handle(\n    process: &Process,\n    request: Request,\n    events: &mut Events<'_>,\n) -> Answer {\n    todo!()\n}\n",
         ));
         assert!(
             handle_drift(&typed).is_empty(),
             "{:?}",
             handle_drift(&typed)
         );
+        // A `handle` taking a `Request` its own file defines (an HTTP
+        // request, a link's) answers no command, whatever the pure crate defines.
+        let mut own = typed.clone();
+        own.pop();
+        own.push((
+            "crates/usales/src/lib.rs",
+            "pub struct Request<'a> {\n    path: &'a str,\n}\n\npub fn handle(&mut self, request: &Request, now: SystemTime) -> Response {\n    todo!()\n}\n",
+        ));
+        let drifts = handle_drift(&own);
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        assert_eq!(drifts[0].finding, "no `fn handle(` takes the `Request`");
+        // Named by its path from the pure crate, it is the `Request`.
+        own.pop();
+        own.push((
+            "crates/usales/src/lib.rs",
+            "pub fn handle(request: usales_core::Request) -> Answer {\n    todo!()\n}\n",
+        ));
+        assert!(handle_drift(&own).is_empty(), "{:?}", handle_drift(&own));
         // Declared with its decision, it is no drift.
         let mut departed = MAP_REQUEST.to_vec();
         departed[0].1 = "name = \"usales\"\nwith = [\"postgres\", \"serve\", \"operators\"]\nrelease = false\n[[departure]]\nrule = \"handle\"\nadr = \"docs/adr/0001-map.md\"\n";
