@@ -9,7 +9,7 @@ use crate::{
     align::{self, Kind, Surveyed},
     crates::{self, Crate, dependencies, entries},
     generated,
-    lexed::{self, Piece},
+    lexed::{self, Source, identifiers, in_word},
     record::{self, Record, Release},
 };
 
@@ -231,7 +231,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
     if record.release != Release::Never {
         drifts.extend(released(tree, &record, gate.as_deref(), &generated));
     }
-    let code = tool_code(tree);
+    let code = lexed::sources(tree);
     drifts.extend(unhandled(&record, &crates, &code));
     drifts.extend(state(&code));
     if stored(&record, &code) {
@@ -418,24 +418,6 @@ fn public_functions(text: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Each Rust file under `dir`, by path, with what it holds.
-fn sources(tree: &impl Tree, dir: String) -> Vec<(String, String)> {
-    let mut dirs = vec![dir];
-    let mut found = Vec::new();
-    while let Some(dir) = dirs.pop() {
-        for entry in tree.entries(&dir) {
-            let path = format!("{dir}/{entry}");
-            if !entry.ends_with(".rs") {
-                dirs.push(path);
-            } else if let Some(text) = tree.read(&path) {
-                found.push((path, text));
-            }
-        }
-    }
-    found.sort();
-    found
-}
-
 /// A drift for each pure crate of `crates` whose every refinement is the
 /// skeleton's, naming its public functions that are not.
 fn unrefined(tree: &impl Tree, crates: &[Crate]) -> Vec<Drift> {
@@ -444,7 +426,7 @@ fn unrefined(tree: &impl Tree, crates: &[Crate]) -> Vec<Drift> {
     let mut drifts = Vec::new();
     for krate in crates.iter().filter(|krate| krate.pure()) {
         let dir = krate.dir.as_str();
-        let sources = sources(tree, format!("{dir}src"));
+        let sources = lexed::files(tree, format!("{dir}src"));
         // Each of the skeleton's refinements is matched once: the same line
         // written again is the tool's.
         let mut skeleton_s: Vec<&str> = refinements(skeleton);
@@ -492,9 +474,9 @@ fn unrefined(tree: &impl Tree, crates: &[Crate]) -> Vec<Drift> {
 /// bool), a write, and builds no `undo` nor
 /// `irreversible` anywhere, or takes no `--dry-run` anywhere. What one write
 /// answers and takes is not read: one that keeps the rule hides another.
-fn state(code: &[(String, String)]) -> Vec<Drift> {
+fn state(code: &[Source]) -> Vec<Drift> {
     let (mut writes, mut undone, mut dry) = (Vec::new(), false, false);
-    for (path, code) in code {
+    for Source { path, code, .. } in code {
         let field = |line: &str| {
             let field = line.trim_start().trim_start_matches("pub ");
             field.starts_with("changed: bool")
@@ -559,7 +541,7 @@ fn answers_changed(code: &str) -> bool {
 /// `name: bool` anywhere (a parameter, a field) is shown a bool; a name the
 /// source never binds by `let` is not shown to be anything.
 fn bound_to_no_bool(code: &str, name: &str) -> bool {
-    let ident = !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+    let ident = !name.is_empty() && name.chars().all(in_word);
     if !ident || code.contains(&format!("{name}: bool")) {
         return false;
     }
@@ -594,15 +576,14 @@ fn bound_to_no_bool(code: &str, name: &str) -> bool {
 /// `postgres`, or a source of its `code`, comments and strings aside, opens
 /// the runtime's store or mounts `changes`. A driver in a manifest is none:
 /// the tool may be a client of another tool's store.
-fn stored(record: &Record, code: &[(String, String)]) -> bool {
+fn stored(record: &Record, code: &[Source]) -> bool {
     record
         .with
         .iter()
         .any(|with| matches!(with.as_str(), "db" | "postgres"))
-        || code.iter().any(|(_, code)| {
-            let code = lexed::blanked(&lexed::blanked(code, Piece::Comment), Piece::Literal);
-            opens_store(&code) || mounts_changes(&code)
-        })
+        || code
+            .iter()
+            .any(|source| opens_store(&source.bare) || mounts_changes(&source.bare))
 }
 
 /// Whether `code` names the runtime's store, `db::Store` or `pg::Store`,
@@ -613,7 +594,7 @@ fn opens_store(code: &str) -> bool {
     ["db::", "pg::"].iter().any(|module| {
         tight.match_indices(module).any(|(at, _)| {
             let before = tight[..at].chars().next_back();
-            if before.is_some_and(|c| c == '_' || c.is_alphanumeric()) {
+            if before.is_some_and(in_word) {
                 return false;
             }
             let rest = tight[at..].strip_prefix(module).unwrap_or_default();
@@ -621,9 +602,9 @@ fn opens_store(code: &str) -> bool {
                 Some(group) => {
                     identifiers(group.split('}').next().unwrap_or_default()).contains(&"Store")
                 }
-                None => rest.strip_prefix("Store").is_some_and(|after| {
-                    !after.starts_with(|c: char| c == '_' || c.is_alphanumeric())
-                }),
+                None => rest
+                    .strip_prefix("Store")
+                    .is_some_and(|after| !after.starts_with(in_word)),
             }
         })
     })
@@ -701,7 +682,7 @@ fn split(crates: &[Crate], name: &str) -> Vec<Drift> {
     }
     for krate in crates.iter().filter(|krate| krate.binary()) {
         let main = krate.main.as_deref().unwrap_or_default();
-        let code = lexed::blanked(&lexed::blanked(main, Piece::Comment), Piece::Literal);
+        let code = lexed::bare(main);
         let words = identifiers(&code);
         let fns = words.iter().filter(|word| **word == "fn").count();
         if words.contains(&"mod") || fns != 1 {
@@ -718,7 +699,7 @@ fn split(crates: &[Crate], name: &str) -> Vec<Drift> {
 }
 
 /// The one drift of `Rule::Handle`, naming each part of `code` that departs.
-fn unhandled(record: &Record, crates: &[Crate], code: &[(String, String)]) -> Option<Drift> {
+fn unhandled(record: &Record, crates: &[Crate], code: &[Source]) -> Option<Drift> {
     if !crates.iter().any(Crate::binary) {
         return None;
     }
@@ -729,14 +710,11 @@ fn unhandled(record: &Record, crates: &[Crate], code: &[(String, String)]) -> Op
     }
     let in_pure = |path: &str| dirs.iter().any(|dir| path.starts_with(&format!("{dir}/")));
     let with = |capability: &str| record.with.iter().any(|with| with == capability);
-    let (mut typed, mut handled, mut blanked) = (false, false, Vec::new());
-    for (path, text) in code {
-        let code = lexed::blanked(text, Piece::Literal);
-        typed = typed || in_pure(path) && typed_request(&code);
-        handled = handled || !in_pure(path) && handles_request(&code, &names);
-        blanked.push((path.as_str(), code));
+    let (mut typed, mut handled) = (false, false);
+    for Source { path, bare, .. } in code {
+        typed = typed || in_pure(path) && typed_request(bare);
+        handled = handled || !in_pure(path) && handles_request(bare, &names);
     }
-    let code = blanked;
     let (mut parts, mut files) = (Vec::new(), Vec::new());
     if !typed {
         parts.push(String::from(
@@ -748,10 +726,10 @@ fn unhandled(record: &Record, crates: &[Crate], code: &[(String, String)]) -> Op
         parts.push(String::from("no `fn handle(` takes the `Request`"));
     }
     let mut operated = false;
-    for (path, code) in &code {
+    for Source { path, bare, .. } in code {
         let before = parts.len();
         // A JSON object or value, which a parse must read again for its command.
-        let tight: String = code.split_whitespace().collect();
+        let tight: String = bare.split_whitespace().collect();
         let untyped = tight.split("structRequest(").skip(1).any(|after| {
             let after = after.trim_start_matches("serde_json::");
             after.starts_with("Map<") || after.starts_with("Value)")
@@ -761,12 +739,12 @@ fn unhandled(record: &Record, crates: &[Crate], code: &[(String, String)]) -> Op
                 "{path}: `Request` wraps an untyped JSON map or value"
             ));
         }
-        if with("serve") && reparses(code) {
+        if with("serve") && reparses(bare) {
             parts.push(format!(
                 "{path} builds a command line from a request for clap to parse again"
             ));
         }
-        for after in code.split("Operated for ").skip(1) {
+        for after in bare.split("Operated for ").skip(1) {
             let Some(named) = after
                 .split_whitespace()
                 .next()
@@ -782,7 +760,7 @@ fn unhandled(record: &Record, crates: &[Crate], code: &[(String, String)]) -> Op
             }
         }
         if parts.len() > before {
-            files.push(path);
+            files.push(path.as_str());
         }
     }
     if with("operators") && !operated {
@@ -809,8 +787,7 @@ fn typed_request(code: &str) -> bool {
         code.match_indices(opens).any(|(at, _)| {
             let after = code[at.saturating_add(opens.len())..].chars().next();
             let attributes = code[..at].rsplit([';', '}']).next().unwrap_or_default();
-            !after.is_some_and(|c| c == '_' || c.is_alphanumeric())
-                && identifiers(attributes).contains(&"Deserialize")
+            !after.is_some_and(in_word) && identifiers(attributes).contains(&"Deserialize")
         })
     })
 }
@@ -888,13 +865,8 @@ fn reparses(code: &str) -> bool {
 /// such a call. A write that commits outside a transaction is not seen,
 /// nor a schema migration, which [`migrates`] the store, nor a wipe, which
 /// [`wipes`] it: each owes none.
-fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
-    let written = code;
-    let code: Vec<(&String, String)> = code
-        .iter()
-        .map(|(path, code)| (path, lexed::blanked(code, Piece::Literal)))
-        .collect();
-    let mounted = code.iter().any(|(_, code)| mounts_changes(code));
+fn unlogged(code: &[Source], name: &str) -> Vec<Drift> {
+    let mounted = code.iter().any(|source| mounts_changes(&source.bare));
     let mut drifts = Vec::new();
     let mut writes = std::collections::BTreeSet::new();
     let unmounted = format!("{UNMOUNTED} (`{name} changes`)");
@@ -907,7 +879,8 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
     // with whitespace dropped; it runs from its `fn` to the next, the last
     // to the end.
     let mut functions = Vec::new();
-    for ((path, code), (_, written)) in code.iter().zip(written) {
+    for source in code {
+        let (path, code, written) = (&source.path, &source.bare, &source.code);
         // Blanking keeps each character's place, not its bytes: a body's
         // text with its literals is found by its characters.
         let bytes: Vec<usize> = written
@@ -926,7 +899,7 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
             .map(|(at, _)| at)
             .filter(|at| {
                 let before = code[..*at].chars().next_back();
-                !before.is_some_and(|c| c == '_' || c.is_alphanumeric())
+                !before.is_some_and(in_word)
             })
             .collect();
         starts.push(code.len());
@@ -1026,7 +999,7 @@ fn changes_variant(code: &str) -> bool {
         }
         let (mut depth, mut last, mut word) = (1_usize, '{', None);
         for (at, c) in body.char_indices() {
-            if c == '_' || c.is_alphanumeric() {
+            if in_word(c) {
                 if word.is_none() && depth == 1 && matches!(last, '{' | ',' | ']') {
                     word = Some(at);
                 }
@@ -1092,7 +1065,7 @@ fn calls_any(body: &str, owner: &str, functions: &[(&str, &str)]) -> bool {
                 body[at.saturating_add(callee.len())..]
                     .trim_start()
                     .starts_with('(')
-                    && !before.is_some_and(|c| c == '_' || c.is_alphanumeric())
+                    && !before.is_some_and(in_word)
                     && !defined
             })
     })
@@ -1106,12 +1079,11 @@ const UNMOUNTED: &str = "the tool has a store and mounts no `changes` command";
 /// from stdin: in one statement, or from a binding it read from stdin, its
 /// string literals no statement's words. Each source is read alone: a read
 /// in one file passed to a parse in another is not found.
-fn raw_stdin(code: &[(String, String)]) -> Vec<Drift> {
+fn raw_stdin(code: &[Source]) -> Vec<Drift> {
     let mut drifts = Vec::new();
-    for (path, code) in code {
-        let code = lexed::blanked(code, Piece::Literal);
+    for Source { path, bare, .. } in code {
         let mut from_stdin: Vec<&str> = Vec::new();
-        let parsed = code.split([';', '{', '}']).any(|statement| {
+        let parsed = bare.split([';', '{', '}']).any(|statement| {
             let reads = reads_stdin(statement);
             if reads && let Some((bound, _)) = statement.trim_start().split_once('=') {
                 from_stdin.extend(identifiers(bound));
@@ -1147,8 +1119,7 @@ fn reads_stdin(statement: &str) -> bool {
     statement.match_indices("stdin").any(|(at, word)| {
         let before = statement[..at].chars().next_back();
         let after = statement[at.saturating_add(word.len())..].trim_start();
-        !before.is_some_and(|c| c == '.' || c == '_' || c.is_alphanumeric())
-            && after.starts_with('(')
+        !before.is_some_and(|c| c == '.' || in_word(c)) && after.starts_with('(')
     })
 }
 
@@ -1158,9 +1129,9 @@ const REMOTES: [&str; 4] = ["ssh", "scp", "sftp", "rsync"];
 
 /// A drift for each line of a source of the tool, its tests aside, that
 /// runs a program of `REMOTES`.
-fn remotes(code: &[(String, String)]) -> Vec<Drift> {
+fn remotes(code: &[Source]) -> Vec<Drift> {
     let mut drifts = Vec::new();
-    for (path, code) in code {
+    for Source { path, code, .. } in code {
         for (at, line) in code.lines().enumerate() {
             if let Some(program) = runs(line) {
                 drifts.push(Drift::new(
@@ -1191,42 +1162,6 @@ fn runs(line: &str) -> Option<&'static str> {
         let program = string.rsplit('/').next()?;
         REMOTES.into_iter().find(|remote| *remote == program)
     })
-}
-
-/// The code of each source of the tool's own crates, at `src/` or
-/// `crates/*/src/`, with its path: its comments blanked, its lines as
-/// written, and its tests aside, which drive what they like: its test crates,
-/// and each item under `#[cfg(test)]`, its test module or a test-only
-/// helper, blanked so the code after it is still read.
-fn tool_code(tree: &impl Tree) -> Vec<(String, String)> {
-    let krates = tree.entries("crates").into_iter();
-    std::iter::once(String::from("src"))
-        .chain(krates.map(|krate| format!("crates/{krate}/src")))
-        .flat_map(|dir| sources(tree, dir))
-        .map(|(path, text)| (path, lexed::untested(&text)))
-        .collect()
-}
-
-/// The identifiers of `code` but `let` and `mut`, the words of a binding.
-fn identifiers(code: &str) -> Vec<&str> {
-    let mut words = Vec::new();
-    let mut start = None;
-    for (at, c) in code.char_indices().chain([(code.len(), ' ')]) {
-        let word = c.is_alphanumeric() || c == '_';
-        match start {
-            None if word => start = Some(at),
-            Some(from) if !word => {
-                start = None;
-                let found = code.get(from..at).unwrap_or_default();
-                let ident = !found.starts_with(|c: char| c.is_ascii_digit());
-                if ident && !matches!(found, "let" | "mut") {
-                    words.push(found);
-                }
-            }
-            _ => {}
-        }
-    }
-    words
 }
 
 /// The rules `record` departs from validly; a drift for each departure that
@@ -1466,10 +1401,9 @@ pub(crate) fn dropped(tree: &impl Tree, tool: &align::Tool, surveyed: &[Surveyed
         had.extend(dependencies(&old));
         let mut own = Vec::new();
         for dir in ["src", "tests"] {
-            for (source, text) in sources(tree, format!("{krate}/{dir}")) {
+            for (source, text) in lexed::files(tree, format!("{krate}/{dir}")) {
                 if !skeleton_s(&source) {
-                    let code = lexed::blanked(&text, Piece::Comment);
-                    own.push((source, lexed::blanked(&code, Piece::Literal)));
+                    own.push((source, lexed::bare(&text)));
                 }
             }
         }
@@ -1505,19 +1439,18 @@ pub(crate) fn dropped(tree: &impl Tree, tool: &align::Tool, surveyed: &[Surveyed
 /// Whether `code`, its comments and literals blanked, names the crate
 /// `ident`: a path from it (`ident::`, `::ident::`) or a `use ident`.
 fn uses(code: &str, ident: &str) -> bool {
-    let word = |c: char| c.is_alphanumeric() || c == '_';
     code.match_indices(ident).any(|(at, _)| {
         let (before, rest) = code.split_at(at);
         let after = rest.get(ident.len()..).unwrap_or_default();
         // `::ident` is the crate; `module::ident` is no crate.
         let rooted = before.strip_suffix("::").unwrap_or(before);
-        if rooted.ends_with(|c: char| word(c) || c == ':') || after.starts_with(word) {
+        if rooted.ends_with(|c| in_word(c) || c == ':') || after.starts_with(in_word) {
             return false;
         }
         let used = rooted
             .trim_end()
             .strip_suffix("use")
-            .is_some_and(|rest| !rest.ends_with(word));
+            .is_some_and(|rest| !rest.ends_with(in_word));
         after.starts_with("::") || used
     })
 }
@@ -2729,11 +2662,7 @@ mod tests {
     /// word in a comment or a string, inside a longer name, or after `::`.
     #[test]
     fn a_crate_is_used_by_a_path_or_a_use_of_it_in_code() {
-        let used = |text: &str| {
-            let code = crate::lexed::blanked(text, crate::lexed::Piece::Comment);
-            let code = crate::lexed::blanked(&code, crate::lexed::Piece::Literal);
-            super::uses(&code, "schemars")
-        };
+        let used = |text: &str| super::uses(&crate::lexed::bare(text), "schemars");
         for text in [
             "#[cfg_attr(not(flux), derive(schemars::JsonSchema))]\n",
             "use schemars;\n",
