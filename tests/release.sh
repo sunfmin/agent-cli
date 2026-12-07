@@ -86,6 +86,29 @@ release DEFAULT_ONLY= check || fail "check failed"
 [ "$(grep -c -- '^cargo .*check -p demo --all-features ' "$tmp/log")" = 3 ] ||
     fail "check did not check -p demo --all-features for each of the three platforms"
 
+# check needs of the cut's tools only zig (Linux's C compiler) and cargo-xwin:
+# without the others it checks; without either it refuses, naming it.
+mkdir -p "$tmp/only"
+for t in cargo rustup zig cargo-xwin; do cp "$tmp/bin/$t" "$tmp/only/$t"; done
+# The shell's utilities, and nothing else of /usr/bin, which holds file, zip,
+# curl, lipo and codesign on a Mac.
+for t in sed tr awk dirname grep head cut uname cat env; do ln -s "$(command -v "$t")" "$tmp/only/$t"; done
+only() {
+    : >"$tmp/log"
+    env HOME="$tmp/home" PATH="$tmp/only:/bin" LOG="$tmp/log" DEFAULT_ONLY= \
+        /bin/sh "$repo/packaging/release.sh" check >"$tmp/out" 2>&1
+}
+only || fail "check refused with zig and cargo-xwin but not the rest of the cut's tools"
+[ "$(grep -c -- '^cargo .*check -p demo --all-features ' "$tmp/log")" = 3 ] ||
+    fail "check with only zig and cargo-xwin did not check the three platforms"
+for t in zig cargo-xwin; do
+    mv "$tmp/only/$t" "$tmp/$t.aside"
+    only && fail "check passed without $t"
+    grep -q "$t" "$tmp/out" || fail "check refused without $t without naming it"
+    grep -q '^cargo ' "$tmp/log" && fail "check ran cargo without $t"
+    mv "$tmp/$t.aside" "$tmp/only/$t"
+done
+
 # build builds both macOS slices with every feature, and takes the binary,
 # which lists `demo serve`; it stops at the Linux archives curl cannot fetch.
 release DEFAULT_ONLY= build v1.2.3 "$tmp/out-dir" && fail "build passed with no Linux archives to fetch"
