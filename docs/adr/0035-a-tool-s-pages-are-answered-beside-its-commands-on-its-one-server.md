@@ -4,7 +4,7 @@ A tool that also serves pages to a browser (lightbox's review pages) had no way 
 
 So `Server::pages(handle)` gives the runtime's server the tool's page handler, and the server answers with it each request that is not a command's `POST` to one of its paths, a health check or a stream: a page's `GET` or `HEAD`, a form's `POST`. It runs on the connection's own thread, as a command does, so a kept-alive connection may carry both in any order; it is authenticated by the tool's `Authenticator`, an open path matched without its query; it is logged, carries the request's id, and is counted while it is answered, so SIGTERM drains it as it drains a command.
 
-`handle` takes the `Call`, as a command's handle does, and a `Page`: its method, target, path, query, headers and its body, unbounded, read as it comes. It answers a `Reply`, a status, headers and a body, which the runtime writes with its length and `X-Request-Id`, and of which a `HEAD` gets the head alone. Routing among the pages, and a page's bound on its body, are the tool's.
+`handle` takes the `Call`, as a command's handle does, and a `Page`: its method, target, path, headers and its body, unbounded, read as it comes. It answers a `Reply`, a status, headers and a body, which the runtime writes with its length and `X-Request-Id`, and of which a `HEAD` gets the head alone. Routing among the pages, and a page's bound on its body, are the tool's.
 
 ## Considered Options
 

@@ -20,7 +20,7 @@ A tool with `serve` builds as one, two or three binaries of one name: local, ser
 
 A tool that also serves pages to a browser serves them on the same server and address as its commands, with no listener or HTTP code of its own: it gives the server a page handler, which answers every request that is not a command's `POST`, a health check or a stream, a page's `GET` or `HEAD`, a form's `POST`.
 
-- The handler takes the call, as `handle` does, and the request: its method, target, path, query, headers and body. It answers a status, headers and a body; the server adds the body's length and `X-Request-Id`, and answers a `HEAD` the head alone.
+- The handler takes the call, as `handle` does, and the request: its method, target (its path and query), path, headers and body. It answers a status, headers and a body; the server adds the body's length and `X-Request-Id`, and answers a `HEAD` the head alone.
 - A page is authenticated as a command is, an open path matched without its query, and a refused caller is answered the refusal as JSON. It is logged, and drained on SIGTERM, as a command is.
 - One kept-alive connection carries pages and commands in any order. Which pages there are, and how much of a body a page reads, are the tool's; a request no page answers is answered as the tool says, such as 404.
 - Pages are no part of the API: `help api` and `help openapi` list the commands alone.

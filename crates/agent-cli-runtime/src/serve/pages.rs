@@ -37,11 +37,6 @@ impl Page<'_> {
         path_of(&self.target)
     }
 
-    /// Its query, after the `?`, as sent, undecoded: `page=2`.
-    pub fn query(&self) -> Option<&str> {
-        self.target.split_once('?').map(|(_, query)| query)
-    }
-
     /// Its headers, as its authenticator read them.
     pub fn headers(&self) -> Headers<'_> {
         Headers(&self.headers)

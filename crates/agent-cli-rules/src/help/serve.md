@@ -17,7 +17,7 @@
 
 ### Pages
 
-- The page handler: `server.pages(|call, page| …)` before `run_as` (or `run`, `run_streams_as`). `page` is a `serve::Page`: `method()`, `target()`, `path()`, `query()`, `headers()` and `body()`, a `Read` the handler bounds itself. It answers a `serve::Reply`: `Reply::new(status, "text/html; charset=utf-8", body)`, and `.header("Location", "/")` for each header besides.
+- The page handler: `server.pages(|call, page| …)` before `run_as` (or `run`, `run_streams_as`). `page` is a `serve::Page`: `method()`, `target()` (path and query), `path()`, `headers()` and `body()`, a `Read` the handler bounds itself. It answers a `serve::Reply`: `Reply::new(status, "text/html; charset=utf-8", body)`, and `.header("Location", "/")` for each header besides.
 
 ### Files
 

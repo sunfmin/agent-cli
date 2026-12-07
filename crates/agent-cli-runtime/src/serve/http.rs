@@ -329,8 +329,6 @@ impl Read for Body<'_> {
 fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
-        302 => "Found",
-        303 => "See Other",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",
