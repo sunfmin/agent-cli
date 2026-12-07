@@ -2,12 +2,14 @@
 [gate]
 fast = "./gate.sh"
 # About twice what `./gate.sh` took cold, measured under `factorium worker
-# exclusive` at load 150 to 230 on 18 cores, the load gates now run at: 301s
-# with target/sample and the samples' Flux build directories empty, 180s with
-# them warm, 478s with no target/ at all. The repo's own steps are about 15s of
-# each run; the rest is the samples' gates, the Postgres one about 90s cold and
-# 60s warm. At load 31 to 51 the same runs took 173s and 78s: every step grew
-# with the load, none alone.
+# exclusive` at a load average of 150% to 230% of the 18 cores (factorium's
+# `load`; 27 to 41 in `uptime`): 301s with target/sample and the samples' Flux
+# build directories empty, 180s with them warm, 478s with no target/ at all. The
+# repo's own steps are about 15s of each run; the rest is the samples' gates,
+# the Postgres one about 90s cold and 60s warm. The slowest green gate of the 26
+# landings up to 2026-12-08 took 349s. An earlier gate, with fewer and smaller
+# samples, took 173s cold and 78s warm at much the same load, 170% to 290% (31
+# to 51 in `uptime`).
 fast_limit = 600
 # Records a command rewrites whole: on a merge conflict take either side and
 # run it again.
