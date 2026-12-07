@@ -48,7 +48,7 @@ pub enum Rule {
     Readme,
     /// There is no `skills/<name>/SKILL.md`.
     Skill,
-    /// The tool is released, and there is no `packaging/release.sh`.
+    /// The tool is released, and there is no `packaging/release.sh`; or the `packaging/release.sh` it owns (not headed as the skeleton's) has no `case` arm for a mode `agent-cli help release` names, `build`, `check`, and `serves` with `serve` in `agent-cli.toml`; or the `gate.sh` it owns runs no `packaging/release.sh check`.
     Release,
     /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()` or a local the source binds by `let` to no bool), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
@@ -236,15 +236,8 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
             &[&skill],
         ));
     }
-    if record.release && tree.read("packaging/release.sh").is_none() {
-        drifts.push(Drift::new(
-            Rule::Release,
-            String::from("the release (packaging/release.sh, the CI workflow) is not written yet"),
-            String::from(
-                "write it as `agent-cli help release` says, or record `release = false` in agent-cli.toml",
-            ),
-            &["packaging/release.sh"],
-        ));
+    if record.release {
+        drifts.extend(released(tree, &record, gate.as_deref(), &generated));
     }
     let code = tool_code(tree);
     drifts.extend(unhandled(tree, &record, &manifests, &code));
@@ -257,6 +250,103 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
     drifts.retain(|drift| !departed.contains(&drift.rule));
     drifts.sort_by_key(|drift| RULES.iter().position(|rule| *rule == drift.rule));
     drifts
+}
+
+/// The script a released tool builds, checks and cuts with.
+const RELEASE: &str = "packaging/release.sh";
+
+/// The drift of a released tool's release: no `packaging/release.sh`; or,
+/// for each of it and `gate` the tool owns, not in `generated`, a mode the
+/// script answers no `case` arm for, and a gate that runs no `check`.
+fn released<T: Tree>(
+    tree: &T,
+    record: &Record,
+    gate: Option<&str>,
+    generated: &[String],
+) -> Vec<Drift> {
+    let Some(script) = tree.read(RELEASE) else {
+        return vec![Drift::new(
+            Rule::Release,
+            String::from("the release (packaging/release.sh, the CI workflow) is not written yet"),
+            String::from(
+                "write it as `agent-cli help release` says, or record `release = false` in agent-cli.toml",
+            ),
+            &[RELEASE],
+        )];
+    };
+    let owned = |path: &str| !generated.iter().any(|generated| generated == path);
+    let serve = record.with.iter().any(|with| with == "serve");
+    let mut drifts = Vec::new();
+    if owned(RELEASE) {
+        drifts.extend(unanswered(&script, serve));
+    }
+    if let Some(gate) = gate
+        && owned("gate.sh")
+    {
+        drifts.extend(unchecked(gate));
+    }
+    drifts
+}
+
+/// The modes `agent-cli help release` names that `script` has no `case` arm
+/// for (`check)`, `build | x)`): `build` and `check`, and `serves` for a tool
+/// with `serve`, as one drift naming each.
+fn unanswered(script: &str, serve: bool) -> Option<Drift> {
+    let mut named = Vec::new();
+    for mode in ["build", "check", "serves"] {
+        if mode == "serves" && !serve {
+            continue;
+        }
+        if !script.lines().any(|line| arm(line, mode)) {
+            named.push(format!("`{mode}`"));
+        }
+    }
+    if named.is_empty() {
+        return None;
+    }
+    let named = named.join(", ");
+    Some(Drift::new(
+        Rule::Release,
+        format!("{RELEASE} answers no mode {named}"),
+        String::from(
+            "add each mode as `agent-cli help release` says, or adopt the skeleton's: agent-cli's own packaging/release.sh, which reads the tool's name from agent-cli.toml",
+        ),
+        &[RELEASE],
+    ))
+}
+
+/// Whether `line` opens a shell `case` arm one of whose patterns is `mode`.
+fn arm(line: &str, mode: &str) -> bool {
+    let line = line.trim_start();
+    if line.starts_with('#') {
+        return false;
+    }
+    let Some((patterns, _)) = line.split_once(')') else {
+        return false;
+    };
+    patterns
+        .trim_start_matches('(')
+        .split('|')
+        .any(|pattern| pattern.trim().trim_matches(['"', '\'']) == mode)
+}
+
+/// The drift of a `gate` that runs no `packaging/release.sh check` on a line
+/// of its own, not a comment.
+fn unchecked(gate: &str) -> Option<Drift> {
+    let runs = gate.lines().any(|line| {
+        let line = line.trim_start();
+        !line.starts_with('#') && line.contains("release.sh check")
+    });
+    (!runs).then(|| {
+        Drift::new(
+            Rule::Release,
+            format!("gate.sh runs no `{RELEASE} check`"),
+            format!(
+                "run `{RELEASE} check` in gate.sh after clippy, as `agent-cli help release` and `agent-cli help gate` say"
+            ),
+            &["gate.sh"],
+        )
+    })
 }
 
 /// What `RUSTUP_TOOLCHAIN` is set to where the gate runs on the toolchain's
@@ -1517,8 +1607,8 @@ fn kind(rule: Rule) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Rule, doctor, tasks};
-    use crate::{File, Home, Lacking, Pins, Target, Written, plan};
+    use super::{RELEASE, Rule, doctor, tasks};
+    use crate::{File, Home, Lacking, Pins, Target, Written, generated, plan};
 
     /// A repository of `files`, each `(path, contents)`.
     fn tree(files: &[(&str, &str)]) -> Vec<File> {
@@ -1580,6 +1670,9 @@ mod tests {
                 (Rule::Pin, String::from("crates/tool-core/Cargo.toml")),
                 (Rule::Fit, String::from("gate.sh")),
                 (Rule::Fit, String::from("gate.sh")),
+                // A release.sh answering no mode, a gate running no check.
+                (Rule::Release, String::from("packaging/release.sh")),
+                (Rule::Release, String::from("gate.sh")),
             ]
         );
     }
@@ -2272,6 +2365,112 @@ mod tests {
                 .filter(|drift| drift.rule == Rule::State)
                 .collect();
             assert!(drifts.is_empty(), "{with:?}: {drifts:?}");
+        }
+    }
+
+    fn release_drift(files: &[File]) -> Vec<String> {
+        doctor(&Written(files), &Pins::current(), &Lacking)
+            .into_iter()
+            .filter(|drift| drift.rule == Rule::Release)
+            .map(|drift| format!("{}: {}", drift.files.join(","), drift.finding))
+            .collect()
+    }
+
+    /// A tool made by hand, released, with `serve`: its release.sh and gate
+    /// are its own.
+    const RELEASED: [(&str, &str); 3] = [
+        ("agent-cli.toml", "name = \"usales\"\nwith = [\"serve\"]\n"),
+        (
+            "packaging/release.sh",
+            "#!/bin/sh\ncase \"${1:-}\" in\ncheck)\n    check ;;\n\"build\" | dist)\n    build \"$2\" ;;\nserves) serves \"$2\" ;;\n*) usage ;;\nesac\n",
+        ),
+        (
+            "gate.sh",
+            "#!/bin/sh\ncargo clippy\n./packaging/release.sh check >/dev/null\nslimfit check\n",
+        ),
+    ];
+
+    #[test]
+    fn a_release_sh_lacking_a_mode_or_a_gate_lacking_its_check_is_drift_unless_departed() {
+        assert_eq!(release_drift(&tree(&RELEASED)), Vec::<String>::new());
+        let with = |path: &str, text: &str| {
+            let mut files = RELEASED.to_vec();
+            files.retain(|(at, _)| *at != path);
+            files.push((path, text));
+            release_drift(&tree(&files))
+        };
+        // usales's: a release.sh that answers none of the modes.
+        assert_eq!(
+            with("packaging/release.sh", "#!/bin/sh\ncargo build --release\n"),
+            [
+                "packaging/release.sh: packaging/release.sh answers no mode `build`, `check`, `serves`"
+            ]
+        );
+        let unchecked = "#!/bin/sh\ncase \"$1\" in\nbuild) b ;;\nserves) s ;;\nesac\n";
+        assert_eq!(
+            with("packaging/release.sh", unchecked),
+            ["packaging/release.sh: packaging/release.sh answers no mode `check`"]
+        );
+        // A comment or a word followed by `)` is no arm.
+        let unbuilt = "#!/bin/sh\n# build) is not here\ncase \"$1\" in\ncheck|serves) c ;;\nesac\necho \"build)\"\n";
+        assert_eq!(
+            with("packaging/release.sh", unbuilt),
+            ["packaging/release.sh: packaging/release.sh answers no mode `build`"]
+        );
+        // `serves` is asked of a tool with `serve` alone.
+        let mut served = RELEASED.to_vec();
+        served[0].1 = "name = \"usales\"\nwith = []\n";
+        served[1].1 = "case \"$1\" in\ncheck) c ;;\nbuild) b ;;\nesac\n";
+        assert_eq!(release_drift(&tree(&served)), Vec::<String>::new());
+        // The gate runs it, not a comment naming it.
+        assert_eq!(
+            with(
+                "gate.sh",
+                "#!/bin/sh\n# packaging/release.sh check is slow\ncargo clippy\nslimfit check\n"
+            ),
+            ["gate.sh: gate.sh runs no `packaging/release.sh check`"]
+        );
+        // Not released: neither is asked.
+        let mut bare = RELEASED.to_vec();
+        bare[0].1 = "name = \"usales\"\nwith = [\"serve\"]\nrelease = false\n";
+        bare[1].1 = "#!/bin/sh\n";
+        bare[2].1 = "#!/bin/sh\nslimfit check\n";
+        assert_eq!(release_drift(&tree(&bare)), Vec::<String>::new());
+        bare[0].1 = "name = \"usales\"\nwith = [\"serve\"]\n[[departure]]\nrule = \"release\"\nadr = \"README.md\"\n";
+        bare.push(("README.md", "# usales\n"));
+        assert_eq!(release_drift(&tree(&bare)), Vec::<String>::new());
+    }
+
+    /// The release.sh and gate.sh `new` writes keep the rule, as the
+    /// skeleton's and once the tool makes them its own.
+    #[test]
+    fn the_skeleton_s_release_and_gate_keep_the_release_rule() {
+        for with in [&[][..], &["db", "serve", "jobs", "stream", "support"]] {
+            let with: Vec<String> = with.iter().map(|it| String::from(*it)).collect();
+            let made = crate::plan(
+                "demo",
+                &with,
+                true,
+                "demo",
+                crate::Target::Missing,
+                &crate::Home::Own,
+                &Pins::current(),
+            )
+            .unwrap();
+            let mut files = made.files;
+            assert_eq!(release_drift(&files), Vec::<String>::new(), "{with:?}");
+            for file in &mut files {
+                if file.path == "gate.sh" || file.path == RELEASE {
+                    let (state, body) = generated::state(&file.contents);
+                    assert_eq!(state, generated::State::Skeleton, "{}", file.path);
+                    file.contents = body;
+                }
+            }
+            assert_eq!(
+                release_drift(&files),
+                Vec::<String>::new(),
+                "{with:?}, owned"
+            );
         }
     }
 
