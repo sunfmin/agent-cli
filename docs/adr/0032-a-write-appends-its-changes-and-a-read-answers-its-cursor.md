@@ -19,3 +19,5 @@ A tool answered what its store holds, not what changed: a caller that had to not
 ## Consequences
 
 `agent-cli new` with a store writes the pattern: `add`, `remove` and `fill` append their change, `get` and `db export` answer the cursor, and the sample's tests run `changes`, `--since` and `--follow`. A follower learns its reader left at the next change it cannot print.
+
+This repository declares a departure from `doctor`'s `changes`: agent-cli has no store of its own, and the commits `doctor` reads here are the runtime's, its migrations and its tables of jobs and sessions, which append none.
