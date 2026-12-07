@@ -9,3 +9,8 @@ release = true
 [[departure]]
 rule = "changes"
 adr = "docs/adr/0032-a-write-appends-its-changes-and-a-read-answers-its-cursor.md"
+
+# The workspace also holds the libraries other tools take.
+[[departure]]
+rule = "crates"
+adr = "docs/adr/0036-agent-cli-s-workspace-holds-the-libraries-other-tools-take.md"

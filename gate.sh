@@ -41,6 +41,11 @@ sh tests/postgres.sh >/dev/null
 
 cargo clippy --workspace --all-targets --quiet -- -D warnings
 
+# The all-in-one build compiles for every platform release.sh builds besides
+# macOS, on the release's toolchain: code only a Mac compiles fails here, not
+# at the cut.
+packaging/release.sh check >/dev/null
+
 # The documents: each registered under its kind, within its budget, and what
 # it points at there (`docfit check --help`).
 docfit check

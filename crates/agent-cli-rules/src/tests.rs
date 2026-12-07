@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use super::PARTS;
+use super::{PARTS, Parts};
 
 /// The topics left whole, in their Rust form alone, each with why it has no
 /// rule worth reading in another language.
@@ -56,11 +56,11 @@ fn markdown(dir: &Path) -> BTreeSet<String> {
         .collect()
 }
 
-/// The topics that have `part`.
-fn with(part: &str) -> BTreeSet<String> {
+/// The topics that have the part `has` reads.
+fn with(has: fn(&Parts) -> bool) -> BTreeSet<String> {
     PARTS
         .iter()
-        .filter(|(_, parts)| parts.contains(&part))
+        .filter(|(_, parts)| has(parts))
         .map(|(name, _)| (*name).to_owned())
         .collect()
 }
@@ -69,12 +69,12 @@ fn with(part: &str) -> BTreeSet<String> {
 fn each_file_of_the_help_is_a_part_of_a_topic() {
     assert_eq!(
         markdown(&help().join("common")),
-        with("common"),
+        with(|parts| parts.common),
         "each file of src/help/common/ is the common part of the topic so named in lib.rs's topics!"
     );
     assert_eq!(
         markdown(help()),
-        with("rust"),
+        with(|parts| parts.rust),
         "each file of src/help/ is the Rust part of the topic so named in lib.rs's topics!"
     );
 }
@@ -83,7 +83,10 @@ fn each_file_of_the_help_is_a_part_of_a_topic() {
 fn a_topic_without_a_common_part_is_left_whole_with_why() {
     let whole: BTreeSet<String> = WHOLE.iter().map(|(name, _)| (*name).to_owned()).collect();
     let all: BTreeSet<String> = PARTS.iter().map(|(name, _)| (*name).to_owned()).collect();
-    let without: BTreeSet<String> = all.difference(&with("common")).cloned().collect();
+    let without: BTreeSet<String> = all
+        .difference(&with(|parts| parts.common))
+        .cloned()
+        .collect();
     assert_eq!(
         without, whole,
         "a topic with no part in src/help/common/ is named in WHOLE, with why"
@@ -156,7 +159,7 @@ fn a_common_part_names_nothing_only_agent_cli_s_rust_form_holds() {
 
 #[test]
 fn a_common_part_links_only_topics_with_a_common_part() {
-    let common = with("common");
+    let common = with(|parts| parts.common);
     let mut found = Vec::new();
     for name in markdown(&help().join("common")) {
         let path = help().join("common").join(format!("{name}.md"));
