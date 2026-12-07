@@ -52,7 +52,7 @@ pub enum Rule {
     Release,
     /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()` or a local the source binds by `let` to no bool), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
-    /// A tool with a store mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`. A tool has a store when `agent-cli.toml` records `db` or `postgres`, or a source of it, comments and strings aside, opens the runtime's store (names `db::Store` or `pg::Store`) or mounts `changes`. A driver alone (`rusqlite`, `postgres` in a manifest) makes none: a tool may be a client of another tool's store (a deployer, a migrator, a backup), whose `changes` that tool mounts. Nor does an event log of the tool's own, kept on a driver and not through the runtime's store: its log is its history, and `changes` is the runtime store's; such a tool is not asked to mount it.
+    /// A tool with a store mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`. A tool has a store when `agent-cli.toml` records `db` or `postgres`, or a source of it, comments and strings aside, opens the runtime's store (names `db::Store` or `pg::Store`) or mounts `changes`. A driver alone (`rusqlite`, `postgres` in a manifest) makes none: a tool may be a client of another tool's store (a deployer, a migrator, a backup), whose `changes` that tool mounts. Nor does an event log of the tool's own, kept on a driver and not through the runtime's store: its log is its history, and `changes` is the runtime store's; such a tool is not asked to mount it. A schema migration is no write: a function that sets the store's version (`PRAGMA user_version` on SQLite, the `store_version` row on Postgres), as the runtime's own migration does, needs no append.
     Changes,
     /// A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
     Compose,
@@ -835,11 +835,12 @@ fn unhandled<T: Tree>(
     if !binary {
         return None;
     }
-    let mut dirs = Vec::new();
+    let (mut dirs, mut crates) = (Vec::new(), Vec::new());
     for (path, manifest) in manifests {
         if pure(manifest) {
             let dir = path.strip_suffix("Cargo.toml").unwrap_or_default();
             dirs.push(format!("{dir}src"));
+            crates.extend(package(manifest).map(|name| name.replace('-', "_")));
         }
     }
     let in_pure = |path: &str| dirs.iter().any(|dir| path.starts_with(&format!("{dir}/")));
@@ -848,7 +849,7 @@ fn unhandled<T: Tree>(
     for (path, text) in code {
         let code = lexed::blanked(text, Piece::Literal);
         typed = typed || in_pure(path) && typed_request(&code);
-        handled = handled || !in_pure(path) && handles_request(&code);
+        handled = handled || !in_pure(path) && handles_request(&code, &crates);
         blanked.push((path.as_str(), code));
     }
     let code = blanked;
@@ -930,12 +931,34 @@ fn typed_request(code: &str) -> bool {
     })
 }
 
-/// Whether `code` declares a `fn handle(` one of whose parameters names
-/// `Request`.
-fn handles_request(code: &str) -> bool {
+/// Whether `code` declares a `fn handle(` taking the `Request` of one of the
+/// pure crates `pure` (their names as paths spell them): a parameter names
+/// `Request` with a path through one of them, or bare where a `use` from
+/// one of them brings `Request` in. A `Request` the source defines itself,
+/// or takes from anywhere else, answers no command.
+fn handles_request(code: &str, pure: &[String]) -> bool {
+    let from_pure = |words: &[&str]| {
+        words
+            .iter()
+            .any(|word| pure.iter().any(|krate| krate == word))
+            && words.contains(&"Request")
+    };
+    let imported = code.split(';').any(|statement| {
+        let words = identifiers(statement);
+        let used = words.iter().position(|word| *word == "use");
+        used.is_some_and(|at| {
+            let path = words.get(at.saturating_add(1)..).unwrap_or_default();
+            path.first()
+                .is_some_and(|first| pure.iter().any(|krate| krate == first))
+                && path.contains(&"Request")
+        })
+    });
     code.split("fn handle(").skip(1).any(|after| {
         let parameters = after.split(')').next().unwrap_or_default();
-        identifiers(parameters).contains(&"Request")
+        parameters.split(',').any(|parameter| {
+            let words = identifiers(parameter);
+            words.contains(&"Request") && (imported || from_pure(&words))
+        })
     })
 }
 
@@ -977,8 +1000,10 @@ fn reparses(code: &str) -> bool {
 /// the appends are read by no command until it is mounted. A function is
 /// read from its `fn` to the next; it appends when it calls a function of
 /// its crate (the sources under one `src/`) that appends, itself or through
-/// such a call. A write that commits outside a transaction is not seen.
+/// such a call. A write that commits outside a transaction is not seen,
+/// nor a schema migration, which [`migrates`] the store and owes none.
 fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
+    let written = code;
     let code: Vec<(&String, String)> = code
         .iter()
         .map(|(path, code)| (path, lexed::blanked(code, Piece::Literal)))
@@ -996,7 +1021,20 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
     // with whitespace dropped; it runs from its `fn` to the next, the last
     // to the end.
     let mut functions = Vec::new();
-    for (path, code) in &code {
+    for ((path, code), (_, written)) in code.iter().zip(written) {
+        // Blanking keeps each character's place, not its bytes: a body's
+        // text with its literals is found by its characters.
+        let bytes: Vec<usize> = written
+            .char_indices()
+            .map(|(at, _)| at)
+            .chain([written.len()])
+            .collect();
+        let at = |byte: usize| {
+            bytes
+                .get(code[..byte].chars().count())
+                .copied()
+                .unwrap_or(written.len())
+        };
         let mut starts: Vec<usize> = code
             .match_indices("fn ")
             .map(|(at, _)| at)
@@ -1013,6 +1051,9 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
             let body = &code[start..end];
             let name = identifiers(body).get(1).copied().unwrap_or_default();
             let line = code[..start].matches('\n').count().saturating_add(1);
+            if migrates(written.get(at(start)..at(end)).unwrap_or_default()) {
+                continue;
+            }
             let tight: String = body.split_whitespace().collect();
             functions.push((path.as_str(), line, name, body, tight));
         }
@@ -1077,6 +1118,19 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
         );
     }
     drifts
+}
+
+/// Whether the function `text`, its literals kept, migrates the store's
+/// schema: it sets the store's version, SQLite's `user_version` (by
+/// `pragma_update` or `PRAGMA user_version =`) or Postgres' `store_version`
+/// row (`UPDATE` or `INSERT INTO` it), as the runtime's own migration does.
+/// Such a commit writes no row of the tool's, so it owes `changes` nothing.
+fn migrates(text: &str) -> bool {
+    let tight: String = text.split_whitespace().collect::<String>().to_lowercase();
+    (tight.contains("pragma_update(") && tight.contains("\"user_version\""))
+        || tight.contains("pragmauser_version=")
+        || tight.contains("updatestore_versionset")
+        || tight.contains("insertintostore_version")
 }
 
 /// The crate of the source `path`: what comes before its `/src/`.
@@ -2071,13 +2125,31 @@ mod tests {
         ));
         typed.push((
             "crates/usales/src/lib.rs",
-            "pub fn handle(\n    process: &Process,\n    request: Request,\n    events: &mut Events<'_>,\n) -> Answer {\n    todo!()\n}\n",
+            "use usales_core::{Answer, Request};\n\npub fn handle(\n    process: &Process,\n    request: Request,\n    events: &mut Events<'_>,\n) -> Answer {\n    todo!()\n}\n",
         ));
         assert!(
             handle_drift(&typed).is_empty(),
             "{:?}",
             handle_drift(&typed)
         );
+        // A `handle` taking a `Request` its own file defines (an HTTP
+        // request, a link's) answers no command, whatever the pure crate defines.
+        let mut own = typed.clone();
+        own.pop();
+        own.push((
+            "crates/usales/src/lib.rs",
+            "pub struct Request<'a> {\n    path: &'a str,\n}\n\npub fn handle(&mut self, request: &Request, now: SystemTime) -> Response {\n    todo!()\n}\n",
+        ));
+        let drifts = handle_drift(&own);
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        assert_eq!(drifts[0].finding, "no `fn handle(` takes the `Request`");
+        // Named by its path from the pure crate, it is the `Request`.
+        own.pop();
+        own.push((
+            "crates/usales/src/lib.rs",
+            "pub fn handle(request: usales_core::Request) -> Answer {\n    todo!()\n}\n",
+        ));
+        assert!(handle_drift(&own).is_empty(), "{:?}", handle_drift(&own));
         // Declared with its decision, it is no drift.
         let mut departed = MAP_REQUEST.to_vec();
         departed[0].1 = "name = \"usales\"\nwith = [\"postgres\", \"serve\", \"operators\"]\nrelease = false\n[[departure]]\nrule = \"handle\"\nadr = \"docs/adr/0001-map.md\"\n";
@@ -2946,6 +3018,39 @@ mod tests {
         }
         // A store of another crate's name is not the runtime's.
         assert_eq!(found(rusqlite, &format!("use mydb::Store;\n{log}")), []);
+    }
+
+    /// A function that sets the store's version is its schema's migration,
+    /// as the runtime's own is, and no write `changes` reads; a write beside
+    /// it still is.
+    #[test]
+    fn a_hand_made_store_s_schema_migration_is_no_write_of_changes() {
+        let stored = "name = \"tool\"\nwith = [\"db\"]\nrelease = false\n";
+        let write = "fn write(tx: Transaction) -> Result<(), Refusal> {\n    tx.execute(\"INSERT INTO entry (text) VALUES (?1)\", [text])?;\n    tx.commit()?;\n    Ok(())\n}\n";
+        for migrate in [
+            // SQLite, through rusqlite's pragma call.
+            "fn migrate(conn: &mut Connection) -> Result<(), Refusal> {\n    let tx = conn.transaction()?;\n    tx.execute_batch(step)?;\n    tx.pragma_update(None, \"user_version\", n)?;\n    tx.commit()?;\n    Ok(())\n}\n",
+            // SQLite, in the step's own SQL, a literal not ASCII before it.
+            "fn migrate(conn: &Connection) -> Result<(), String> {\n    let tx = conn.transaction().map_err(e)?;\n    let note = \"schéma → step\";\n    tx.execute_batch(&format!(\"{step} PRAGMA user_version = {n};\")).map_err(e)?;\n    tx.commit().map_err(e)\n}\n",
+            // Postgres, the runtime's `store_version` row.
+            "fn migrate(client: &mut Client) -> Result<(), Refusal> {\n    let mut tx = client.transaction()?;\n    tx.batch_execute(step)?;\n    tx.execute(\"UPDATE store_version SET version = $1\", &[&n])?;\n    tx.commit()?;\n    Ok(())\n}\n",
+        ] {
+            let main = format!("{migrate}{write}");
+            let mut files = HAND_MADE.to_vec();
+            files.push(("crates/tool/src/main.rs", &main));
+            files.push(("crates/tool/src/command.rs", MOUNTED));
+            files.push(("agent-cli.toml", stored));
+            let found = unlogged(&tree(&files));
+            assert_eq!(found.len(), 1, "{migrate}: {found:?}");
+            assert!(found[0].0.contains("`write` commits"), "{found:?}");
+        }
+        // Only reading the version migrates nothing: the write is still one.
+        let reads = "fn bump(tx: Transaction) -> Result<(), Refusal> {\n    let at: i64 = tx.query_row(\"PRAGMA user_version\", [], |r| r.get(0))?;\n    tx.execute(\"INSERT INTO entry (n) VALUES (?1)\", [at])?;\n    tx.commit()?;\n    Ok(())\n}\n";
+        let mut files = HAND_MADE.to_vec();
+        files.push(("crates/tool/src/main.rs", reads));
+        files.push(("crates/tool/src/command.rs", MOUNTED));
+        files.push(("agent-cli.toml", stored));
+        assert_eq!(unlogged(&tree(&files)).len(), 1);
     }
 
     /// The skeleton's writes, on each store, append their changes; a sample

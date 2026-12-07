@@ -24,7 +24,8 @@
 //!   schemas derived from the tool's `Request` and `Answer` by `schemars`.
 //!   Behind a load balancer it reads the client's address from its trusted
 //!   proxies, answers `/healthz` and `/readyz`, gives each request an id,
-//!   and drains on SIGTERM.
+//!   and drains on SIGTERM. A tool's own pages are answered beside its
+//!   commands by the handler [`serve::Server::pages`] gives it.
 //! - `jobs` (beside `db` or `postgres`): [`jobs::Jobs`], a long command
 //!   queued as a row of the store and run by a process of its own,
 //!   `<name> job run <id>`, with a lease, checkpointed steps, resume and a
@@ -165,14 +166,43 @@ pub(crate) fn split(
 ) -> (Vec<String>, Vec<String>) {
     let made: Vec<&str> = runtime
         .iter()
-        .flat_map(|(steps, _)| steps.iter())
-        .flat_map(|step| step.split("CREATE TABLE ").skip(1))
-        .filter_map(|rest| rest.split([' ', '(', '\n']).next())
+        .flat_map(|(steps, _)| made(steps))
         .chain(kept.iter().copied())
         .collect();
     every
         .into_iter()
         .partition(|name| !made.contains(&name.as_str()))
+}
+
+/// The tables a wipe empties (`agent-cli help database`, "The runtime's
+/// tables"), by name: the tool's own of `every`, as [`split`] answers them,
+/// and of the runtime's those `changes`, the runtime's steps of the user's
+/// data, make. So a tool names no table of the runtime's for its wipe.
+#[cfg(any(feature = "db", feature = "postgres"))]
+pub(crate) fn wiped(
+    every: Vec<String>,
+    kept: &[&str],
+    runtime: &[(&[&str], &str)],
+    changes: &[&str],
+) -> Vec<String> {
+    let changes: Vec<&str> = made(changes).collect();
+    let (mut wiped, theirs) = split(every, kept, runtime);
+    wiped.extend(
+        theirs
+            .into_iter()
+            .filter(|name| changes.contains(&name.as_str())),
+    );
+    wiped.sort_unstable();
+    wiped
+}
+
+/// The tables `steps` make: the name after each `CREATE TABLE`.
+#[cfg(any(feature = "db", feature = "postgres"))]
+fn made<'a>(steps: &'a [&'a str]) -> impl Iterator<Item = &'a str> {
+    steps
+        .iter()
+        .flat_map(|step| step.split("CREATE TABLE ").skip(1))
+        .filter_map(|rest| rest.split([' ', '(', '\n']).next())
 }
 
 /// `bytes` in lowercase hex: a blob's value in a store's export.

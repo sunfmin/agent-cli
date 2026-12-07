@@ -14,9 +14,10 @@
 #                             link) for each platform built here, Linux and Windows,
 #                             on the pinned toolchain, with the C compilers
 #                             the cut builds with: what the cut compiles,
-#                             before it lands. Refuses as doctor does when this
-#                             Mac lacks one; the gate of a tool `agent-cli new`
-#                             made with a release runs it
+#                             before it lands. Of the cut's tools it needs only
+#                             zig and cargo-xwin, and refuses as doctor does when
+#                             this Mac lacks one; the gate of a tool `agent-cli
+#                             new` made with a release runs it
 #   release.sh doctor         what this Mac lacks to build every platform, each
 #                             with the line that installs it; installs nothing
 #   release.sh build <vX.Y.Z> <outdir>
@@ -201,7 +202,7 @@ check() {
         echo "release: $NAME does not compile for $1 ($(target "$1")), as the cut builds it: what is used only on unix wants #[cfg(unix)]" >&2
         exit 1
     }
-    [ -z "$(lacking)" ] || exit 1
+    [ -z "$(lacking check)" ] || exit 1
     # shellcheck disable=SC2046 # the targets are words
     toolchain $(for p in $PLATFORMS; do target "$p"; done)
     for p in $PLATFORMS; do
@@ -218,18 +219,23 @@ check() {
     done
 }
 
-# lacking: what this Mac lacks to build Linux and Windows, each with the line
-# that installs it, on stderr; empty when it lacks nothing. The toolchain and
-# its targets are not among them: toolchain installs them.
+# lacking [check]: what this Mac lacks to build Linux and Windows, each with
+# the line that installs it, on stderr; empty when it lacks nothing. With
+# check, only what check uses: zig, Linux's C compiler, and cargo-xwin. The
+# toolchain and its targets are not among them: toolchain installs them.
 lacking() {
     lacks=
     lack() {
         printf 'release: %s:\n    %s\n' "$1" "$2" >&2
         lacks=yes
     }
-    command -v zig >/dev/null || lack "zig, which links Linux, is not installed (its prebuilt binary: Homebrew builds LLVM for it from source)" "mise use -g zig@0.17.1"
-    command -v cargo-zigbuild >/dev/null || lack "cargo-zigbuild is not installed" "cargo install --locked cargo-zigbuild@0.24.1"
+    command -v zig >/dev/null || lack "zig, which links Linux and compiles its C, is not installed (its prebuilt binary: Homebrew builds LLVM for it from source)" "mise use -g zig@0.17.1"
     command -v cargo-xwin >/dev/null || lack "cargo-xwin is not installed" "cargo install --locked cargo-xwin@0.24.1"
+    [ "${1:-}" != check ] || {
+        echo "$lacks"
+        return
+    }
+    command -v cargo-zigbuild >/dev/null || lack "cargo-zigbuild is not installed" "cargo install --locked cargo-zigbuild@0.24.1"
     for tool in file zip ruby gh curl lipo codesign; do
         command -v "$tool" >/dev/null || lack "$tool is not installed" "brew install $tool"
     done
