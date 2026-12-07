@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "iMealAgent's back office is a CLI, the client build of its server, run by its operators through an AI (the owner, 2026-12-04, Q18, Q24, Q25). The AI runs writes for a person, so each person needs a credential of their own, a role that limits what they may call, an audit of every write, and a plan to read before anything irreversible runs.",
+  "source": "docs/adr/0029-an-operator-holds-a-credential-of-a-role-and-every-write-is-audited.md:3",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}

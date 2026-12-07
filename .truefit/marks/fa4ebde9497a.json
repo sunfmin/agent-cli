@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "iMealAgent's production backend (the owner, 2026-12-04, Q13): a user's session is an agent-cli capability, the same for every agent-cli tool that serves people.",
+  "source": "docs/adr/0027-a-session-is-a-signed-access-token-and-a-rotated-refresh-token-in-the-store.md:3",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}

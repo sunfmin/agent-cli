@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "SIGTERM sets a flag (`signal-hook`) the accept loop polls every 50 ms: no async runtime.",
+  "source": "docs/adr/0025-a-server-behind-a-load-balancer-trusts-named-proxies-and-drains-on-sigterm.md:7",
+  "why": "a description of how it is built or laid out, not a behaviour it promises"
+}

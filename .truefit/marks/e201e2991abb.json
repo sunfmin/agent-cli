@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Nothing bounded a command's flags or kept one flag name meaning one thing across tools: agent-cli's `next --all` meant \"every task, not only the first\", usales's `dimension list --all` \"deprecated ones too\". An agent guesses a flag's meaning from its name.",
+  "source": "docs/adr/0019-shared-flags-are-agent-help-s-types-and-a-command-takes-at-most-nine-options.md:3",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}

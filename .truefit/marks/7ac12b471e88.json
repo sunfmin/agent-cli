@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "An undo restoring a secret never carries it, as a line lands in argv and logs: the write keeps the old value sealed, its line naming that copy (`<tool> restore <ref>`, still `Undo::Lines`); keeping none, it is irreversible.",
+  "source": "docs/adr/0020-every-write-answers-its-undo-or-says-it-is-irreversible.md:11",
+  "why": "a rule for the authors of tools: no write of this repo restores a secret"
+}

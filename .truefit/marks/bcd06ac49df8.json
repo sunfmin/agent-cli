@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**Masking in each tool's `handle`**: every tool writes it again, and one forgotten field leaks; the runtime masks at the one place every operator's answer passes.",
+  "source": "docs/adr/0030-a-personal-field-is-marked-in-its-schema-and-masked-unless-revealed.md:13",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

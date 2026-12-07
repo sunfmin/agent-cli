@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**A stateless plan id, signed**: no table, but nothing stops a confirm from running twice within its time, and the signing key would be one more secret.",
+  "source": "docs/adr/0029-an-operator-holds-a-credential-of-a-role-and-every-write-is-audited.md:13",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

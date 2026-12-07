@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A tool's CI installs Postgres with pixi, by the line `tests/postgres.sh` names; it runs only on GitHub, so this repo's gate does not run it.",
+  "source": "docs/adr/0024-new-writes-a-tool-on-postgres-and-the-gate-runs-its-sample.md:25",
+  "why": "a description of how it is built or laid out, not a behaviour it promises"
+}

@@ -2,7 +2,7 @@
 
 A command that takes a file, a photo to recognize, is one command locally and over HTTP, and `handle` takes the same value either way: `agent_cli_runtime::File`, its bytes, its name and its content type. Locally it is `--photo <path>`, a clap field of type `FileArg`; served, the body is `multipart/form-data`, the `Request` as the part `request` and the file as the part its parameter names, so a client another tool generates from `help openapi` (a Swift one) sends what a browser form or `curl -F` sends.
 
-In the `Request`'s JSON a file is the name of its part. `serve::call` serializes the `Request` and collects each file it serializes, to send as its part; the server reads the parts, then gives each to the file that names it as the `Request` is deserialized. Both hand-offs are scoped to one thread and one call, so a tool's `Request` derives `Serialize` and `Deserialize` as before, and a file serialized anywhere else is refused, never written without its bytes.
+In the `Request`'s JSON a file is the name of its part. `serve::call` serializes the `Request` and collects each file it serializes, to send as its part; the server reads the parts, then gives each to the file that names it as the `Request` is deserialized. Both hand-offs are scoped to one thread and one call, so a tool's `Request` derives `Serialize` and `Deserialize` as before, and a file serialized anywhere else, as for an operator's audit, is written as what it is, `{part, name, content_type, bytes}`, `bytes` its length, never its content.
 
 `Api` finds a command's file parameters in the clap tree, by their value parser, the way it finds its paths: nothing lists them twice.
 

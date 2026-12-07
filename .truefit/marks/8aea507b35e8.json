@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**A placeholder for every build outside git**: a released binary could then pin nothing, and the guarantee is the release's.",
+  "source": "docs/adr/0011-only-a-release-build-outside-git-must-name-its-commit.md:11",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

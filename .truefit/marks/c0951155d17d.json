@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "`remote_shell` names only what it may not, and `remote` is already the feature of a tool's client build.",
+  "source": "docs/adr/0018-a-tool-reaches-no-other-machine-itself-its-caller-does.md:14",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

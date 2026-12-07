@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**Read only below `pg_snapshot_xmin`**: no lock between writers, but the cursor would carry a transaction id, and any long transaction would stall every reader.",
+  "source": "docs/adr/0032-a-write-appends-its-changes-and-a-read-answers-its-cursor.md:15",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

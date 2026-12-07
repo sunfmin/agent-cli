@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**Only files that are never edited (`verify.sh`) generated**: `add` could then write nothing of a capability, whose code is sections of the files the tool edits.",
+  "source": "docs/adr/0014-a-file-of-the-skeleton-is-the-skeleton-s-while-its-header-s-hash-holds.md:16",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

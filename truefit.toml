@@ -79,7 +79,7 @@ check = ["test an_edit_under_the_header_is_drift_and_next_answers_it_as_a_task"]
 
 [[promise]]
 name = "one-release-script-and-none-unreleased"
-says = "`packaging/release.sh` is this repo's own script, the same for every tool; a tool made with `--no-release` gets neither it nor `[cut]`"
+says = "`packaging/release.sh` is this repo's own script, as `verify.sh` is, and the same for every tool: it reads the tool's name from `agent-cli.toml`, so a released tool gets it headed, as the skeleton's, and a tool made with `--no-release` gets neither it nor `[cut]`"
 source = "docs/adr/0015-new-sets-a-tool-up-whole-and-its-seeds-are-the-tool-s-own.md:7"
 check = ["test new_writes_the_skeleton_and_answers_every_file_and_finding, new_records_with_and_no_release_and_names_what_it_does_not_write"]
 
@@ -88,6 +88,317 @@ name = "the-role-s-revision-is-rolesmith-s"
 says = "the role's revision is the one this machine's rolesmith source has when `new` runs, never one fixed in a template"
 source = "docs/adr/0015-new-sets-a-tool-up-whole-and-its-seeds-are-the-tool-s-own.md:11"
 check = ["test new_writes_the_skeleton_and_answers_every_file_and_finding"]
+
+[[promise]]
+name = "only-a-release-build-refuses-outside-git"
+says = "outside a checkout without `AGENT_CLI_COMMIT`, only a release build (`PROFILE=release`) refuses"
+source = "docs/adr/0011-only-a-release-build-outside-git-must-name-its-commit.md:5"
+kept = "no test runs build.rs outside a checkout in either profile yet"
+kept_until = "2027-01-08"
+
+[[promise]]
+name = "an-unpinned-build-pins-no-commit"
+says = "Any other build pins the placeholder `unpinned-not-a-release-build-outside-git`"
+source = "docs/adr/0011-only-a-release-build-outside-git-must-name-its-commit.md:5"
+kept = "no test runs build.rs outside a checkout yet, so none reads the placeholder"
+kept_until = "2027-01-08"
+
+[[promise]]
+name = "a-section-is-kept-or-dropped-whole"
+says = "each template holds every capability's code in sections, kept or dropped whole by what `--with` chose"
+source = "docs/adr/0013-a-capability-is-sections-of-the-skeleton-on-the-runtime-and-the-gate-runs-the-full-sample.md:5"
+check = ["test a_section_is_kept_by_its_own_capability_alone, every_section_names_capabilities_and_closes"]
+
+[[promise]]
+name = "the-client-build-links-no-store"
+says = "The client build, `--no-default-features --features remote`, links no `rusqlite`"
+source = "docs/adr/0013-a-capability-is-sections-of-the-skeleton-on-the-runtime-and-the-gate-runs-the-full-sample.md:7"
+kept = "the sample's own gate.sh holds it (`cargo tree` of the client build), which this repo's gate.sh runs on each store: a template is compiled only in a sample, so no test of this workspace can"
+kept_forever = true
+
+[[promise]]
+name = "a-section-s-lines-are-formatted-in-every-choice"
+says = "A line of a section is formatted as rustfmt writes it whatever else the choice keeps, and whatever the name's length"
+source = "docs/adr/0013-a-capability-is-sections-of-the-skeleton-on-the-runtime-and-the-gate-runs-the-full-sample.md:19"
+check = ["test the_skeleton_is_formatted_for_the_shortest_and_the_longest_name"]
+
+[[promise]]
+name = "add-writes-what-new-writes-and-never-the-tool-s-own"
+says = "never write the tool's own files, only report them; `add jobs` on the bare sample must make it match a `--with jobs` one"
+source = "docs/adr/0014-a-file-of-the-skeleton-is-the-skeleton-s-while-its-header-s-hash-holds.md:3"
+check = ["test add_writes_what_new_with_writes_and_never_the_tool_s_own, an_edit_under_the_header_is_drift_and_next_answers_it_as_a_task"]
+
+[[promise]]
+name = "the-record-is-rewritten-in-place"
+says = "`agent-cli.toml` is the tool's record, never rewritten whole"
+source = "docs/adr/0014-a-file-of-the-skeleton-is-the-skeleton-s-while-its-header-s-hash-holds.md:9"
+check = ["test rewrite_changes_only_its_keys_and_adds_those_missing_before_any_table"]
+
+[[promise]]
+name = "a-remote-shell-is-drift"
+says = "rule `remote_shell` finds a line of a source, its tests and comments aside, that names one of them as the program a call or a list runs"
+source = "docs/adr/0018-a-tool-reaches-no-other-machine-itself-its-caller-does.md:7"
+check = ["test a_source_running_a_remote_shell_or_copy_program_is_drift_unless_departed"]
+
+[[promise]]
+name = "a-shared-flag-s-help-is-written-once"
+says = "agent-help holds the shared flags, each a clap `Args` type a tool flattens in, its help written once"
+source = "docs/adr/0019-shared-flags-are-agent-help-s-types-and-a-command-takes-at-most-nine-options.md:5"
+check = ["test the_shared_flags_through_their_types_are_accepted_and_parsed, a_shared_flag_s_help_is_written_once_and_names_the_tool_s_environment_variable, a_hand_written_dry_run_is_refused"]
+
+[[promise]]
+name = "at-most-nine-options"
+says = "The bound is 9, the largest command measured"
+source = "docs/adr/0019-shared-flags-are-agent-help-s-types-and-a-command-takes-at-most-nine-options.md:14"
+check = ["test a_command_over_the_bound_is_refused_naming_it_and_its_count"]
+
+[[promise]]
+name = "a-field-flag-is-not-counted"
+says = "a value-taking (`Set`, `Append`) option under the help heading `agent_help::FIELDS` is not counted; a switch always is"
+source = "docs/adr/0019-shared-flags-are-agent-help-s-types-and-a-command-takes-at-most-nine-options.md:18"
+check = ["test a_command_s_field_flags_do_not_count_and_a_switch_among_them_does"]
+
+[[promise]]
+name = "the-cap-counts-every-server-s-runners"
+says = "The cap then counts every server's runners."
+source = "docs/adr/0022-jobs-run-in-either-store-and-a-runner-takes-a-lost-job-on.md:9"
+check = ["test with_the_cap_at_one_a_second_job_waits_for_the_first::sqlite, with_the_cap_at_one_a_second_job_waits_for_the_first::postgres"]
+concurrent = true
+why = "no order can break it: the count and the claim are one transaction under the job table's lock (SQLite's immediate transaction), so claims run one at a time"
+why_forever = true
+
+[[promise]]
+name = "a-lost-job-is-run-on"
+says = "A job is lost only until another runner takes a job; with none submitted, `job resume` or a `serve` that starts runs it."
+source = "docs/adr/0022-jobs-run-in-either-store-and-a-runner-takes-a-lost-job-on.md:19"
+check = ["test another_server_s_runner_takes_a_killed_runner_s_job::sqlite, another_server_s_runner_takes_a_killed_runner_s_job::postgres, serve_resumes_its_lost_jobs_when_it_starts::sqlite, serve_resumes_its_lost_jobs_when_it_starts::postgres, a_killed_runner_s_job_is_lost_and_resumed::sqlite, a_killed_runner_s_job_is_lost_and_resumed::postgres"]
+why = "the tests kill a real runner mid-step on each store and see its job run on from its checkpoint, at that one point; a crash at any other step is left to a simulation and a model by then"
+why_until = "2027-03-08"
+
+[[promise]]
+name = "a-file-s-bytes-go-only-in-its-part"
+says = "a file serialized anywhere else, as for an operator's audit, is written as what it is"
+source = "docs/adr/0023-a-file-parameter-is-a-path-here-and-a-multipart-part-served.md:5"
+check = ["test a_write_that_carries_a_file_is_audited_naming_its_part_without_its_bytes, a_file_reaches_handle_the_same_here_through_the_client_and_through_curl"]
+
+[[promise]]
+name = "a-request-s-json-is-at-most-1-mib"
+says = "The `Request`'s JSON, as a part or a whole body, is at most 1 MiB."
+source = "docs/adr/0023-a-file-parameter-is-a-path-here-and-a-multipart-part-served.md:9"
+kept = "the tests send files past their limits, none a JSON past its own yet"
+kept_until = "2027-01-08"
+
+[[promise]]
+name = "a-tool-has-one-store"
+says = "`new` and `add` refuse both, `two_stores`, and `jobs` brings `db` only when the tool has neither"
+source = "docs/adr/0024-new-writes-a-tool-on-postgres-and-the-gate-runs-its-sample.md:5"
+check = ["test both_stores_are_refused_naming_the_choice, postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script"]
+
+[[promise]]
+name = "add-writes-a-choice-s-own-file"
+says = "A file kept only by a choice is so a file of the skeleton `add` writes whole."
+source = "docs/adr/0024-new-writes-a-tool-on-postgres-and-the-gate-runs-its-sample.md:9"
+check = ["test postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script"]
+
+[[promise]]
+name = "only-a-trusted-proxy-names-the-client"
+says = "only when the peer is one of the proxies the tool names (`Server::trusting`, addresses or networks); from any other peer the header is a client's word and is ignored"
+source = "docs/adr/0025-a-server-behind-a-load-balancer-trusts-named-proxies-and-drains-on-sigterm.md:5"
+check = ["test a_trusted_proxy_s_forwarded_address_is_the_client, a_source_that_is_not_a_trusted_proxy_is_the_client_whatever_it_forwards"]
+
+[[promise]]
+name = "health-checks-are-open-and-no-command"
+says = "They are the server's own, never authenticated, and not commands"
+source = "docs/adr/0025-a-server-behind-a-load-balancer-trusts-named-proxies-and-drains-on-sigterm.md:6"
+check = ["test a_load_balancer_s_checks_are_not_authenticated, help_api_lists_a_path_per_command_from_clap_s_tree, openapi_has_each_path_help_api_lists_and_no_other"]
+
+[[promise]]
+name = "a-request-has-an-id"
+says = "the request's `X-Request-Id` when it is one printable token"
+source = "docs/adr/0025-a-server-behind-a-load-balancer-trusts-named-proxies-and-drains-on-sigterm.md:8"
+check = ["test a_request_s_id_is_the_one_it_gave_or_one_made_up_and_its_answer_carries_it"]
+
+[[promise]]
+name = "in-repo-writes-nothing-at-the-root"
+says = "It writes nothing at the root and runs no `git init` or `rolesmith use`; it writes no `factorium.toml` or CI workflow, the root's; it is never released"
+source = "docs/adr/0026-new-in-repo-writes-a-subdirectory-and-answers-the-root-s-lines.md:5"
+check = ["test new_in_repo_writes_only_the_subdirectory_and_answers_what_the_root_needs"]
+
+[[promise]]
+name = "in-repo-runs-no-root-fit-s-init"
+says = "`new --in-repo` writes no `slimfit.toml` and runs neither init"
+source = "docs/adr/0026-new-in-repo-writes-a-subdirectory-and-answers-the-root-s-lines.md:7"
+check = ["test new_in_repo_writes_only_the_subdirectory_and_answers_what_the_root_needs"]
+
+[[promise]]
+name = "a-revoked-access-token-is-refused"
+says = "A revoked access token is refused at once"
+source = "docs/adr/0027-a-session-is-a-signed-access-token-and-a-rotated-refresh-token-in-the-store.md:7"
+check = ["test a_revoke_refuses_every_access_token_its_user_had_and_every_refresh, an_access_token_admits_until_it_expires_or_its_user_is_revoked_after_it"]
+why = "no order can break it: every verify reads the user's one \"not before\" row from the store, and a server keeps no copy, so one begun after the revoke committed sees it"
+why_forever = true
+
+[[promise]]
+name = "a-refresh-token-is-kept-hashed"
+says = "kept only as its SHA-256"
+source = "docs/adr/0027-a-session-is-a-signed-access-token-and-a-rotated-refresh-token-in-the-store.md:8"
+kept = "no test reads the store for the token it issued yet"
+kept_until = "2027-01-08"
+
+[[promise]]
+name = "a-rotated-key-still-verifies"
+says = "the first signing and every one verifying"
+source = "docs/adr/0027-a-session-is-a-signed-access-token-and-a-rotated-refresh-token-in-the-store.md:9"
+check = ["test the_signing_keys_are_ids_and_keys_the_first_signing, a_key_rotated_in_first_still_verifies_what_the_old_one_signed"]
+
+[[promise]]
+name = "the-pattern-s-login-is-the-operator-s"
+says = "The skeleton's `login` pattern verifies no one, so only the operator runs it, in its own process."
+source = "docs/adr/0027-a-session-is-a-signed-access-token-and-a-rotated-refresh-token-in-the-store.md:12"
+kept = "the sample's test refuses a served `login` only in a tool with session and no operators, a choice this repo's gate makes no sample of yet"
+kept_until = "2027-01-08"
+
+[[promise]]
+name = "session-brings-serve-and-a-store"
+says = "`agent-cli new --with session` brings `serve`, and `db` unless it has `postgres`"
+source = "docs/adr/0027-a-session-is-a-signed-access-token-and-a-rotated-refresh-token-in-the-store.md:23"
+check = ["test session_and_operators_bring_serve_and_a_store"]
+
+[[promise]]
+name = "an-operator-s-credential-ends"
+says = "issued to one person with one role, revocable, expiring"
+source = "docs/adr/0029-an-operator-holds-a-credential-of-a-role-and-every-write-is-audited.md:5"
+check = ["test a_revoked_or_expired_credential_admits_no_one, a_credential_admits_until_it_expires_or_is_revoked, on_postgres_two_servers_share_credentials_plans_and_one_audit_that_refuses_changes"]
+
+[[promise]]
+name = "an-operator-s-credential-is-kept-hashed"
+says = "the store keeps only its SHA-256"
+source = "docs/adr/0029-an-operator-holds-a-credential-of-a-role-and-every-write-is-audited.md:5"
+kept = "no test reads the store for the credential it issued yet, only its audit row"
+kept_until = "2027-01-08"
+
+[[promise]]
+name = "the-audit-is-only-appended-to"
+says = "a trigger that refuses every update and delete (and truncate on Postgres): one row per call of a write, answered or refused"
+source = "docs/adr/0029-an-operator-holds-a-credential-of-a-role-and-every-write-is-audited.md:7"
+check = ["test the_audit_refuses_every_update_and_delete, on_postgres_two_servers_share_credentials_plans_and_one_audit_that_refuses_changes, a_role_too_low_is_refused_naming_the_role_and_every_write_is_one_audit_row"]
+
+[[promise]]
+name = "a-confirm-runs-what-was-planned"
+says = "A confirm plans again and runs only if all four still hold"
+source = "docs/adr/0029-an-operator-holds-a-credential-of-a-role-and-every-write-is-audited.md:8"
+check = ["test an_irreversible_command_answers_its_plan_and_runs_only_that_plan_confirmed, a_plan_whose_world_changed_is_refused, a_plan_past_its_time_is_refused"]
+
+[[promise]]
+name = "a-plan-is-confirmed-once"
+says = "only once, on whichever server it reaches"
+source = "docs/adr/0029-an-operator-holds-a-credential-of-a-role-and-every-write-is-audited.md:8"
+check = ["test an_irreversible_command_answers_its_plan_and_runs_only_that_plan_confirmed, on_postgres_two_servers_share_credentials_plans_and_one_audit_that_refuses_changes"]
+concurrent = true
+why = "no order can break it: a confirm runs only after its one UPDATE marked the plan used where it was not, which the store lets one of any number of confirms do"
+why_forever = true
+
+[[promise]]
+name = "the-pattern-s-purge-is-planned"
+says = "the pattern's `purge` is planned before it runs"
+source = "docs/adr/0029-an-operator-holds-a-credential-of-a-role-and-every-write-is-audited.md:19"
+kept = "the sample's own test holds it (a_write_is_audited_and_purge_is_planned_then_confirmed), which this repo's gate.sh runs in each sample with operators: a template is compiled only in a sample, so no test of this workspace can"
+kept_forever = true
+
+[[promise]]
+name = "personal-fields-are-masked-unless-revealed"
+says = "the runtime masks every personal field of an answer by default; the original is given only on an explicit reveal, to a role that may, and audited"
+source = "docs/adr/0030-a-personal-field-is-marked-in-its-schema-and-masked-unless-revealed.md:3"
+check = ["test personal_fields_are_masked_unless_a_role_that_may_reveals_them_and_each_reveal_is_audited, a_role_below_the_one_that_reveals_is_refused_reveal_forbidden"]
+
+[[promise]]
+name = "only-a-listed-model-is-admitted"
+says = "admits only clients driven by models registered there"
+source = "docs/adr/0030-a-personal-field-is-marked-in-its-schema-and-masked-unless-revealed.md:3"
+check = ["test a_client_driven_by_a_model_the_server_does_not_list_is_refused, a_client_whose_model_is_not_listed_is_refused_and_no_list_admits_any"]
+
+[[promise]]
+name = "masking-reads-every-variant"
+says = "walking the schema of `A` beside the answer's JSON, every variant it could be"
+source = "docs/adr/0030-a-personal-field-is-marked-in-its-schema-and-masked-unless-revealed.md:5"
+check = ["test personal_fields_are_masked_unless_a_role_that_may_reveals_them_and_each_reveal_is_audited"]
+
+[[promise]]
+name = "help-support-is-the-contract"
+says = "every path, body and answer, and `<name> help openapi` derives the same from the runtime's types"
+source = "docs/adr/0031-support-is-a-capability-its-help-the-contract-and-the-tool-pushes-a-reply.md:6"
+kept = "no test reads `help support`'s bodies as the runtime's types yet, as the session's are"
+kept_until = "2027-01-08"
+
+[[promise]]
+name = "a-push-exists-iff-its-reply-does"
+says = "a push exists if and only if its reply does"
+source = "docs/adr/0031-support-is-a-capability-its-help-the-contract-and-the-tool-pushes-a-reply.md:12"
+check = ["test on_sqlite_feedback_reaches_a_ticket_and_a_confirmed_reply_the_inbox_once, on_postgres_feedback_reaches_a_ticket_and_a_confirmed_reply_the_inbox_once, on_sqlite_what_support_refuses_changes_nothing, on_postgres_what_support_refuses_changes_nothing"]
+concurrent = true
+why = "no order can break it: the reply and its push are rows of one transaction, which a crash leaves both or neither of"
+why_forever = true
+
+[[promise]]
+name = "changes-are-part-of-every-store"
+says = "**Part of every store**"
+source = "docs/adr/0032-a-write-appends-its-changes-and-a-read-answers-its-cursor.md:5"
+check = ["test every_store_migrates_the_table_of_changes, on_postgres_a_write_appends_its_change_in_its_transaction_and_a_rolled_back_one_none"]
+
+[[promise]]
+name = "the-cursor-is-the-seq-as-text"
+says = "on the runtime's table the cursor is the `seq` as text"
+source = "docs/adr/0032-a-write-appends-its-changes-and-a-read-answers-its-cursor.md:7"
+check = ["test a_cursor_is_its_seq_as_text_and_reads_back_as_it"]
+
+[[promise]]
+name = "a-change-names-what-changed"
+says = "Every change has `cursor`, `at`, `kind`, `id`."
+source = "docs/adr/0032-a-write-appends-its-changes-and-a-read-answers-its-cursor.md:7"
+check = ["test on_sqlite_a_write_appends_its_change_in_its_transaction_and_a_rolled_back_one_none, a_cursor_older_than_what_is_kept_is_refused_and_a_kind_filters"]
+
+[[promise]]
+name = "changes-commit-in-seq-order"
+says = "changes commit in seq order and a reader past N+1 never skips an N that commits later"
+source = "docs/adr/0032-a-write-appends-its-changes-and-a-read-answers-its-cursor.md:9"
+check = ["test on_postgres_a_reader_from_before_two_writes_in_flight_sees_both_once"]
+concurrent = true
+why = "no order can break it: an append takes its seq under the table's exclusive lock and holds the lock to its commit, so appends run one at a time"
+why_forever = true
+
+[[promise]]
+name = "a-connection-waits-for-no-other"
+says = "reads each connection on a `std::thread` of its own"
+source = "docs/adr/0033-the-runtime-serves-each-connection-on-a-thread-of-its-own.md:5"
+check = ["test every_kept_alive_connection_opened_at_once_is_answered_while_the_others_stay_open"]
+concurrent = true
+why = "no order can break it: a connection's thread holds nothing between requests that another's waits for, no pool's place and no lock, so none waits for another to close"
+why_forever = true
+
+[[promise]]
+name = "a-request-s-head-is-bounded-and-its-body-framed-once"
+says = "a request line and headers within 64 KiB, a body framed by `Content-Length` or chunks (`chunked_transfer`, as the stream's client reads), never both"
+source = "docs/adr/0033-the-runtime-serves-each-connection-on-a-thread-of-its-own.md:5"
+kept = "no test sends a head past the bound or a body framed both ways yet; one connection's thread alone parses it, so it needs a test, no simulation"
+kept_until = "2027-01-08"
+
+[[promise]]
+name = "sigterm-closes-the-listener"
+says = "Sent SIGTERM, the server wakes its own `accept` with a connection to itself, closes the listener"
+source = "docs/adr/0033-the-runtime-serves-each-connection-on-a-thread-of-its-own.md:7"
+check = ["test sent_sigterm_a_server_answers_what_it_is_answering_refuses_the_next_and_ends, sent_sigterm_a_server_answers_the_page_it_is_answering_refuses_the_next_and_ends"]
+
+[[promise]]
+name = "doctor-reads-a-hand-made-tool-s-headed-files"
+says = "against its pins as it reads those of a tool `new` made, and names each stale, edited or unheaded copy"
+source = "docs/adr/0034-doctor-reads-a-tool-made-by-hand-s-headed-files-against-its-pins.md:5"
+check = ["test a_tool_made_by_hand_keeps_its_headed_files_at_its_pin, a_tool_taking_the_runtime_s_cluster_keeps_tests_postgres_sh_at_its_pin"]
+
+[[promise]]
+name = "a-hand-made-tool-is-asked-for-no-other-file"
+says = "A file of the skeleton it lacks, or keeps unheaded, is not asked of it"
+source = "docs/adr/0034-doctor-reads-a-tool-made-by-hand-s-headed-files-against-its-pins.md:5"
+check = ["test a_tool_made_by_hand_keeps_its_headed_files_at_its_pin"]
 
 # The programs `agent-cli new` runs in the tool it wrote, each by a stand-in
 # in its tests (crates/agent-cli/tests/standins/, first on their PATH): each

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**The client's address read inside each tool's `Authenticator`**: no change to `handle`, but every tool would parse the header, and one that forgets the trust check believes any client.",
+  "source": "docs/adr/0025-a-server-behind-a-load-balancer-trusts-named-proxies-and-drains-on-sigterm.md:14",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

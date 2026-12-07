@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**A confirmation instead of an undo**: an agent is never asked, so a prompt only stops it; TAOUP reads a prompt as the sign an undo is missing.",
+  "source": "docs/adr/0020-every-write-answers-its-undo-or-says-it-is-irreversible.md:18",
+  "why": "a considered option of its ADR: why another way was not taken, not what the code promises"
+}

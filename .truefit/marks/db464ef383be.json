@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Outside a checkout without the variable, every build refused.",
+  "source": "docs/adr/0011-only-a-release-build-outside-git-must-name-its-commit.md:3",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}

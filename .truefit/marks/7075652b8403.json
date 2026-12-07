@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "`tiny_http` 0.12.0, its last release, ran each connection as one task of a pool for the connection's whole kept-alive life, and the pool starved: a burst of connections all saw the same idle workers before any woke, so with 4 idle and 6 new, 2 sat queued, unanswered, until a kept-alive one closed: of 16 kept-alive connections opened at once, one was unanswered within 3 s in 4 runs of 4.",
+  "source": "docs/adr/0033-the-runtime-serves-each-connection-on-a-thread-of-its-own.md:3",
+  "why": "its ADR's context: what the decision answers, or a source it quotes, not what the code promises"
+}

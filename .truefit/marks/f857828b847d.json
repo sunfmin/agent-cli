@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**A reveal** is a header, `X-Reveal: true`, from a global `--reveal`: one flag for every command, not one per command.",
+  "source": "docs/adr/0030-a-personal-field-is-marked-in-its-schema-and-masked-unless-revealed.md:7",
+  "why": "a description of how it is built or laid out, not a behaviour it promises"
+}
