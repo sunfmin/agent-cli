@@ -1,0 +1,47 @@
+{
+  "tree": "b5135f62c3669dbf7eaea3869722378b00ec0e87+922f5f5049e286fe",
+  "picker": "codex:01a25250-8efe-7812-9fc9-bfa7d1a8821b:default",
+  "author": "claude-code:fd053e22-4ee6-5af0-8ab2-86ad4deb9f77:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli/src/lib.rs:454:19: replace match guard e.kind() == io::ErrorKind::NotFound with true in target",
+        "why": "The removed empty-directory test exercised a successful metadata lookup, so the remaining tests may miss a lookup failure that should propagate as an error.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/crates.rs:69:9: replace Crate::drivers -> Vec<&'static str> with vec![]",
+        "why": "The crate-split finding still appears, so tests that check the finding may miss that its migration advice omits the store drivers.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:1031:38: replace || with && in pins",
+        "why": "The tests may pair headed manifests with generated paths, leaving a headed manifest outside the generated list untested.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/changes.rs:222:5: replace crate_of -> &str with \"\"",
+        "why": "Calls within one crate still resolve, so the regression requires a fixture where an append helper in one crate shares a name with a call in another.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/changes.rs:217:39: replace && with || in wipes",
+        "why": "A full wipe still qualifies, so the tests may miss an ordinary transactional DELETE that should still require a change-log entry.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/agent-cli/tests/binary.rs:682: new_into_an_empty_directory_writes_there",
+      "crates/agent-cli/tests/binary.rs:753: postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script",
+      "crates/agent-cli/tests/binary.rs:792: a_postgres_tool_caps_its_cluster_tests_at_once"
+    ]
+  },
+  "added_lines": 549
+}
