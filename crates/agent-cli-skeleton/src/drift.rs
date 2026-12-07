@@ -959,7 +959,7 @@ fn reparses(code: &str) -> bool {
 /// The drift `changes` of the tool `name` with a store, its `code` read
 /// with its string literals no call: first, when no source mounts the
 /// `changes` command (names `ChangesCommand`, calls `Changes::answer` or
-/// has a variant `Changes` among its [`commands`]), that
+/// has a variant `Changes`, as [`mounts_changes`] reads), that
 /// drift; then one for each function that commits a transaction
 /// (`.commit()?` or `.commit().map_err(`, a commit whose failure it answers)
 /// and appends no change (`.append(`), a write that leaves a
@@ -979,7 +979,7 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
         let tight: String = code.split_whitespace().collect();
         identifiers(code).contains(&"ChangesCommand")
             || tight.contains("Changes::answer")
-            || commands(code).contains(&"Changes")
+            || mounts_changes(code)
     });
     let mut drifts = Vec::new();
     let mut writes = std::collections::BTreeSet::new();
@@ -1092,29 +1092,24 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
     drifts
 }
 
-/// The variants of each clap command enum of `code` (an `enum` under a
-/// `derive` that names `Subcommand`), its comments and literals blanked:
-/// each identifier at the enum's top level that starts a variant, after its
-/// `{`, a `,` or an attribute's `]`.
-fn commands(code: &str) -> Vec<&str> {
-    let mut variants = Vec::new();
-    for (at, _) in code.match_indices("derive(") {
+/// Whether a clap command enum of `code` (an `enum` under a `derive` that
+/// names `Subcommand`), its comments and literals blanked, has a variant
+/// `Changes`: an identifier at the enum's top level after its `{`, a `,` or
+/// an attribute's `]`.
+fn mounts_changes(code: &str) -> bool {
+    code.match_indices("derive(").any(|(at, _)| {
         let rest = &code[at..];
         let derived = rest.split(')').next().unwrap_or_default();
-        if !identifiers(derived).contains(&"Subcommand") {
-            continue;
-        }
-        let Some(open) = rest.find("enum ").and_then(|start| {
-            rest[start..]
-                .find('{')
-                .map(|open| start.saturating_add(open))
-        }) else {
-            continue;
+        let Some((_, body)) = rest
+            .split_once("enum ")
+            .and_then(|(_, e)| e.split_once('{'))
+        else {
+            return false;
         };
-        let body = &rest[open..];
-        let mut depth = 0_usize;
-        let mut last = ' ';
-        let mut word: Option<usize> = None;
+        if !identifiers(derived).contains(&"Subcommand") {
+            return false;
+        }
+        let (mut depth, mut last, mut word) = (1_usize, '{', None);
         for (at, c) in body.char_indices() {
             if c == '_' || c.is_alphanumeric() {
                 if word.is_none() && depth == 1 && matches!(last, '{' | ',' | ']') {
@@ -1122,8 +1117,8 @@ fn commands(code: &str) -> Vec<&str> {
                 }
                 continue;
             }
-            if let Some(from) = word.take() {
-                variants.push(&body[from..at]);
+            if word.take().is_some_and(|from| &body[from..at] == "Changes") {
+                return true;
             }
             match c {
                 '{' | '(' | '[' => depth = depth.saturating_add(1),
@@ -1134,11 +1129,11 @@ fn commands(code: &str) -> Vec<&str> {
                 last = c;
             }
             if depth == 0 {
-                break;
+                return false;
             }
         }
-    }
-    variants
+        false
+    })
 }
 
 /// Whether the function `text`, its literals kept, migrates the store's

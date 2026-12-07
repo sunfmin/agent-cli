@@ -1,0 +1,10 @@
+{
+  "tree": "ce5a64727d34b15939ccab6d585f9c4948c06c94+2714139d3a85bb57",
+  "lines": 41,
+  "serves": "agent-cli#155",
+  "considered": "reusing identifiers() and the existing ChangesCommand/Changes::answer test in unlogged; a looser match of any 'Changes {' line, rejected since it takes a domain enum's variant or a field for a command",
+  "reviewer": "codex:01a24ed6-27bd-7022-9fec-8d53853ee8e3:default",
+  "author": "claude-code:93838b42-2836-5f5e-a878-f3d0dc32513f:opus",
+  "cut": "In crates/agent-cli-skeleton/src/drift.rs, replace commands().contains() with a boolean check that returns as soon as the scanner finds a top-level Changes variant, removing the variant vector. Use two split_once calls to reach the enum body directly and drop the offset calculation.",
+  "answer": "Done: commands() became mounts_changes() -> bool, returning at the first top-level Changes variant; the enum body is reached by two split_once calls, the offset arithmetic and vector gone. The rest is the test the issue's acceptance asks for."
+}
