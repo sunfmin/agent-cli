@@ -243,15 +243,32 @@ impl Jobs {
     }
 
     /// Queues `request`, the command at `path`, as a job and spawns its
-    /// runner: answers it queued, or with `--wait` what it answers.
+    /// runner: answers it as it was queued, however soon a runner (a
+    /// server's, on a store it shares) takes it, or with `--wait` what it
+    /// answers.
     pub fn submit<Q: Serialize, A: JobAnswer>(&self, path: &str, request: &Q, wait: Wait) -> A {
         answered(|| {
             let request = serde_json::to_string(request).map_err(failed)?;
             let mut store = self.store()?;
             self.configure(&mut *store)?;
-            let job = store.queue(path, &request, now())?.to_string();
+            let created = now();
+            let job = store.queue(path, &request, created)?;
             drop(store);
-            self.started(&job, wait, false)
+            let queued = JobState {
+                job: job.to_string(),
+                command: path.to_owned(),
+                status: Status::Queued.name().to_owned(),
+                steps: 0,
+                runner: None,
+                created,
+                started: None,
+                ended: None,
+                changed: None,
+                undo: Undo::Unchanged,
+                irreversible: None,
+                timed_out: false,
+            };
+            self.started(queued, wait)
         })
     }
 
@@ -282,7 +299,10 @@ impl Jobs {
                 .map(|state| A::from(Reply::Job(state))),
             JobCommand::Resume { job, wait } => {
                 self.resume(&job)?;
-                self.started(&job, wait, true)
+                let (mut state, _) = self.state(&job)?;
+                state.changed = Some(true);
+                irreversible(&mut state, RESUME_IRREVERSIBLE);
+                self.started(state, wait)
             }
             JobCommand::Run { job } => self.run(&job, work).map(|ran| A::from(Reply::Ran(ran))),
         })
@@ -327,15 +347,10 @@ impl Jobs {
     /// Answers job `job` as it is now, its runner spawned, or with `--wait`
     /// what it answers. A resume (`resumed`) answers it changed, and why it
     /// cannot be undone.
-    fn started<A: JobAnswer>(&self, job: &str, wait: Wait, resumed: bool) -> Result<A, Refusal> {
-        let (mut state, _) = self.state(job)?;
-        if resumed {
-            state.changed = Some(true);
-            irreversible(&mut state, RESUME_IRREVERSIBLE);
-        }
-        self.spawn(job)?;
+    fn started<A: JobAnswer>(&self, state: JobState, wait: Wait) -> Result<A, Refusal> {
+        self.spawn(&state.job)?;
         if wait.wait {
-            self.wait(job, wait.timeout)
+            self.wait(&state.job, wait.timeout)
         } else {
             Ok(A::from(Reply::Job(state)))
         }

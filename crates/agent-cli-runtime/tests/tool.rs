@@ -780,7 +780,9 @@ fn streamed(via: &Via, args: &[&str], input: &[u8]) -> (String, u8) {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(input).unwrap();
+    // A stream that answers before it reads all of its stdin ends without
+    // it: the rest finds the pipe closed.
+    let _ = child.stdin.take().unwrap().write_all(input);
     let output = child.wait_with_output().unwrap();
     let code = u8::try_from(output.status.code().unwrap()).unwrap();
     (String::from_utf8(output.stdout).unwrap(), code)
@@ -1342,4 +1344,81 @@ fn sent_sigterm_a_server_ends_within_its_drain_bound_a_request_that_does_not() {
         (&json!("unreachable"), REFUSED),
         "{answer}"
     );
+}
+
+/// A stream that answers before it reads its stdin, a `job follow` of a
+/// job there is not, while its client still sends stdin: the client reads
+/// the whole answer every time, however much of its stdin the server
+/// never read. A server that ends the connection with stdin unread in it
+/// resets it, and the client can lose the answer it had not read yet.
+#[test]
+fn a_stream_answers_its_client_while_the_client_still_sends() {
+    let dir = scratch("unread");
+    let there = Via::Served(served(&Db::at(&dir.join("served.db")), &[]));
+    let input = [&[b'a'; 63][..], b"\n"].concat().repeat(4 * 1024);
+    for round in 0..20 {
+        let (printed, code) = streamed(&there, &["job", "follow", "9"], &input);
+        let answer: Value = serde_json::from_str(&printed)
+            .unwrap_or_else(|error| panic!("round {round}: {error}: {printed}"));
+        assert_eq!(
+            (answer["faults"][0]["code"].as_str(), code),
+            (Some("no_such_job"), REFUSED),
+            "round {round}: {printed}"
+        );
+    }
+}
+
+/// A stream whose client's stdin never ends, a terminal's, still ends once
+/// its command has answered: the server does not wait for the rest of it.
+#[test]
+fn a_stream_whose_stdin_never_ends_ends_once_answered() {
+    let dir = scratch("endless");
+    let there = Via::Served(served(&Db::at(&dir.join("served.db")), &[]));
+    let (args, store) = there.args(&["job", "follow", "9"]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_notes"))
+        .args(&args)
+        .env("NOTES_STORE", store)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Held open, never written, never closed: a terminal no one types at.
+    let _stdin = child.stdin.take().unwrap();
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10), "still running");
+        thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(status.code(), Some(i32::from(REFUSED)));
+    let mut printed = String::new();
+    child
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut printed)
+        .unwrap();
+    let answer: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(answer["faults"][0]["code"], "no_such_job");
+    // The server goes on answering.
+    assert_eq!(there.run(&["note", "list"]), (json!({"notes": []}), 0));
+}
+
+/// A job queued answers itself as it was queued, `queued`, however soon the
+/// server's runner takes it and ends it.
+#[test]
+fn a_job_queued_answers_queued_however_soon_it_ends() {
+    let dir = scratch("queued");
+    let there = Via::Served(served(&Db::at(&dir.join("served.db")), &[]));
+    for round in 0..30 {
+        let (queued, code) = there.run(&["note", "import", "1"]);
+        assert_eq!(
+            (queued["status"].as_str(), code),
+            (Some("queued"), 0),
+            "round {round}: {queued}"
+        );
+        assert_eq!(queued["started"], Value::Null, "round {round}: {queued}");
+    }
 }
