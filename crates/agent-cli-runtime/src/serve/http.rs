@@ -216,7 +216,8 @@ impl<'c> Request<'c> {
         &mut self.body
     }
 
-    /// Answers `body` under `status` with `headers`. A body not read to its
+    /// Answers `body` under `status` with `headers`, a `HEAD` its head
+    /// alone, its length the body's. A body not read to its
     /// end, as a refused one, is read to it after the answer, so that a
     /// client still sending it reads the answer, and ends the connection,
     /// as the answer says.
@@ -227,6 +228,11 @@ impl<'c> Request<'c> {
         let length = body.len().to_string();
         let head = self.head(status, headers, &[("Content-Length", &length)]);
         // A client that left has no one to answer.
+        let body = if self.head.method == "HEAD" {
+            &[][..]
+        } else {
+            body
+        };
         let _ = self.writer.write_all(&[head.as_bytes(), body].concat());
         if *self.close {
             let _ = io::copy(&mut self.body, &mut io::sink());
@@ -323,6 +329,8 @@ impl Read for Body<'_> {
 fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        302 => "Found",
+        303 => "See Other",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",

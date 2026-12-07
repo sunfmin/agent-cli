@@ -36,9 +36,11 @@ use signal_hook::consts::SIGTERM;
 mod bodies;
 mod guarded;
 mod http;
+mod pages;
 
 pub use guarded::Scheme;
 pub(crate) use http::Request;
+pub use pages::{Page, Reply};
 
 #[cfg(feature = "stream")]
 use crate::stream::Events;
@@ -475,7 +477,7 @@ pub struct Call<I> {
     /// log line and its answer's `X-Request-Id` carry it.
     pub request_id: String,
     /// The command's path, `/<command>/<subcommand>`, as [`Api::path`]
-    /// names it.
+    /// names it; a [`Page`]'s target.
     pub path: String,
 }
 
@@ -492,9 +494,10 @@ const POLL: Duration = Duration::from_millis(50);
 type Ready = dyn Fn() -> Result<(), Refusal> + Send + Sync;
 
 /// A tool's server, listening, `Au` its authenticator.
-pub struct Server<Au = Loopback> {
+pub struct Server<Au: Authenticator = Loopback> {
     listener: TcpListener,
     auth: Arc<Au>,
+    pages: Option<Arc<pages::Handler<Au::Identity>>>,
     trusted: Vec<Network>,
     ready: Arc<Ready>,
     drain: Duration,
@@ -558,6 +561,7 @@ impl<Au: Authenticator> Server<Au> {
         Ok(Server {
             listener,
             auth: Arc::new(auth),
+            pages: None,
             trusted: Vec::new(),
             ready: Arc::new(|| Ok(())),
             drain: DRAIN,
@@ -597,6 +601,19 @@ impl<Au: Authenticator> Server<Au> {
         self
     }
 
+    /// The same server, answering with `handle` each request that is not a
+    /// command's `POST`, a health check or a stream (a page's `GET` or
+    /// `HEAD`, a form's `POST`): `handle` takes the [`Call`], its caller
+    /// the authenticator's answer as a command's is, and the [`Page`], and
+    /// answers a [`Reply`]. Without it, such a request is `unknown_path`.
+    pub fn pages(
+        mut self,
+        handle: impl Fn(&Call<Au::Identity>, &mut Page<'_>) -> Reply + Send + Sync + 'static,
+    ) -> Server<Au> {
+        self.pages = Some(Arc::new(handle));
+        self
+    }
+
     /// The address it listens on, its port chosen.
     pub fn address(&self) -> SocketAddr {
         self.listener
@@ -620,7 +637,7 @@ impl<Au: Authenticator> Server<Au> {
         H: Fn(&Call<Au::Identity>, Q) -> A + Send + Sync + 'static,
     {
         let api = api.clone();
-        self.each(move |auth, mut request, seen| {
+        self.each(api.paths(), move |auth, mut request, seen| {
             let answered = served(&mut request, &api, auth, seen, &handle);
             respond(request, answered, &seen.request_id)
         });
@@ -639,7 +656,7 @@ impl<Au: Authenticator> Server<Au> {
             + 'static,
     {
         let api = api.clone();
-        self.each(move |auth, mut request, seen| {
+        self.each(api.paths(), move |auth, mut request, seen| {
             let id = &seen.request_id;
             let stream = route(request.method(), request.url(), &api.paths()).is_ok()
                 && api.is_stream(request.url());
@@ -667,22 +684,24 @@ impl<Au: Authenticator> Server<Au> {
         });
     }
 
-    /// Answers each connection on a thread of its own, each of its
-    /// requests with `serve`, which answers the status it answered; the
-    /// load balancer's paths it answers itself. Returns once it is sent
-    /// SIGTERM and has drained.
-    fn each<F>(self, serve: F)
+    /// Answers each connection on a thread of its own, each request to one
+    /// of the commands' `paths` with `serve`, which answers the status it
+    /// answered; the load balancer's paths it answers itself, and any other
+    /// request its pages, when it has them. Returns once it is sent SIGTERM
+    /// and has drained.
+    fn each<F>(self, paths: Vec<String>, serve: F)
     where
         F: Fn(&Au, Request<'_>, &Call<()>) -> u16 + Send + Sync + 'static,
     {
         let Server {
             listener,
             auth,
+            pages,
             trusted,
             ready,
             drain,
         } = self;
-        let (serve, trusted) = (Arc::new(serve), Arc::new(trusted));
+        let (serve, trusted, paths) = (Arc::new(serve), Arc::new(trusted), Arc::new(paths));
         let draining = Arc::new(AtomicBool::new(false));
         // Without the handler SIGTERM still ends the process, at once.
         let handler = signal_hook::flag::register(SIGTERM, Arc::clone(&draining)).ok();
@@ -695,6 +714,7 @@ impl<Au: Authenticator> Server<Au> {
                 continue;
             };
             let (serve, auth, trusted) = (Arc::clone(&serve), Arc::clone(&auth), trusted.clone());
+            let (pages, paths) = (pages.clone(), Arc::clone(&paths));
             let (ready, draining) = (Arc::clone(&ready), Arc::clone(&draining));
             let answering = Arc::clone(&answering);
             thread::spawn(move || {
@@ -706,7 +726,12 @@ impl<Au: Authenticator> Server<Au> {
                         return respond_with(request, status, body, &seen.request_id);
                     }
                     let (method, path) = (request.method().to_owned(), request.url().to_owned());
-                    let status = serve(&auth, request, &seen);
+                    let status = match &pages {
+                        Some(pages) if route(&method, &path, &paths).is_err() => {
+                            pages::answer(&**pages, &*auth, request, &seen)
+                        }
+                        _ => serve(&auth, request, &seen),
+                    };
                     log(&seen, &method, &path, status, since);
                 });
             });
@@ -840,9 +865,10 @@ fn log(seen: &Call<()>, method: &str, path: &str, status: u16, since: Instant) {
     let _ = std::io::stderr().lock().write_all(line.as_bytes());
 }
 
-/// Who sends `request`: anyone, to an open command, or whom `auth` answers.
+/// Who sends `request`: anyone, to an open path, its query aside, or whom
+/// `auth` answers.
 fn caller<Au: Authenticator>(auth: &Au, request: &Request<'_>) -> Result<Au::Identity, Refusal> {
-    if auth.open().contains(&request.url()) {
+    if auth.open().contains(&pages::path_of(request.url())) {
         return Ok(auth.anyone());
     }
     auth.authenticate(&Headers(request.headers()))

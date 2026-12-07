@@ -24,7 +24,8 @@
 //!   schemas derived from the tool's `Request` and `Answer` by `schemars`.
 //!   Behind a load balancer it reads the client's address from its trusted
 //!   proxies, answers `/healthz` and `/readyz`, gives each request an id,
-//!   and drains on SIGTERM.
+//!   and drains on SIGTERM. A tool's own pages are answered beside its
+//!   commands by the handler [`serve::Server::pages`] gives it.
 //! - `jobs` (beside `db` or `postgres`): [`jobs::Jobs`], a long command
 //!   queued as a row of the store and run by a process of its own,
 //!   `<name> job run <id>`, with a lease, checkpointed steps, resume and a
