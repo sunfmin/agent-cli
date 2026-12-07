@@ -1095,7 +1095,9 @@ fn departures(tree: &impl Tree, record: &Record, drifts: &mut Vec<Drift>) -> Vec
 
 /// The drift of the files of the skeleton of a tool `agent-cli new` made;
 /// the paths of those still the skeleton's, as `new` writes them pinned to
-/// `pins`.
+/// `pins`. A tool made by hand, no `skeleton` recorded, has only the files
+/// it keeps as the skeleton's read: headed, or unheaded where only its
+/// manifest's `cluster` keeps them.
 fn skeleton(
     tree: &impl Tree,
     record: &Record,
@@ -1104,11 +1106,15 @@ fn skeleton(
     drifts: &mut Vec<Drift>,
 ) -> Vec<String> {
     let mut generated = Vec::new();
-    if record.skeleton.is_none() {
-        return generated;
-    }
-    let tool = match align::tool(record.clone(), tree) {
+    let by_hand = record.skeleton.is_none();
+    let tool = match if by_hand {
+        align::described(record.clone(), tree, Vec::new())
+    } else {
+        align::tool(record.clone(), tree)
+    } {
         Ok(tool) => tool,
+        // A tool made by hand is not told what only `new` would record.
+        Err(_) if by_hand => return generated,
         Err(faults) => {
             for fault in faults {
                 drifts.push(Drift::new(
@@ -1124,10 +1130,25 @@ fn skeleton(
     // Whether the tool is current is its files' to say, not the record's
     // number: a raise that writes nothing different for it is no drift.
     let surveyed = align::survey(tree, &tool, &tool.chosen, pins, history);
-    drifts.extend(workspace(tree, &surveyed));
-    drifts.extend(dropped(tree, &tool, &surveyed));
+    if !by_hand {
+        drifts.extend(workspace(tree, &surveyed));
+        drifts.extend(dropped(tree, &tool, &surveyed));
+    }
+    // `upgrade` writes nothing for a tool made by hand: `new` writes the file.
+    let rewrite = if by_hand {
+        let with: Vec<&str> = tool.record.with.iter().map(String::as_str).collect();
+        format!(
+            "write there, header included, what `{}` writes: `agent-cli upgrade` writes nothing for a tool with no `skeleton`",
+            tool.new_command(&with)
+        )
+    } else {
+        String::from("run `agent-cli upgrade`")
+    };
     for surveyed in surveyed {
         let path = surveyed.file.path.as_str();
+        if by_hand && matches!(surveyed.kind, Kind::Missing | Kind::Own) {
+            continue;
+        }
         if !matches!(surveyed.kind, Kind::Own | Kind::Edited) {
             generated.push(String::from(path));
         }
@@ -1140,20 +1161,30 @@ fn skeleton(
                     Kind::Copied => format!("{path} is agent-cli's, copied without its header: nothing keeps it at the tool's pin"),
                     _ => format!("{path} is as an older skeleton wrote it"),
                 },
-                String::from("run `agent-cli upgrade`"),
+                rewrite.clone(),
                 &[path],
             )),
-            Kind::Edited => drifts.push(Drift::new(
-                Rule::Edited,
-                format!("{path} was edited under its `{}` header", generated::MARK.trim_end()),
-                String::from(
-                    "delete its header line to make it the tool's own, or undo the edit to keep it the skeleton's",
-                ),
-                &[path],
-            )),
+            Kind::Edited => drifts.push(edited(path)),
         }
     }
     generated
+}
+
+/// The drift of the file at `path`, headed as the skeleton's and edited
+/// under its header: `doctor`'s finding, and `upgrade`'s for the file it
+/// leaves.
+pub(crate) fn edited(path: &str) -> Drift {
+    Drift::new(
+        Rule::Edited,
+        format!(
+            "{path} was edited under its `{}` header",
+            generated::MARK.trim_end()
+        ),
+        String::from(
+            "delete its header line to make it the tool's own, or undo the edit to keep it the skeleton's",
+        ),
+        &[path],
+    )
 }
 
 /// The root manifest and each of `crates/`, by path.
@@ -1168,13 +1199,15 @@ pub(crate) fn manifests(tree: &impl Tree) -> Vec<(String, String)> {
         .collect()
 }
 
-/// A drift for each manifest the tool owns, none of `generated`, that pins
-/// agent-help or agent-cli-runtime to a commit other than `pins`'.
+/// A drift for each manifest the tool owns, none of `generated` nor one
+/// headed as the skeleton's, that pins agent-help or agent-cli-runtime to a
+/// commit other than `pins`'. A headed manifest's pin is the skeleton's to
+/// move: a pin set by hand there is one more edit under its header.
 pub(crate) fn pins(tree: &impl Tree, generated: &[String], pins: &Pins) -> Vec<Drift> {
     let current = &pins.agent_cli;
     let mut drifts = Vec::new();
     for (path, text) in manifests(tree) {
-        if generated.contains(&path) {
+        if generated.contains(&path) || generated::state(&text).0 != generated::State::Own {
             continue;
         }
         let stale = text.lines().any(|line| {
@@ -2267,6 +2300,56 @@ mod tests {
         assert!(on_script(&with(&clustered, Some(&written.contents))).is_empty());
         // A tool that takes no cluster keeps no such file: its own, unread.
         assert!(on_script(&with(&body, Some(&older))).is_empty());
+    }
+
+    /// A tool made by hand, no `skeleton` recorded, that keeps a file headed
+    /// as the skeleton's, as `tests/postgres.sh` with `postgres` chosen, has
+    /// it read against what its pins write: stale or edited is drift naming
+    /// the file, its fix what `new` writes there; a missing file or one of
+    /// its own is not.
+    #[test]
+    fn a_tool_made_by_hand_keeps_its_headed_files_at_its_pin() {
+        let pins = Pins::current();
+        let ours = include_str!("../../../tests/postgres.sh");
+        let older = ours.replacen("\n", "\n# an older line\n", 1);
+        let root = format!(
+            "[workspace]\nmembers = [\"crates/usales\"]\n\n[workspace.dependencies]\nagent-help = {{ git = \"https://github.com/sunfmin/agent-cli\", rev = \"{}\" }}\n",
+            pins.agent_cli
+        );
+        let on_script = |script: Option<&str>| -> Vec<super::Drift> {
+            let mut files = tree(&[
+                (
+                    "agent-cli.toml",
+                    "name = \"usales\"\nwith = [\"postgres\", \"serve\", \"operators\"]\n",
+                ),
+                ("Cargo.toml", &root),
+            ]);
+            files.extend(script.map(|script| tree(&[("tests/postgres.sh", script)]).remove(0)));
+            doctor(&Written(&files), &pins, &Lacking)
+                .into_iter()
+                .filter(|drift| drift.files.iter().any(|f| f == "tests/postgres.sh"))
+                .collect()
+        };
+        let stale = on_script(Some(&crate::generated::headed("tests/postgres.sh", &older)));
+        assert_eq!(stale.len(), 1, "{stale:?}");
+        assert_eq!(stale[0].rule, Rule::Skeleton);
+        assert!(
+            stale[0]
+                .fix
+                .contains("agent-cli new usales --with postgres,serve,operators --dir <scratch>"),
+            "{stale:?}"
+        );
+        let edited = crate::generated::headed("tests/postgres.sh", ours).replacen(
+            "set -",
+            "# edited\nset -",
+            1,
+        );
+        let edited = on_script(Some(&edited));
+        assert_eq!(edited.len(), 1, "{edited:?}");
+        assert_eq!(edited[0].rule, Rule::Edited);
+        assert!(on_script(Some(&crate::generated::headed("tests/postgres.sh", ours))).is_empty());
+        assert!(on_script(Some(&older)).is_empty());
+        assert!(on_script(None).is_empty());
     }
 
     /// The runtime's `cluster` is taken in an inline table, on one line or
