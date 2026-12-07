@@ -2151,6 +2151,16 @@ mod tests {
         let drifts = handle_drift(&own);
         assert_eq!(drifts.len(), 1, "{drifts:?}");
         assert_eq!(drifts[0].finding, "no `fn handle(` takes the `Request`");
+        // Brought in by a `use` from a crate that is not pure (an HTTP
+        // library's), it answers no command either.
+        own.pop();
+        own.push((
+            "crates/usales/src/lib.rs",
+            "use tiny_http::Request;\n\npub fn handle(request: Request) -> Response {\n    todo!()\n}\n",
+        ));
+        let drifts = handle_drift(&own);
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        assert_eq!(drifts[0].finding, "no `fn handle(` takes the `Request`");
         // Named by its path from the pure crate, it is the `Request`.
         own.pop();
         own.push((
@@ -3111,6 +3121,13 @@ mod tests {
         let reads = "fn bump(tx: Transaction) -> Result<(), Refusal> {\n    let at: i64 = tx.query_row(\"PRAGMA user_version\", [], |r| r.get(0))?;\n    tx.execute(\"INSERT INTO entry (n) VALUES (?1)\", [at])?;\n    tx.commit()?;\n    Ok(())\n}\n";
         let mut files = HAND_MADE.to_vec();
         files.push(("crates/tool/src/main.rs", reads));
+        files.push(("crates/tool/src/command.rs", MOUNTED));
+        files.push(("agent-cli.toml", stored));
+        assert_eq!(unlogged(&tree(&files)).len(), 1);
+        // Setting another pragma migrates nothing: the write is still one.
+        let tunes = "fn tune(tx: Transaction) -> Result<(), Refusal> {\n    tx.pragma_update(None, \"journal_mode\", \"wal\")?;\n    tx.execute(\"INSERT INTO entry (n) VALUES (?1)\", [n])?;\n    tx.commit()?;\n    Ok(())\n}\n";
+        let mut files = HAND_MADE.to_vec();
+        files.push(("crates/tool/src/main.rs", tunes));
         files.push(("crates/tool/src/command.rs", MOUNTED));
         files.push(("agent-cli.toml", stored));
         assert_eq!(unlogged(&tree(&files)).len(), 1);

@@ -1,0 +1,37 @@
+{
+  "tip": "99d95e01df6281e01ed5ebccdc6335e7e668dc86",
+  "from": "e8cbdb574f1bfbc1c87b60c0131c0dfd2719a257",
+  "pool": 69,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime/src/serve/pages.rs:89:5: replace answer -> u16 with 1",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/serve.rs:556:9: replace Server<Au>::listening -> Result<Server<Au>, Refusal> with Ok(Server::new(Default::default()))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/serve/pages.rs:22:9: replace Page<'_>::method -> &str with \"\"",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/serve.rs:613:9: replace Server<Au>::pages -> Server<Au> with Server::new(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/serve/pages.rs:78:5: replace path_of -> &str with \"\"",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:817:23: replace || with && in unhandled",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:972:5: replace unlogged -> Vec<Drift> with vec![]",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

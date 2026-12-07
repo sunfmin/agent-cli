@@ -1,0 +1,34 @@
+{
+  "tree": "99d95e01df6281e01ed5ebccdc6335e7e668dc86+e6f11e0e1528401c",
+  "picker": "codex:01a24eb7-bde0-7382-9cbc-07558474ed94:default",
+  "author": "claude-code:95b3a081-6714-5bd2-ad09-03a93be0902e:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:1099:39: replace && with || in migrates",
+        "why": "The negative fixture reads the version through SQL and leaves a write that calls pragma_update for an unrelated setting untested.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:919:17: replace && with || in handles_request",
+        "why": "The unrelated Request fixture defines its own type, leaving a Request imported from a non-pure crate untested.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:926:40: replace && with || in handles_request",
+        "why": "The fixtures leave open whether importing the correct Request can mask a handle signature that never takes it.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/serve.rs:658:9: replace Server<Au>::run_streams_as with ()",
+        "why": "The new page fixture starts run_as, so detection depends on the suite exercising the separate streaming entry point.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 183
+}
