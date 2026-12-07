@@ -52,7 +52,7 @@ pub enum Rule {
     Release,
     /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()` or a local the source binds by `let` to no bool), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
-    /// A tool with a store mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`. A tool has a store when `agent-cli.toml` records `db` or `postgres`, or a source of it, comments and strings aside, opens the runtime's store (names `db::Store` or `pg::Store`) or mounts `changes`. A driver alone (`rusqlite`, `postgres` in a manifest) makes none: a tool may be a client of another tool's store (a deployer, a migrator, a backup), whose `changes` that tool mounts. Nor does an event log of the tool's own, kept on a driver and not through the runtime's store: its log is its history, and `changes` is the runtime store's; such a tool is not asked to mount it. A schema migration is no write: a function that sets the store's version (`PRAGMA user_version` on SQLite, the `store_version` row on Postgres), as the runtime's own migration does, needs no append. Nor is a wipe: a function that takes `Store::wiped_tables()` and deletes rows (`DELETE FROM`) empties `changes` with the tool's tables, and an append would write the user's data back into it.
+    /// A tool with a store mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`, no variant `Changes` of a clap `Subcommand` enum), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`. A tool has a store when `agent-cli.toml` records `db` or `postgres`, or a source of it, comments and strings aside, opens the runtime's store (names `db::Store` or `pg::Store`) or mounts `changes`. A driver alone (`rusqlite`, `postgres` in a manifest) makes none: a tool may be a client of another tool's store (a deployer, a migrator, a backup), whose `changes` that tool mounts. Nor does an event log of the tool's own, kept on a driver and not through the runtime's store: its log is its history, and `changes` is the runtime store's; such a tool is not asked to mount it. A schema migration is no write: a function that sets the store's version (`PRAGMA user_version` on SQLite, the `store_version` row on Postgres), as the runtime's own migration does, needs no append. Nor is a wipe: a function that takes `Store::wiped_tables()` and deletes rows (`DELETE FROM`) empties `changes` with the tool's tables, and an append would write the user's data back into it.
     Changes,
     /// A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
     Compose,
@@ -691,10 +691,13 @@ fn opens_store(code: &str) -> bool {
 }
 
 /// Whether `code`, its literals blanked, mounts the `changes` command: names
-/// `ChangesCommand` or calls `Changes::answer`.
+/// `ChangesCommand`, calls `Changes::answer`, or has a [`changes_variant`],
+/// the command a store of the tool's own mounts by hand.
 fn mounts_changes(code: &str) -> bool {
     let tight: String = code.split_whitespace().collect();
-    identifiers(code).contains(&"ChangesCommand") || tight.contains("Changes::answer")
+    identifiers(code).contains(&"ChangesCommand")
+        || tight.contains("Changes::answer")
+        || changes_variant(code)
 }
 
 /// The store drivers, `rusqlite` and `postgres`, that `manifest` takes.
@@ -1000,7 +1003,8 @@ fn reparses(code: &str) -> bool {
 
 /// The drift `changes` of the tool `name` with a store, its `code` read
 /// with its string literals no call: first, when no source mounts the
-/// `changes` command (names `ChangesCommand` or calls `Changes::answer`), that
+/// `changes` command (names `ChangesCommand`, calls `Changes::answer` or
+/// has a variant `Changes`, as [`mounts_changes`] reads), that
 /// drift; then one for each function that commits a transaction
 /// (`.commit()?` or `.commit().map_err(`, a commit whose failure it answers)
 /// and appends no change (`.append(`), a write that leaves a
@@ -1128,6 +1132,50 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
         );
     }
     drifts
+}
+
+/// Whether a clap command enum of `code` (an `enum` under a `derive` that
+/// names `Subcommand`), its comments and literals blanked, has a variant
+/// `Changes`: an identifier at the enum's top level after its `{`, a `,` or
+/// an attribute's `]`.
+fn changes_variant(code: &str) -> bool {
+    code.match_indices("derive(").any(|(at, _)| {
+        let rest = &code[at..];
+        let derived = rest.split(')').next().unwrap_or_default();
+        let Some((_, body)) = rest
+            .split_once("enum ")
+            .and_then(|(_, e)| e.split_once('{'))
+        else {
+            return false;
+        };
+        if !identifiers(derived).contains(&"Subcommand") {
+            return false;
+        }
+        let (mut depth, mut last, mut word) = (1_usize, '{', None);
+        for (at, c) in body.char_indices() {
+            if c == '_' || c.is_alphanumeric() {
+                if word.is_none() && depth == 1 && matches!(last, '{' | ',' | ']') {
+                    word = Some(at);
+                }
+                continue;
+            }
+            if word.take().is_some_and(|from| &body[from..at] == "Changes") {
+                return true;
+            }
+            match c {
+                '{' | '(' | '[' => depth = depth.saturating_add(1),
+                '}' | ')' | ']' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            if !c.is_whitespace() {
+                last = c;
+            }
+            if depth == 0 {
+                return false;
+            }
+        }
+        false
+    })
 }
 
 /// Whether the function `text`, its literals kept, migrates the store's
@@ -3062,6 +3110,47 @@ mod tests {
             assert_eq!(found.len(), 2, "{found:?}");
             assert!(found.iter().all(|write| write.fix.starts_with("append")));
             assert_eq!(tasks(&found).len(), 2);
+        }
+    }
+
+    /// A tool mounts `changes` by hand: a variant `Changes` of its clap
+    /// command enum is its `changes` command, though it names no
+    /// `ChangesCommand` and calls no `Changes::answer`; a `Changes` anywhere
+    /// else is none.
+    #[test]
+    fn a_changes_command_a_tool_mounts_by_hand_is_mounted() {
+        let finding = |command: &str| {
+            let mut files = HAND_MADE.to_vec();
+            files.push((
+                "crates/tool/Cargo.toml",
+                "[dependencies]\nrusqlite = { version = \"0.37\" }\n",
+            ));
+            files.push(("crates/tool/src/cli.rs", command));
+            files.push((
+                "agent-cli.toml",
+                "name = \"tool\"\nwith = [\"db\"]\nrelease = false\n",
+            ));
+            unlogged(&tree(&files))
+                .into_iter()
+                .any(|(finding, _)| finding.starts_with(super::UNMOUNTED))
+        };
+        for mounted in [
+            "#[derive(Subcommand)]\nenum Top {\n    /// Answers the changes.\n    #[command(next_help_heading = OWNER)]\n    Changes {\n        #[arg(long)]\n        since: Option<String>,\n        limit: usize,\n    },\n    Doctor,\n}\n",
+            "#[derive(Debug, clap::Subcommand)]\npub enum Command {\n    Doctor { at: Vec<(u8, u8)> },\n    Changes(ChangesArgs),\n}\n",
+        ] {
+            assert!(!finding(mounted), "{mounted}");
+        }
+        for unmounted in [
+            // No clap command: a domain enum's variant.
+            "#[derive(Debug)]\nenum Event {\n    Changes { since: u64 },\n}\n",
+            // A field of a variant, not a variant.
+            "#[derive(Subcommand)]\nenum Top {\n    Log { changes: Changes },\n}\n",
+            // Another enum after the command's.
+            "#[derive(Subcommand)]\nenum Top {\n    Doctor,\n}\nenum Other {\n    Changes { since: u64 },\n}\n",
+            // A variant named in a comment or a string.
+            "#[derive(Subcommand)]\nenum Top {\n    // Changes { since },\n    Doctor,\n}\nconst C: &str = \"Changes {\";\n",
+        ] {
+            assert!(finding(unmounted), "{unmounted}");
         }
     }
 
