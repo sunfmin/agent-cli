@@ -588,3 +588,152 @@ fn a_path_whose_command_the_request_does_not_tag_takes_the_whole_request() {
         "#/components/schemas/Request"
     );
 }
+
+/// A tool with operators: `add` a write of `support`, `list` a read of
+/// `reader`, `purge` irreversible, of `admin`, and `health` open to anyone.
+#[derive(clap::Parser)]
+struct Operated {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(clap::Subcommand)]
+enum Commands {
+    /// Adds one.
+    Add { text: String, n: i64 },
+    /// Lists them.
+    List,
+    /// Removes one for good.
+    Purge { id: i64 },
+    /// Attaches a photo.
+    Attach {
+        #[arg(long)]
+        photo: agent_cli_runtime::file::FileArg,
+    },
+    /// Answers whether it serves.
+    Health,
+    #[command(subcommand)]
+    Session(agent_cli_runtime::session::SessionCommand),
+}
+
+mod operated {
+    use agent_cli_runtime::{
+        ROLES,
+        operator::{Confirm, Needs, Operated},
+        session::SessionCommand,
+    };
+
+    #[derive(Clone, schemars::JsonSchema, serde::Deserialize)]
+    #[serde(tag = "command", rename_all = "snake_case")]
+    #[allow(dead_code)]
+    pub enum Request {
+        Add {
+            text: String,
+            n: i64,
+            tags: Option<Vec<String>>,
+        },
+        List,
+        Purge {
+            id: i64,
+            #[serde(flatten)]
+            confirm: Confirm,
+        },
+        Attach {
+            photo: agent_cli_runtime::File,
+        },
+        Health,
+        Session(SessionCommand),
+    }
+
+    impl Operated for Request {
+        fn needs(&self) -> Needs {
+            let [reader, support, admin] = ROLES;
+            match self {
+                Request::List | Request::Health | Request::Session(_) => Needs::read(reader),
+                Request::Add { .. } | Request::Attach { .. } => Needs::write(support),
+                Request::Purge { .. } => Needs::irreversible(admin),
+            }
+        }
+
+        fn confirm(&mut self) -> Option<String> {
+            None
+        }
+    }
+}
+
+fn operated_api() -> Api {
+    Api::new(&<Operated as clap::CommandFactory>::command(), &[])
+}
+
+#[test]
+fn an_operators_tool_declares_its_credential_and_each_command_s_role() {
+    use agent_cli_runtime::{operator::needs_of, serve::Scheme};
+    let api = operated_api().guarded(
+        &[Scheme::Operator(needs_of::<operated::Request>)],
+        &["/health"],
+    );
+    let document = api.openapi::<operated::Request, Answer>(&[]);
+    assert_openapi(&document);
+    assert_eq!(
+        document["components"]["securitySchemes"],
+        json!({ "operator": { "type": "apiKey", "in": "header", "name": "X-Operator-Token" } })
+    );
+    let operation = |path: &str| document["paths"][path]["post"].clone();
+    for (path, role, kind) in [
+        ("/add", "support", "a write"),
+        ("/list", "reader", "a read"),
+        ("/purge", "admin", "--confirm"),
+        ("/attach", "support", "a write"),
+    ] {
+        let operation = operation(path);
+        assert_eq!(operation["security"], json!([{ "operator": [] }]), "{path}");
+        assert_eq!(operation["x-role"], role, "{path}");
+        let description = operation["description"].as_str().unwrap();
+        assert!(description.contains(&format!("`{role}`")), "{description}");
+        assert!(description.contains(kind), "{description}");
+    }
+    let health = operation("/health");
+    assert!(health.get("security").is_none(), "{health}");
+    assert!(health.get("x-role").is_none(), "{health}");
+    // Without operators, nothing of them.
+    let plain = operated_api().openapi::<operated::Request, Answer>(&[]);
+    assert!(plain["components"].get("securitySchemes").is_none());
+    let text = plain.to_string();
+    assert!(!text.contains("\"security\"") && !text.contains("x-role"));
+}
+
+#[test]
+fn a_tool_with_sessions_and_operators_takes_either_credential_and_opens_a_refresh() {
+    use agent_cli_runtime::{operator::needs_of, serve::Scheme};
+    let api = operated_api().guarded(
+        &[
+            Scheme::Operator(needs_of::<operated::Request>),
+            Scheme::Bearer,
+        ],
+        &[],
+    );
+    let document = api.openapi::<operated::Request, Answer>(&[]);
+    assert_openapi(&document);
+    assert_eq!(
+        document["components"]["securitySchemes"]["bearer"],
+        json!({ "type": "http", "scheme": "bearer" })
+    );
+    let add = &document["paths"]["/add"]["post"];
+    assert_eq!(
+        add["security"],
+        json!([{ "operator": [] }, { "bearer": [] }])
+    );
+    assert_eq!(add["x-role"], "support");
+    let refresh = &document["paths"]["/session/refresh"]["post"];
+    assert!(refresh.get("security").is_none(), "{refresh}");
+    let revoke = &document["paths"]["/session/revoke"]["post"];
+    assert_eq!(revoke["x-role"], "reader");
+    // Sessions alone: the bearer, and no role.
+    let bearer = operated_api().guarded(&[Scheme::Bearer], &[]);
+    let document = bearer.openapi::<operated::Request, Answer>(&[]);
+    assert_eq!(
+        document["paths"]["/add"]["post"]["security"],
+        json!([{ "bearer": [] }])
+    );
+    assert!(document["paths"]["/add"]["post"].get("x-role").is_none());
+}

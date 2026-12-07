@@ -536,9 +536,10 @@ fn sessions(process: &Process) -> Result<Sessions, Refusal> {
 // {{^operators}}
 
 /// The authenticator of `serve`: a caller is the user its access token
-/// names; `session refresh` and `session logout` are open to anyone.
+/// names; `session refresh` and `session logout` are open to anyone, and
+/// the paths `OPEN` names.
 pub fn authenticator(process: &Process) -> Result<Bearer, Refusal> {
-    Ok(sessions(process)?.bearer(&[]))
+    Ok(sessions(process)?.bearer({{crate}}_core::OPEN))
 }
 // {{/operators}}
 
@@ -687,9 +688,9 @@ fn dispatch(
 // {{^session}}
 
 /// The authenticator of `serve`: a caller is the operator its
-/// `X-Operator-Token` names; no command is open.
+/// `X-Operator-Token` names; the paths `OPEN` names are open to anyone.
 pub fn authenticator(process: &Process) -> Result<Guard, Refusal> {
-    Ok(operators(process)?.guard(&[]))
+    Ok(operators(process)?.guard({{crate}}_core::OPEN))
 }
 // {{/session}}
 // {{#session}}
@@ -739,8 +740,8 @@ impl Authenticator for Either {
 /// user's session.
 pub fn authenticator(process: &Process) -> Result<Either, Refusal> {
     Ok(Either {
-        guard: operators(process)?.guard(&[]),
-        bearer: sessions(process)?.bearer(&[]),
+        guard: operators(process)?.guard({{crate}}_core::OPEN),
+        bearer: sessions(process)?.bearer({{crate}}_core::OPEN),
     })
 }
 // {{/session}}

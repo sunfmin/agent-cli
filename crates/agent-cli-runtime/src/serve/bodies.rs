@@ -146,3 +146,71 @@ fn merge(mut outer: Object, inner: Object) -> Object {
     }
     outer
 }
+
+/// The least body of `variant` a client could send, by its schema: each
+/// required field its tag, its first allowed value, null where it may be,
+/// or its type's least value; none where a schema gives none. A guarded
+/// API reads a command's needs from it (`guarded`).
+pub(super) fn sample(variant: &Object, schemas: &Object) -> Option<Value> {
+    least(&Value::Object(variant.clone()), schemas, DEPTH)
+}
+
+/// The least value of `schema`; none past `depth`.
+fn least(schema: &Value, schemas: &Object, depth: usize) -> Option<Value> {
+    let depth = depth.checked_sub(1)?;
+    let schema = match schema {
+        Value::Bool(true) => return Some(Value::Null),
+        Value::Object(schema) => schema,
+        _ => return None,
+    };
+    if let Some(value) = schema.get("const") {
+        return Some(value.clone());
+    }
+    if let Some(values) = schema.get("enum") {
+        return values.as_array()?.first().cloned();
+    }
+    if let Some(reference) = schema.get("$ref") {
+        let name = reference.as_str()?.strip_prefix("#/components/schemas/")?;
+        return least(schemas.get(name)?, schemas, depth);
+    }
+    for key in ["oneOf", "anyOf"] {
+        if let Some(branches) = schema.get(key) {
+            let mut branches = branches.as_array()?.iter();
+            return branches.find_map(|branch| least(branch, schemas, depth));
+        }
+    }
+    let types: Vec<&str> = match schema.get("type") {
+        Some(Value::String(kind)) => vec![kind],
+        Some(Value::Array(kinds)) => kinds.iter().filter_map(Value::as_str).collect(),
+        _ if schema.contains_key("properties") => vec!["object"],
+        _ => vec!["null"],
+    };
+    let kind = if types.contains(&"null") {
+        "null"
+    } else {
+        types.first()?
+    };
+    Some(match kind {
+        "null" => Value::Null,
+        "boolean" => Value::Bool(false),
+        "integer" | "number" => Value::from(0),
+        "string" => Value::from(""),
+        "array" => Value::Array(Vec::new()),
+        "object" => {
+            let properties = schema.get("properties").and_then(Value::as_object);
+            let mut object = Object::new();
+            for field in schema
+                .get("required")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let field = field.as_str()?;
+                let property = properties?.get(field)?;
+                object.insert(field.to_owned(), least(property, schemas, depth)?);
+            }
+            Value::Object(object)
+        }
+        _ => return None,
+    })
+}

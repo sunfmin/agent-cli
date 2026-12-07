@@ -1142,6 +1142,15 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
+/// Writes in `work`, a tree of agent-cli to commit, the file that names
+/// its skeleton: the one before this binary's.
+fn older_skeleton(work: &Path) {
+    let file = work.join(agent_cli_skeleton::VERSION_FILE);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let version = agent_cli_skeleton::VERSION - 1;
+    fs::write(file, format!("pub const VERSION: u32 = {version};\n")).unwrap();
+}
+
 /// A tool of an older skeleton whose agent-help commit is in a clone of
 /// agent-cli cargo holds, its own root manifest differing from this
 /// skeleton's in one dependency line: `upgrade` answers one finding with a
@@ -1171,6 +1180,7 @@ fn upgrade_answers_an_own_file_s_diff_from_the_older_skeleton_it_was_written_by(
         fs::create_dir_all(work.join(path).parent().unwrap()).unwrap();
         fs::write(work.join(path), text).unwrap();
     }
+    older_skeleton(&work);
     let clone = cargo.join("git/db/agent-cli-0123456789abcdef");
     fs::create_dir_all(&clone).unwrap();
     git(&clone, &["init", "--quiet", "--bare"]);
@@ -1302,6 +1312,7 @@ fn upgrade_answers_a_seed_s_diff_where_the_skeleton_changed_it() {
         fs::create_dir_all(work.join(&path).parent().unwrap()).unwrap();
         fs::write(work.join(&path), text).unwrap();
     }
+    older_skeleton(&work);
     let clone = cargo.join("git/db/agent-cli-0123456789abcdef");
     fs::create_dir_all(&clone).unwrap();
     git(&clone, &["init", "--quiet", "--bare"]);
