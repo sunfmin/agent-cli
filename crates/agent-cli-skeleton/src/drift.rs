@@ -52,7 +52,7 @@ pub enum Rule {
     Release,
     /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()` or a local the source binds by `let` to no bool), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
-    /// A tool with a store mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`. A tool has a store when `agent-cli.toml` records `db` or `postgres`, or a source of it, comments and strings aside, opens the runtime's store (names `db::Store` or `pg::Store`) or mounts `changes`. A driver alone (`rusqlite`, `postgres` in a manifest) makes none: a tool may be a client of another tool's store (a deployer, a migrator, a backup), whose `changes` that tool mounts. Nor does an event log of the tool's own, kept on a driver and not through the runtime's store: its log is its history, and `changes` is the runtime store's; such a tool is not asked to mount it. A schema migration is no write: a function that sets the store's version (`PRAGMA user_version` on SQLite, the `store_version` row on Postgres), as the runtime's own migration does, needs no append.
+    /// A tool with a store mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`. A tool has a store when `agent-cli.toml` records `db` or `postgres`, or a source of it, comments and strings aside, opens the runtime's store (names `db::Store` or `pg::Store`) or mounts `changes`. A driver alone (`rusqlite`, `postgres` in a manifest) makes none: a tool may be a client of another tool's store (a deployer, a migrator, a backup), whose `changes` that tool mounts. Nor does an event log of the tool's own, kept on a driver and not through the runtime's store: its log is its history, and `changes` is the runtime store's; such a tool is not asked to mount it. A schema migration is no write: a function that sets the store's version (`PRAGMA user_version` on SQLite, the `store_version` row on Postgres), as the runtime's own migration does, needs no append. Nor is a wipe: a function that takes `Store::wiped_tables()` and deletes rows (`DELETE FROM`) empties `changes` with the tool's tables, and an append would write the user's data back into it.
     Changes,
     /// A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
     Compose,
@@ -1009,7 +1009,8 @@ fn reparses(code: &str) -> bool {
 /// read from its `fn` to the next; it appends when it calls a function of
 /// its crate (the sources under one `src/`) that appends, itself or through
 /// such a call. A write that commits outside a transaction is not seen,
-/// nor a schema migration, which [`migrates`] the store and owes none.
+/// nor a schema migration, which [`migrates`] the store, nor a wipe, which
+/// [`wipes`] it: each owes none.
 fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
     let written = code;
     let code: Vec<(&String, String)> = code
@@ -1059,7 +1060,8 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
             let body = &code[start..end];
             let name = identifiers(body).get(1).copied().unwrap_or_default();
             let line = code[..start].matches('\n').count().saturating_add(1);
-            if migrates(written.get(at(start)..at(end)).unwrap_or_default()) {
+            let text = written.get(at(start)..at(end)).unwrap_or_default();
+            if migrates(text) || wipes(text) {
                 continue;
             }
             let tight: String = body.split_whitespace().collect();
@@ -1139,6 +1141,16 @@ fn migrates(text: &str) -> bool {
         || tight.contains("pragmauser_version=")
         || tight.contains("updatestore_versionset")
         || tight.contains("insertintostore_version")
+}
+
+/// Whether the function `text`, its literals kept, wipes the store: it
+/// takes the tables a wipe empties (`.wiped_tables()`, on either driver's
+/// `Store`) and deletes rows (`DELETE FROM`), as `agent-cli help database`
+/// says a wipe does. Those tables hold `changes` itself: an append there
+/// would write the user's data back into the log the wipe empties.
+fn wipes(text: &str) -> bool {
+    let tight: String = text.split_whitespace().collect::<String>().to_lowercase();
+    tight.contains(".wiped_tables()") && tight.contains("deletefrom")
 }
 
 /// The crate of the source `path`: what comes before its `/src/`.
@@ -3131,6 +3143,39 @@ mod tests {
         files.push(("crates/tool/src/command.rs", MOUNTED));
         files.push(("agent-cli.toml", stored));
         assert_eq!(unlogged(&tree(&files)).len(), 1);
+    }
+
+    /// A wipe, deleting the rows of the tables the store answers it empties,
+    /// `changes` among them, owes `changes` no append: one would write the
+    /// user's data back into the log it empties. A delete of a table named
+    /// by hand is still a write.
+    #[test]
+    fn a_wipe_of_the_store_s_wiped_tables_is_no_write_of_changes() {
+        let stored = "name = \"tool\"\nwith = [\"db\"]\nrelease = false\n";
+        for wipe in [
+            // SQLite, as `help database` says.
+            "fn wipe(store: &mut db::Store) -> Result<(), Refusal> {\n    let tables = store.wiped_tables()?;\n    let tx = store.connection().transaction().map_err(failed)?;\n    for table in &tables {\n        tx.execute(&format!(\"DELETE FROM {table}\"), [])?;\n    }\n    tx.commit().map_err(failed)?;\n    Ok(())\n}\n",
+            // Postgres, its table quoted by a helper.
+            "fn wipe(store: &mut pg::Store) -> Result<(), Refusal> {\n    let tables = store\n        .wiped_tables()?;\n    let mut tx = store.client().transaction()?;\n    for table in tables {\n        tx.batch_execute(&format!(\"delete from {}\", quoted(&table)))?;\n    }\n    tx.commit()?;\n    Ok(())\n}\n",
+        ] {
+            let mut files = HAND_MADE.to_vec();
+            files.push(("crates/tool/src/main.rs", wipe));
+            files.push(("crates/tool/src/command.rs", MOUNTED));
+            files.push(("agent-cli.toml", stored));
+            assert_eq!(unlogged(&tree(&files)), [], "{wipe}");
+        }
+        // A delete of one table named by hand is a write that leaves a gap.
+        let by_hand = "fn clear(store: &mut db::Store) -> Result<(), Refusal> {\n    let tx = store.connection().transaction()?;\n    tx.execute(\"DELETE FROM entry\", [])?;\n    tx.commit()?;\n    Ok(())\n}\n";
+        // Only counting the wiped tables' rows deletes nothing: a write
+        // beside the count is still one.
+        let counts = "fn count(store: &mut db::Store) -> Result<(), Refusal> {\n    let tables = store.wiped_tables()?;\n    let tx = store.connection().transaction()?;\n    tx.execute(\"INSERT INTO entry (n) VALUES (?1)\", [tables.len()])?;\n    tx.commit()?;\n    Ok(())\n}\n";
+        for write in [by_hand, counts] {
+            let mut files = HAND_MADE.to_vec();
+            files.push(("crates/tool/src/main.rs", write));
+            files.push(("crates/tool/src/command.rs", MOUNTED));
+            files.push(("agent-cli.toml", stored));
+            assert_eq!(unlogged(&tree(&files)).len(), 1, "{write}");
+        }
     }
 
     /// The skeleton's writes, on each store, append their changes; a sample
