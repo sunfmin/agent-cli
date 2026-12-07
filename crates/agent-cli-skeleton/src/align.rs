@@ -10,7 +10,7 @@ use crate::{
     capabilities, diff, drift, files, generated,
     generated::State,
     headed,
-    record::{self, Record},
+    record::{self, Record, Release},
     sections_diff, written_at,
 };
 
@@ -80,7 +80,7 @@ impl Tool {
     /// What it chose beyond its capabilities, as its record says.
     pub(crate) fn shape(&self) -> Shape {
         Shape {
-            release: self.record.release,
+            release: self.record.release != Release::Never,
             in_repo: self.record.in_repo,
             cluster: self.cluster,
         }
