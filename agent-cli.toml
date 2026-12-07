@@ -4,6 +4,12 @@ name = "agent-cli"
 with = []
 release = true
 
+# The only transactions here are agent-cli-runtime's own: its migrations and
+# its tables of jobs and sessions, which append no change.
+[[departure]]
+rule = "changes"
+adr = "docs/adr/0032-a-write-appends-its-changes-and-a-read-answers-its-cursor.md"
+
 # The workspace also holds the libraries other tools take.
 [[departure]]
 rule = "crates"
