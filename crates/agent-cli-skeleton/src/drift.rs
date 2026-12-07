@@ -331,11 +331,22 @@ fn arm(line: &str, mode: &str) -> bool {
 }
 
 /// The drift of a `gate` that runs no `packaging/release.sh check` on a line
-/// of its own, not a comment.
+/// of its own, not a comment: `check` the whole word, so `check-tag` is
+/// another mode.
 fn unchecked(gate: &str) -> Option<Drift> {
+    const CHECK: &str = "release.sh check";
     let runs = gate.lines().any(|line| {
         let line = line.trim_start();
-        !line.starts_with('#') && line.contains("release.sh check")
+        !line.starts_with('#')
+            && line.match_indices(CHECK).any(|(at, _)| {
+                line.get(at..)
+                    .and_then(|from| from.strip_prefix(CHECK))
+                    .is_some_and(|rest| {
+                        rest.chars().next().is_none_or(|next| {
+                            next.is_whitespace() || [';', '&', '|', '>', '<'].contains(&next)
+                        })
+                    })
+            })
     });
     (!runs).then(|| {
         Drift::new(
@@ -2502,6 +2513,27 @@ mod tests {
             ),
             ["gate.sh: gate.sh runs no `packaging/release.sh check`"]
         );
+        // docfit's: another mode whose name starts with `check` is not it.
+        for other in ["check-tag v0.1.0", "checkout", "check_all;"] {
+            assert_eq!(
+                with(
+                    "gate.sh",
+                    &format!("#!/bin/sh\npackaging/release.sh {other}\nslimfit check\n")
+                ),
+                ["gate.sh: gate.sh runs no `packaging/release.sh check`"],
+                "{other}"
+            );
+        }
+        for ends in ["", " ", ";", " && x", "|x", "<x", "&"] {
+            assert_eq!(
+                with(
+                    "gate.sh",
+                    &format!("#!/bin/sh\npackaging/release.sh check{ends}\n")
+                ),
+                Vec::<String>::new(),
+                "{ends}"
+            );
+        }
         // Not released: neither is asked.
         let mut bare = RELEASED.to_vec();
         bare[0].1 = "name = \"usales\"\nwith = [\"serve\"]\nrelease = false\n";
