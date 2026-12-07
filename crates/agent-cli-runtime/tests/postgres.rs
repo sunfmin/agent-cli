@@ -368,22 +368,29 @@ fn segments() -> std::collections::HashMap<String, u32> {
 
 /// A cluster starts from a copy of a template data directory, initdb'd once
 /// per host and Postgres version into the user's cache: a second start
-/// copies what the first one left there instead of running initdb.
+/// copies what the first one left there instead of running initdb. macOS
+/// clones it in one call, which runs no `cp`; where that is refused, `cp`
+/// copies it. Either way the cluster takes a write.
 #[test]
 fn a_cluster_starts_from_a_copy_of_the_cached_template() {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/postgres.sh");
     let base = std::env::temp_dir().join(format!("acr-pg-{}-tpl", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let cache = base.join("cache");
-    let start = |name: &str| {
-        let started = Command::new("sh")
+    // Starts one on a host whose `refused`, a program, always fails.
+    let start = |name: &str, refused: &str| {
+        let bin = base.join(format!("no-{refused}"));
+        std::fs::create_dir_all(&bin).unwrap();
+        std::os::unix::fs::symlink("/usr/bin/false", bin.join(refused)).unwrap();
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+        Command::new("sh")
             .arg(&script)
             .arg("start")
             .arg(base.join(name))
             .env("XDG_CACHE_HOME", &cache)
+            .env("PATH", path)
             .output()
-            .unwrap();
-        assert!(started.status.success(), "{started:?}");
+            .unwrap()
     };
     let stop = |name: &str| {
         let stopped = Command::new("sh")
@@ -394,19 +401,30 @@ fn a_cluster_starts_from_a_copy_of_the_cached_template() {
             .unwrap();
         assert!(stopped.success());
     };
-    start("a");
+    let made = start("a", "none");
+    stop("a");
+    assert!(made.status.success(), "{made:?}");
     let templates = data_dirs(&cache);
     assert_eq!(templates.len(), 1, "{templates:?}");
     std::fs::write(templates[0].join("planted"), "").unwrap();
-    start("b");
-    let cloned = base.join("b/data/planted").exists();
-    stop("a");
-    stop("b");
+    let mut ways = vec![("copied", "perl")];
+    if cfg!(target_os = "macos") {
+        ways.push(("cloned", "cp"));
+    }
+    for (name, refused) in ways {
+        let started = start(name, refused);
+        let planted = base.join(name).join("data/planted").exists();
+        let url = String::from_utf8_lossy(&started.stdout).trim().to_owned();
+        let written = postgres::Client::connect(&url, postgres::NoTls).and_then(|mut client| {
+            client.batch_execute("CREATE TABLE note (id int); INSERT INTO note VALUES (7)")?;
+            client.query_one("SELECT id FROM note", &[])
+        });
+        stop(name);
+        assert!(started.status.success(), "{name}: {started:?}");
+        assert!(planted, "{name}: not from the template");
+        assert_eq!(written.unwrap().get::<_, i32>(0), 7, "{name}");
+    }
     let _ = std::fs::remove_dir_all(&base);
-    assert!(
-        cloned,
-        "the second cluster was not copied from the template"
-    );
 }
 
 /// The data directories under `dir`: those holding a `PG_VERSION`.
