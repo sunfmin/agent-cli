@@ -4,9 +4,6 @@
       "examples/plans.rs"
     ]
   },
-  "docs/adr/0006-a-text-is-written-as-a-page-and-its-headings-nest-where-it-is-placed.md": {
-    "paragraph": 804
-  },
   "docs/adr/0007-help-answers-the-index-and-help-all-the-whole-manual.md": {
     "local_refs": 1,
     "paragraph": 852
