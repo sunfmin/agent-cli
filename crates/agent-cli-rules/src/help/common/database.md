@@ -30,7 +30,7 @@ A store keeps what its writes changed, and anyone reads it from a cursor on: a c
 
 ## The runtime's tables
 
-A store holds the runtime's tables beside the tool's: `runtime_config`, `changes`, and with `jobs`, `session`, `operators` or `support` that feature's tables; on Postgres `store_version` too. The store answers which tables are the tool's own and which the runtime's, derived from the runtime's migration steps, so a tool never names a table of the runtime's by hand nor lists the schema itself.
+A store holds the runtime's tables beside the tool's: `runtime_config`, `changes`, and with `jobs`, `session`, `operators` or `support` that feature's tables; on Postgres `store_version` too. The store answers which tables are the tool's own, which the runtime's, and which a wipe empties, derived from the runtime's migration steps, so a tool never names a table of the runtime's by hand nor lists the schema itself.
 
 A tool's "delete all the user's data" (a wipe) does, with each:
 

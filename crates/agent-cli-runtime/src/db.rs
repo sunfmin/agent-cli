@@ -81,11 +81,22 @@ impl Store {
     }
 
     /// The name of every table the tool's own steps made, by name: the
-    /// store's tables but [`Store::runtime_tables`]. A tool's "delete all
-    /// the user's data" deletes the rows of these, and of `changes` alone
-    /// of the runtime's (`agent-cli help database`, "The runtime's tables").
+    /// store's tables but [`Store::runtime_tables`].
     pub fn tables(&self) -> Result<Vec<String>, Refusal> {
         Ok(crate::split(self.every_table()?, &["runtime_config"], RUNTIME).0)
+    }
+
+    /// The name of every table a tool's "delete all the user's data" (a
+    /// wipe) deletes the rows of, by name: [`Store::tables`], and `changes`
+    /// alone of the runtime's (`agent-cli help database`, "The runtime's
+    /// tables").
+    pub fn wiped_tables(&self) -> Result<Vec<String>, Refusal> {
+        Ok(crate::wiped(
+            self.every_table()?,
+            &["runtime_config"],
+            RUNTIME,
+            crate::changes::SQLITE_STEPS,
+        ))
     }
 
     /// The name of every table of the runtime's the store holds, by name:

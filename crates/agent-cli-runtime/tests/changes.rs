@@ -380,10 +380,12 @@ fn on_sqlite_a_wipe_of_the_tool_s_tables_and_changes_leaves_a_store_that_opens_a
     );
     drop(transaction);
 
-    // The wipe help database says: the tool's tables, and `changes`.
-    let tables = store.tables().unwrap();
+    // The wipe help database says: the tables the store answers a wipe
+    // empties, the tool's and `changes`, never another of the runtime's.
+    let tables = store.wiped_tables().unwrap();
+    assert_eq!(tables, ["changes", "note"]);
     let transaction = store.connection().transaction().unwrap();
-    for table in tables.iter().chain(&["changes".to_owned()]) {
+    for table in &tables {
         transaction
             .execute(&format!("DELETE FROM {table}"), [])
             .unwrap();
@@ -437,10 +439,12 @@ fn on_postgres_a_wipe_of_the_tool_s_tables_and_changes_leaves_a_store_that_opens
         }
     }
 
-    // The wipe help database says: the tool's tables, and `changes`.
-    let tables = store.tables().unwrap();
+    // The wipe help database says: the tables the store answers a wipe
+    // empties, the tool's and `changes`, never another of the runtime's.
+    let tables = store.wiped_tables().unwrap();
+    assert_eq!(tables, ["changes", "note"]);
     let mut transaction = store.client().transaction().unwrap();
-    for table in tables.iter().chain(&["changes".to_owned()]) {
+    for table in &tables {
         transaction
             .batch_execute(&format!("DELETE FROM {table}"))
             .unwrap();
