@@ -52,7 +52,7 @@ pub enum Rule {
     Release,
     /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()` or a local the source binds by `let` to no bool), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
-    /// A tool with a store (`db` or `postgres` in `agent-cli.toml`, or a manifest taking `rusqlite` or `postgres`) mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`.
+    /// A tool with a store (`db` or `postgres` in `agent-cli.toml`, or a manifest taking `rusqlite` or `postgres`) mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`. A schema migration is no write: a function that sets the store's version (`PRAGMA user_version` on SQLite, the `store_version` row on Postgres), as the runtime's own migration does, needs no append.
     Changes,
     /// A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
     Compose,
@@ -943,8 +943,10 @@ fn reparses(code: &str) -> bool {
 /// the appends are read by no command until it is mounted. A function is
 /// read from its `fn` to the next; it appends when it calls a function of
 /// its crate (the sources under one `src/`) that appends, itself or through
-/// such a call. A write that commits outside a transaction is not seen.
+/// such a call. A write that commits outside a transaction is not seen,
+/// nor a schema migration, which [`migrates`] the store and owes none.
 fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
+    let written = code;
     let code: Vec<(&String, String)> = code
         .iter()
         .map(|(path, code)| (path, lexed::blanked(code, Piece::Literal)))
@@ -965,7 +967,20 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
     // with whitespace dropped; it runs from its `fn` to the next, the last
     // to the end.
     let mut functions = Vec::new();
-    for (path, code) in &code {
+    for ((path, code), (_, written)) in code.iter().zip(written) {
+        // Blanking keeps each character's place, not its bytes: a body's
+        // text with its literals is found by its characters.
+        let bytes: Vec<usize> = written
+            .char_indices()
+            .map(|(at, _)| at)
+            .chain([written.len()])
+            .collect();
+        let at = |byte: usize| {
+            bytes
+                .get(code[..byte].chars().count())
+                .copied()
+                .unwrap_or(written.len())
+        };
         let mut starts: Vec<usize> = code
             .match_indices("fn ")
             .map(|(at, _)| at)
@@ -982,6 +997,9 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
             let body = &code[start..end];
             let name = identifiers(body).get(1).copied().unwrap_or_default();
             let line = code[..start].matches('\n').count().saturating_add(1);
+            if migrates(written.get(at(start)..at(end)).unwrap_or_default()) {
+                continue;
+            }
             let tight: String = body.split_whitespace().collect();
             functions.push((path.as_str(), line, name, body, tight));
         }
@@ -1046,6 +1064,19 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
         );
     }
     drifts
+}
+
+/// Whether the function `text`, its literals kept, migrates the store's
+/// schema: it sets the store's version, SQLite's `user_version` (by
+/// `pragma_update` or `PRAGMA user_version =`) or Postgres' `store_version`
+/// row (`UPDATE` or `INSERT INTO` it), as the runtime's own migration does.
+/// Such a commit writes no row of the tool's, so it owes `changes` nothing.
+fn migrates(text: &str) -> bool {
+    let tight: String = text.split_whitespace().collect::<String>().to_lowercase();
+    (tight.contains("pragma_update(") && tight.contains("\"user_version\""))
+        || tight.contains("pragmauser_version=")
+        || tight.contains("updatestore_versionset")
+        || tight.contains("insertintostore_version")
 }
 
 /// The crate of the source `path`: what comes before its `/src/`.
@@ -2866,6 +2897,39 @@ mod tests {
             assert!(found.iter().all(|write| write.fix.starts_with("append")));
             assert_eq!(tasks(&found).len(), 2);
         }
+    }
+
+    /// A function that sets the store's version is its schema's migration,
+    /// as the runtime's own is, and no write `changes` reads; a write beside
+    /// it still is.
+    #[test]
+    fn a_hand_made_store_s_schema_migration_is_no_write_of_changes() {
+        let stored = "name = \"tool\"\nwith = [\"db\"]\nrelease = false\n";
+        let write = "fn write(tx: Transaction) -> Result<(), Refusal> {\n    tx.execute(\"INSERT INTO entry (text) VALUES (?1)\", [text])?;\n    tx.commit()?;\n    Ok(())\n}\n";
+        for migrate in [
+            // SQLite, through rusqlite's pragma call.
+            "fn migrate(conn: &mut Connection) -> Result<(), Refusal> {\n    let tx = conn.transaction()?;\n    tx.execute_batch(step)?;\n    tx.pragma_update(None, \"user_version\", n)?;\n    tx.commit()?;\n    Ok(())\n}\n",
+            // SQLite, in the step's own SQL, a literal not ASCII before it.
+            "fn migrate(conn: &Connection) -> Result<(), String> {\n    let tx = conn.transaction().map_err(e)?;\n    let note = \"schéma → step\";\n    tx.execute_batch(&format!(\"{step} PRAGMA user_version = {n};\")).map_err(e)?;\n    tx.commit().map_err(e)\n}\n",
+            // Postgres, the runtime's `store_version` row.
+            "fn migrate(client: &mut Client) -> Result<(), Refusal> {\n    let mut tx = client.transaction()?;\n    tx.batch_execute(step)?;\n    tx.execute(\"UPDATE store_version SET version = $1\", &[&n])?;\n    tx.commit()?;\n    Ok(())\n}\n",
+        ] {
+            let main = format!("{migrate}{write}");
+            let mut files = HAND_MADE.to_vec();
+            files.push(("crates/tool/src/main.rs", &main));
+            files.push(("crates/tool/src/command.rs", MOUNTED));
+            files.push(("agent-cli.toml", stored));
+            let found = unlogged(&tree(&files));
+            assert_eq!(found.len(), 1, "{migrate}: {found:?}");
+            assert!(found[0].0.contains("`write` commits"), "{found:?}");
+        }
+        // Only reading the version migrates nothing: the write is still one.
+        let reads = "fn bump(tx: Transaction) -> Result<(), Refusal> {\n    let at: i64 = tx.query_row(\"PRAGMA user_version\", [], |r| r.get(0))?;\n    tx.execute(\"INSERT INTO entry (n) VALUES (?1)\", [at])?;\n    tx.commit()?;\n    Ok(())\n}\n";
+        let mut files = HAND_MADE.to_vec();
+        files.push(("crates/tool/src/main.rs", reads));
+        files.push(("crates/tool/src/command.rs", MOUNTED));
+        files.push(("agent-cli.toml", stored));
+        assert_eq!(unlogged(&tree(&files)).len(), 1);
     }
 
     /// The skeleton's writes, on each store, append their changes; a sample
