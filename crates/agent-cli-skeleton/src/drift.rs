@@ -9,7 +9,7 @@ use crate::{
     align::{self, Kind, Surveyed},
     generated,
     lexed::{self, Piece},
-    record::{self, Record},
+    record::{self, Record, Release},
 };
 
 /// Each rule `agent-cli doctor` checks, by the code its findings carry and a
@@ -48,11 +48,11 @@ pub enum Rule {
     Readme,
     /// There is no `skills/<name>/SKILL.md`.
     Skill,
-    /// The tool is released, and there is no `packaging/release.sh`; or the `packaging/release.sh` it owns (not headed as the skeleton's) has no `case` arm for a mode `agent-cli help release` names, `build`, `check`, and `serves` with `serve` in `agent-cli.toml`; or the `gate.sh` it owns runs no `packaging/release.sh check`.
+    /// The tool is released, and there is no `packaging/release.sh`; or the `packaging/release.sh` it owns (not headed as the skeleton's) has no `case` arm for a mode `agent-cli help release` names, `build`, `check`, and `serves` with `serve` in `agent-cli.toml`; or the `gate.sh` it owns runs no `packaging/release.sh check`. With `release = "macos"` in `agent-cli.toml`, macOS released alone, neither is asked for `check`.
     Release,
     /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()` or a local the source binds by `let` to no bool), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
-    /// A tool with a store (`db` or `postgres` in `agent-cli.toml`, or a manifest taking `rusqlite` or `postgres`) mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`, no variant `Changes` of a clap `Subcommand` enum), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`. A schema migration is no write: a function that sets the store's version (`PRAGMA user_version` on SQLite, the `store_version` row on Postgres), as the runtime's own migration does, needs no append.
+    /// A tool with a store mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`, no variant `Changes` of a clap `Subcommand` enum), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`. A tool has a store when `agent-cli.toml` records `db` or `postgres`, or a source of it, comments and strings aside, opens the runtime's store (names `db::Store` or `pg::Store`) or mounts `changes`. A driver alone (`rusqlite`, `postgres` in a manifest) makes none: a tool may be a client of another tool's store (a deployer, a migrator, a backup), whose `changes` that tool mounts. Nor does an event log of the tool's own, kept on a driver and not through the runtime's store: its log is its history, and `changes` is the runtime store's; such a tool is not asked to mount it. A schema migration is no write: a function that sets the store's version (`PRAGMA user_version` on SQLite, the `store_version` row on Postgres), as the runtime's own migration does, needs no append.
     Changes,
     /// A source of the tool parses JSON from stdin other than through `agent_cli_runtime::input`, the one reader of another command's answer, so its kind, version and fields go unchecked.
     Compose,
@@ -135,10 +135,7 @@ impl Drift {
 /// writes pinned to `pins`.
 pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drift> {
     let text = tree.read(record::PATH);
-    let record = text.as_deref().map(record::parse).unwrap_or(Record {
-        release: true,
-        ..Record::default()
-    });
+    let record = text.as_deref().map(record::parse).unwrap_or_default();
     let manifest = tree.read("Cargo.toml").unwrap_or_default();
     let name = record
         .name
@@ -153,7 +150,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
             Rule::Record,
             String::from("no agent-cli.toml records the tool's choices and departures"),
             format!(
-                "write agent-cli.toml: `name = \"{name}\"`, `with = [<capabilities>]`, `release = true` or `false`, and a `[[departure]]` with `rule` and `adr` for each rule the tool keeps otherwise, as `agent-cli help alignment` says"
+                "write agent-cli.toml: `name = \"{name}\"`, `with = [<capabilities>]`, `release = true`, `\"macos\"` or `false`, and a `[[departure]]` with `rule` and `adr` for each rule the tool keeps otherwise, as `agent-cli help alignment` says"
             ),
             &[record::PATH],
         ));
@@ -236,13 +233,13 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
             &[&skill],
         ));
     }
-    if record.release {
+    if record.release != Release::Never {
         drifts.extend(released(tree, &record, gate.as_deref(), &generated));
     }
     let code = tool_code(tree);
     drifts.extend(unhandled(tree, &record, &manifests, &code));
     drifts.extend(state(&code));
-    if stored(&record, &manifests) {
+    if stored(&record, &code) {
         drifts.extend(unlogged(&code, &name));
     }
     drifts.extend(raw_stdin(&code));
@@ -257,7 +254,8 @@ const RELEASE: &str = "packaging/release.sh";
 
 /// The drift of a released tool's release: no `packaging/release.sh`; or,
 /// for each of it and `gate` the tool owns, not in `generated`, a mode the
-/// script answers no `case` arm for, and a gate that runs no `check`.
+/// script answers no `case` arm for, and a gate that runs no `check`. A tool
+/// released for macOS alone has no platform to `check`, and is asked for none.
 fn released<T: Tree>(
     tree: &T,
     record: &Record,
@@ -276,11 +274,13 @@ fn released<T: Tree>(
     };
     let owned = |path: &str| !generated.iter().any(|generated| generated == path);
     let serve = record.with.iter().any(|with| with == "serve");
+    let check = record.release != Release::Macos;
     let mut drifts = Vec::new();
     if owned(RELEASE) {
-        drifts.extend(unanswered(&script, serve));
+        drifts.extend(unanswered(&script, check, serve));
     }
     if let Some(gate) = gate
+        && check
         && owned("gate.sh")
     {
         drifts.extend(unchecked(gate));
@@ -289,15 +289,12 @@ fn released<T: Tree>(
 }
 
 /// The modes `agent-cli help release` names that `script` has no `case` arm
-/// for (`check)`, `build | x)`): `build` and `check`, and `serves` for a tool
-/// with `serve`, as one drift naming each.
-fn unanswered(script: &str, serve: bool) -> Option<Drift> {
+/// for (`check)`, `build | x)`): `build`, `check` where `check` is asked, and
+/// `serves` for a tool with `serve`, as one drift naming each.
+fn unanswered(script: &str, check: bool, serve: bool) -> Option<Drift> {
     let mut named = Vec::new();
-    for mode in ["build", "check", "serves"] {
-        if mode == "serves" && !serve {
-            continue;
-        }
-        if !script.lines().any(|line| arm(line, mode)) {
+    for (mode, asked) in [("build", true), ("check", check), ("serves", serve)] {
+        if asked && !script.lines().any(|line| arm(line, mode)) {
             named.push(format!("`{mode}`"));
         }
     }
@@ -331,11 +328,22 @@ fn arm(line: &str, mode: &str) -> bool {
 }
 
 /// The drift of a `gate` that runs no `packaging/release.sh check` on a line
-/// of its own, not a comment.
+/// of its own, not a comment: `check` the whole word, so `check-tag` is
+/// another mode.
 fn unchecked(gate: &str) -> Option<Drift> {
+    const CHECK: &str = "release.sh check";
     let runs = gate.lines().any(|line| {
         let line = line.trim_start();
-        !line.starts_with('#') && line.contains("release.sh check")
+        !line.starts_with('#')
+            && line.match_indices(CHECK).any(|(at, _)| {
+                line.get(at..)
+                    .and_then(|from| from.strip_prefix(CHECK))
+                    .is_some_and(|rest| {
+                        rest.chars().next().is_none_or(|next| {
+                            next.is_whitespace() || [';', '&', '|', '>', '<'].contains(&next)
+                        })
+                    })
+            })
     });
     (!runs).then(|| {
         Drift::new(
@@ -644,15 +652,52 @@ fn bound_to_no_bool(code: &str, name: &str) -> bool {
 }
 
 /// Whether the tool has a store: `agent-cli.toml` records `db` or
-/// `postgres`, or a manifest takes `rusqlite` or `postgres`, a driver.
-fn stored(record: &Record, manifests: &[(String, String)]) -> bool {
+/// `postgres`, or a source of its `code`, comments and strings aside, opens
+/// the runtime's store or mounts `changes`. A driver in a manifest is none:
+/// the tool may be a client of another tool's store.
+fn stored(record: &Record, code: &[(String, String)]) -> bool {
     record
         .with
         .iter()
         .any(|with| matches!(with.as_str(), "db" | "postgres"))
-        || manifests
-            .iter()
-            .any(|(_, manifest)| !drivers(manifest).is_empty())
+        || code.iter().any(|(_, code)| {
+            let code = lexed::blanked(&lexed::blanked(code, Piece::Comment), Piece::Literal);
+            opens_store(&code) || mounts_changes(&code)
+        })
+}
+
+/// Whether `code` names the runtime's store, `db::Store` or `pg::Store`,
+/// by its path or in a group of it (`db::{self, Store}`), `db` and `pg` each
+/// a whole identifier.
+fn opens_store(code: &str) -> bool {
+    let tight: String = code.split_whitespace().collect();
+    ["db::", "pg::"].iter().any(|module| {
+        tight.match_indices(module).any(|(at, _)| {
+            let before = tight[..at].chars().next_back();
+            if before.is_some_and(|c| c == '_' || c.is_alphanumeric()) {
+                return false;
+            }
+            let rest = tight[at..].strip_prefix(module).unwrap_or_default();
+            match rest.strip_prefix('{') {
+                Some(group) => {
+                    identifiers(group.split('}').next().unwrap_or_default()).contains(&"Store")
+                }
+                None => rest.strip_prefix("Store").is_some_and(|after| {
+                    !after.starts_with(|c: char| c == '_' || c.is_alphanumeric())
+                }),
+            }
+        })
+    })
+}
+
+/// Whether `code`, its literals blanked, mounts the `changes` command: names
+/// `ChangesCommand`, calls `Changes::answer`, or has a [`changes_variant`],
+/// the command a store of the tool's own mounts by hand.
+fn mounts_changes(code: &str) -> bool {
+    let tight: String = code.split_whitespace().collect();
+    identifiers(code).contains(&"ChangesCommand")
+        || tight.contains("Changes::answer")
+        || changes_variant(code)
 }
 
 /// The store drivers, `rusqlite` and `postgres`, that `manifest` takes.
@@ -975,12 +1020,7 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
         .iter()
         .map(|(path, code)| (path, lexed::blanked(code, Piece::Literal)))
         .collect();
-    let mounted = code.iter().any(|(_, code)| {
-        let tight: String = code.split_whitespace().collect();
-        identifiers(code).contains(&"ChangesCommand")
-            || tight.contains("Changes::answer")
-            || mounts_changes(code)
-    });
+    let mounted = code.iter().any(|(_, code)| mounts_changes(code));
     let mut drifts = Vec::new();
     let mut writes = std::collections::BTreeSet::new();
     let unmounted = format!("{UNMOUNTED} (`{name} changes`)");
@@ -1096,7 +1136,7 @@ fn unlogged(code: &[(String, String)], name: &str) -> Vec<Drift> {
 /// names `Subcommand`), its comments and literals blanked, has a variant
 /// `Changes`: an identifier at the enum's top level after its `{`, a `,` or
 /// an attribute's `]`.
-fn mounts_changes(code: &str) -> bool {
+fn changes_variant(code: &str) -> bool {
     code.match_indices("derive(").any(|(at, _)| {
         let rest = &code[at..];
         let derived = rest.split(')').next().unwrap_or_default();
@@ -2549,6 +2589,27 @@ mod tests {
             ),
             ["gate.sh: gate.sh runs no `packaging/release.sh check`"]
         );
+        // docfit's: another mode whose name starts with `check` is not it.
+        for other in ["check-tag v0.1.0", "checkout", "check_all;"] {
+            assert_eq!(
+                with(
+                    "gate.sh",
+                    &format!("#!/bin/sh\npackaging/release.sh {other}\nslimfit check\n")
+                ),
+                ["gate.sh: gate.sh runs no `packaging/release.sh check`"],
+                "{other}"
+            );
+        }
+        for ends in ["", " ", ";", " && x", "|x", "<x", "&"] {
+            assert_eq!(
+                with(
+                    "gate.sh",
+                    &format!("#!/bin/sh\npackaging/release.sh check{ends}\n")
+                ),
+                Vec::<String>::new(),
+                "{ends}"
+            );
+        }
         // Not released: neither is asked.
         let mut bare = RELEASED.to_vec();
         bare[0].1 = "name = \"usales\"\nwith = [\"serve\"]\nrelease = false\n";
@@ -2558,6 +2619,40 @@ mod tests {
         bare[0].1 = "name = \"usales\"\nwith = [\"serve\"]\n[[departure]]\nrule = \"release\"\nadr = \"README.md\"\n";
         bare.push(("README.md", "# usales\n"));
         assert_eq!(release_drift(&tree(&bare)), Vec::<String>::new());
+    }
+
+    /// sesame's: macOS released alone, its release.sh with no `check` and its
+    /// gate running none; what else the rule asks is asked still.
+    #[test]
+    fn a_tool_released_for_macos_alone_is_asked_for_its_release_but_no_check() {
+        let drift = |release: &str, script: Option<&str>| {
+            let record = format!("name = \"sesame\"\nwith = [\"serve\"]\nrelease = {release}\n");
+            let mut files = vec![
+                ("agent-cli.toml", record.as_str()),
+                ("gate.sh", "#!/bin/sh\npackaging/release.sh dry\n"),
+            ];
+            files.extend(script.map(|script| ("packaging/release.sh", script)));
+            release_drift(&tree(&files))
+        };
+        let whole = "#!/bin/sh\ncase \"$1\" in\nbuild) build ;;\nserves) serves ;;\nesac\n";
+        assert_eq!(drift("\"macos\"", Some(whole)), Vec::<String>::new());
+        assert_eq!(
+            drift("true", Some(whole)),
+            [
+                "packaging/release.sh: packaging/release.sh answers no mode `check`",
+                "gate.sh: gate.sh runs no `packaging/release.sh check`"
+            ]
+        );
+        assert_eq!(
+            drift("\"macos\"", Some("#!/bin/sh\n")),
+            ["packaging/release.sh: packaging/release.sh answers no mode `build`, `serves`"]
+        );
+        assert_eq!(
+            drift("\"macos\"", None),
+            [
+                "packaging/release.sh: the release (packaging/release.sh, the CI workflow) is not written yet"
+            ]
+        );
     }
 
     /// The release.sh and gate.sh `new` writes keep the rule, as the
@@ -2920,15 +3015,24 @@ mod tests {
         // commit counts only when its failure is answered, `?` or `map_err`.
         let pin = "pub struct Target;\nimpl Target {\n    pub fn commit(&self) -> &str {\n        \"sha\"\n    }\n}\nfn moved(target: &Target, pin: &str) -> bool {\n    target.commit() != pin\n}\nfn bumps(git: &Git, to: &Target) -> Result<(), Refusal> {\n    git.landings(to.commit(), to\n        .commit())?;\n    Ok(())\n}\n";
         assert_eq!(writing(pin, stored), [], "{pin}");
-        // A tool with no store commits no store's transaction; a manifest
-        // that takes a driver gives it one.
-        assert!(writing(dropped, "name = \"tool\"\nrelease = false\n").is_empty());
+        // A tool with no store commits no store's transaction; mounting
+        // `changes` or opening the runtime's store gives it one, the driver
+        // alone none.
+        let mut files = HAND_MADE.to_vec();
+        files.push(("crates/tool/src/main.rs", dropped));
+        files.push(("agent-cli.toml", "name = \"tool\"\nrelease = false\n"));
+        assert_eq!(unlogged(&tree(&files)), []);
+        assert_eq!(
+            writing(dropped, "name = \"tool\"\nrelease = false\n").len(),
+            1
+        );
+        let opening = format!("use agent_cli_runtime::db::{{self, Store}};\n{dropped}");
         let mut files = HAND_MADE.to_vec();
         files.push((
             "crates/tool/Cargo.toml",
             "[dependencies]\nrusqlite = { version = \"0.37\" }\n",
         ));
-        files.push(("crates/tool/src/main.rs", dropped));
+        files.push(("crates/tool/src/main.rs", &opening));
         files.push(("crates/tool/src/command.rs", MOUNTED));
         assert_eq!(unlogged(&tree(&files)).len(), 1);
         let departed = format!(
@@ -2987,10 +3091,10 @@ mod tests {
         }
     }
 
-    /// A tool with a store of its own, not the runtime's, mounts `changes`
-    /// by hand: a variant `Changes` of its clap command enum is its
-    /// `changes` command, though it names no `ChangesCommand` and calls no
-    /// `Changes::answer`; a `Changes` anywhere else is none.
+    /// A tool mounts `changes` by hand: a variant `Changes` of its clap
+    /// command enum is its `changes` command, though it names no
+    /// `ChangesCommand` and calls no `Changes::answer`; a `Changes` anywhere
+    /// else is none.
     #[test]
     fn a_changes_command_a_tool_mounts_by_hand_is_mounted() {
         let finding = |command: &str| {
@@ -3000,6 +3104,10 @@ mod tests {
                 "[dependencies]\nrusqlite = { version = \"0.37\" }\n",
             ));
             files.push(("crates/tool/src/cli.rs", command));
+            files.push((
+                "agent-cli.toml",
+                "name = \"tool\"\nwith = [\"db\"]\nrelease = false\n",
+            ));
             unlogged(&tree(&files))
                 .into_iter()
                 .any(|(finding, _)| finding.starts_with(super::UNMOUNTED))
@@ -3022,6 +3130,46 @@ mod tests {
         ] {
             assert!(finding(unmounted), "{unmounted}");
         }
+    }
+
+    /// A tool whose sources open no runtime store and mount no `changes`
+    /// has no store, whatever driver its manifests take: hoist, a client of
+    /// another tool's Postgres; factorium, an event log of its own on
+    /// rusqlite. One that opens `db::Store` or `pg::Store` has one.
+    #[test]
+    fn a_driver_alone_is_no_store_and_a_source_opening_the_runtime_s_store_is_one() {
+        let record = "name = \"tool\"\nwith = []\nrelease = false\n";
+        let found = |driver: &str, main: &str| {
+            let mut files = HAND_MADE.to_vec();
+            files.push(("agent-cli.toml", record));
+            files.push(("crates/tool/Cargo.toml", driver));
+            files.push(("crates/tool/src/main.rs", main));
+            unlogged(&tree(&files))
+        };
+        let postgres = "[dependencies]\npostgres = \"0.19.15\"\n";
+        let migrate = "fn migrate(url: &str) -> Result<(), Refusal> {\n    let mut client = postgres::Client::connect(url, NoTls)?;\n    let mut tx = client.transaction()?;\n    tx.execute(\"SELECT pg_advisory_lock(1)\", &[])?;\n    tx.commit()?;\n    Ok(())\n}\n";
+        assert_eq!(found(postgres, migrate), [], "hoist");
+        let rusqlite = "[dependencies]\nrusqlite = { version = \"0.37\" }\n";
+        let log = "use factum::Log;\nfn record(log: &mut Log) -> Result<(), Refusal> {\n    let tx = log.connection().transaction()?;\n    tx.execute(\"INSERT INTO event (body) VALUES (?1)\", [body])?;\n    tx.commit()?;\n    Ok(())\n}\n";
+        assert_eq!(found(rusqlite, log), [], "factorium");
+        // Named only in a comment or a string, the store is opened by none.
+        let named = format!("// db::Store\nconst S: &str = \"pg::Store\";\n{log}");
+        assert_eq!(found(rusqlite, &named), []);
+        for opens in [
+            "use agent_cli_runtime::db::Store;\n",
+            "use agent_cli_runtime::{db, pg::Store};\n",
+            "use agent_cli_runtime::db::{self, Store};\n",
+            "fn open() { agent_cli_runtime::pg :: Store::open(\"t\", None, &[]); }\n",
+        ] {
+            let found = found(rusqlite, &format!("{opens}{log}"));
+            assert_eq!(found.len(), 2, "{opens}: {found:?}");
+            assert_eq!(
+                found[0].0,
+                "the tool has a store and mounts no `changes` command (`tool changes`)"
+            );
+        }
+        // A store of another crate's name is not the runtime's.
+        assert_eq!(found(rusqlite, &format!("use mydb::Store;\n{log}")), []);
     }
 
     /// A function that sets the store's version is its schema's migration,
