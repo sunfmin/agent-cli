@@ -949,10 +949,17 @@ fn a_target_it_cannot_read_is_one_json_error_naming_it() {
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("file"), "").unwrap();
     let under = dir.join("file/demo");
-    let (answer, code) = run_json(&["new", "demo", "--dir", under.to_str().unwrap()]);
-    assert_eq!(code, 1, "{answer}");
-    let error = answer["error"].as_str().unwrap();
-    assert!(error.starts_with(under.to_str().unwrap()), "{answer}");
+    let at = under.to_str().unwrap();
+    // A dry run writes nothing that would fail: it refuses what it read.
+    for args in [
+        &["new", "demo", "--dir", at][..],
+        &["new", "demo", "--dir", at, "--dry-run"],
+    ] {
+        let (answer, code) = run_json(args);
+        assert_eq!(code, 1, "{answer}");
+        let error = answer["error"].as_str().unwrap();
+        assert!(error.starts_with(at), "{answer}");
+    }
     fs::remove_dir_all(&dir).unwrap();
 }
 

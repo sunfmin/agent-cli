@@ -1,0 +1,29 @@
+{
+  "tip": "b5135f62c3669dbf7eaea3869722378b00ec0e87",
+  "from": "7c831a23c56705bb86c66701c93c54dae5353d66",
+  "pool": 220,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/lexed.rs:39:5: replace files -> Vec<(String, String)> with vec![]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/crates.rs:59:34: replace && with || in Crate::effect",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:655:5: replace unhandled -> Option<Drift> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/crates.rs:64:9: replace Crate::binary -> bool with true",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/changes.rs:173:35: replace && with || in changes_variant",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
