@@ -27,5 +27,5 @@ repository = "https://github.com/sunfmin/agent-cli"
 # under a plain `cargo build`.
 flux-alloc = { git = "https://github.com/flux-rs/flux.git", rev = "6f28665babc3ee1b37868e40e410e635985060ba" }
 flux-core = { git = "https://github.com/flux-rs/flux.git", rev = "6f28665babc3ee1b37868e40e410e635985060ba" }
-# A crate that writes specs adds `flux-rs`, the refinement attributes, here
-# at the same revision.
+# The refinement attributes, for a crate that writes specs.
+flux-rs = { git = "https://github.com/flux-rs/flux.git", rev = "6f28665babc3ee1b37868e40e410e635985060ba" }

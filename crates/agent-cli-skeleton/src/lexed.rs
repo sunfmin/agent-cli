@@ -2,11 +2,59 @@
 //! doc or block) and which a string or character literal, so a rule that
 //! reads code for a word is not answered by the same word in prose.
 
+use crate::Tree;
 use ra_ap_rustc_lexer::{FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
+
+/// A source of the tool's own crates as code, its tests aside, which drive
+/// what they like: every line is numbered as in the file.
+pub struct Source {
+    pub path: String,
+    /// Its comments and its test items blanked, as [`untested`] does.
+    pub code: String,
+    /// `code` with its literals blanked too: a word of it is code's, never
+    /// a string's.
+    pub bare: String,
+}
+
+/// Each source of the tool's own crates, at `src/` or `crates/*/src/`; their
+/// test crates are none.
+pub fn sources(tree: &impl Tree) -> Vec<Source> {
+    let mut dirs = vec![String::from("src")];
+    for krate in tree.entries("crates") {
+        dirs.push(format!("crates/{krate}/src"));
+    }
+    let mut sources = Vec::new();
+    for dir in dirs {
+        for (path, text) in files(tree, dir) {
+            let code = untested(&text);
+            let bare = blanked(&code, Piece::Literal);
+            sources.push(Source { path, code, bare });
+        }
+    }
+    sources
+}
+
+/// Each Rust file under `dir`, by path, with what it holds.
+pub fn files(tree: &impl Tree, dir: String) -> Vec<(String, String)> {
+    let mut dirs = vec![dir];
+    let mut found = Vec::new();
+    while let Some(dir) = dirs.pop() {
+        for entry in tree.entries(&dir) {
+            let path = format!("{dir}/{entry}");
+            if !entry.ends_with(".rs") {
+                dirs.push(path);
+            } else if let Some(text) = tree.read(&path) {
+                found.push((path, text));
+            }
+        }
+    }
+    found.sort();
+    found
+}
 
 /// What a character of a source is part of, besides code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Piece {
+enum Piece {
     /// A comment: `//`, `///`, `//!` to the line's end, or `/* … */`, nested.
     Comment,
     /// A string literal, plain, byte, C or raw, or a character literal,
@@ -17,7 +65,7 @@ pub enum Piece {
 /// `text` with each character of a `piece` blanked to a space, its newlines
 /// kept, so a line of it is numbered as in `text`. Its tokens are rustc's
 /// own, through `ra_ap_rustc_lexer`.
-pub fn blanked(text: &str, piece: Piece) -> String {
+fn blanked(text: &str, piece: Piece) -> String {
     let mut kept = String::with_capacity(text.len());
     let mut rest = text;
     for token in tokenize(text, FrontmatterAllowed::No) {
@@ -35,12 +83,44 @@ pub fn blanked(text: &str, piece: Piece) -> String {
     kept
 }
 
+/// `text` with its comments and its literals blanked, as `blanked` does.
+pub fn bare(text: &str) -> String {
+    blanked(&blanked(text, Piece::Comment), Piece::Literal)
+}
+
+/// Whether `c` is a character of an identifier.
+pub fn in_word(c: char) -> bool {
+    c == '_' || c.is_alphanumeric()
+}
+
+/// The identifiers of `code` but `let` and `mut`, the words of a binding.
+pub fn identifiers(code: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let mut start = None;
+    for (at, c) in code.char_indices().chain([(code.len(), ' ')]) {
+        let word = in_word(c);
+        match start {
+            None if word => start = Some(at),
+            Some(from) if !word => {
+                start = None;
+                let found = code.get(from..at).unwrap_or_default();
+                let ident = !found.starts_with(|c: char| c.is_ascii_digit());
+                if ident && !matches!(found, "let" | "mut") {
+                    words.push(found);
+                }
+            }
+            _ => {}
+        }
+    }
+    words
+}
+
 /// `text` with its comments blanked, as `blanked` does, and each item under
 /// `#[cfg(test)]` blanked too, attribute and all: up to its `;`, or to the
 /// brace that closes its body (and a `;` right after). The code after such
 /// an item is kept, and every line is numbered as in `text`. An attribute
 /// or a brace in a comment or a literal is none.
-pub fn untested(text: &str) -> String {
+fn untested(text: &str) -> String {
     const TEST: &str = "#[cfg(test)]";
     let code = blanked(text, Piece::Comment);
     let bare = blanked(&code, Piece::Literal);
