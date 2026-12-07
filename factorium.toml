@@ -2,12 +2,13 @@
 [gate]
 fast = "./gate.sh"
 # About twice what `./gate.sh` took cold, measured under `factorium worker
-# exclusive` at load 31 to 51 on 18 cores: 173s with target/sample and the
-# samples' Flux build directories empty, 78s with them warm, three samples'
-# gates among its steps. The Postgres sample (--with postgres,serve,jobs,stream)
-# is 40s of the cold run and 23s of the warm one; it reuses the full sample's
-# target dir, and what is left is its tests on throwaway clusters.
-fast_limit = 350
+# exclusive` at load 150 to 230 on 18 cores, the load gates now run at: 301s
+# with target/sample and the samples' Flux build directories empty, 180s with
+# them warm, 478s with no target/ at all. The repo's own steps are about 15s of
+# each run; the rest is the samples' gates, the Postgres one about 90s cold and
+# 60s warm. At load 31 to 51 the same runs took 173s and 78s: every step grew
+# with the load, none alone.
+fast_limit = 600
 # Records a command rewrites whole: on a merge conflict take either side and
 # run it again.
 regenerated = [".slimfit/baseline.json", ".docfit/baseline.json"]
