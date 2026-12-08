@@ -1,0 +1,10 @@
+{
+  "tree": "cb0e63a2dc0b0e17bed599eb65a2b0e48fa3d233+998677c8e4199cd1",
+  "lines": 51,
+  "serves": "agent-cli#201",
+  "considered": "field_types' own walk over struct bodies, deleted and replaced by declared and enclosed, which the row check shares; lexed's identifiers and in_word are reused",
+  "reviewer": "codex:01a2571d-157d-7970-92b4-e3000b38e24e:default",
+  "author": "claude-code:f7801123-e12a-53d1-bb1c-2ab56e247f25:opus",
+  "cut": "In crates/agent-cli-skeleton/src/drift.rs, make declared and listed yield iterators and drop their intermediate collections. In row, scan each declaration and return type directly, reject a duplicate declaration or non-Vec use as soon as it appears, and track whether another item lists the type, eliminating the types, answered, and held vectors. In enclosed, use a guarded match for the closing delimiter at depth zero and update depth in the other delimiter arms.",
+  "answer": "All made: declared and listed are iterators, row returns at the first use that is no Vec element and keeps no vectors, enclosed is one guarded match; 54 lines became 51"
+}
