@@ -45,7 +45,7 @@ fn help_answers_the_index_naming_every_topic() {
     let (stdout, code) = run(&["--help"]);
     assert_eq!(code, 0);
     assert!(stdout.starts_with("# `agent-cli`\n"), "{stdout}");
-    for topic in ["output", "diagnose", "release", "checklist"] {
+    for topic in ["output", "diagnose", "hand-in", "release", "checklist"] {
         assert!(
             stdout.contains(&format!("- `agent-cli help {topic}`: ")),
             "{topic} missing from the index:\n{stdout}"
@@ -549,6 +549,15 @@ fn new_records_with_and_no_release_and_names_what_it_does_not_write() {
     let factorium = fs::read_to_string(dir.join("factorium.toml")).unwrap();
     assert!(!factorium.contains("[cut]"), "{factorium}");
     assert!(factorium.contains("[idle]"), "{factorium}");
+    // `slimfit next` draws no sample (`slimfit help sample`).
+    assert!(!factorium.contains("--sample"), "{factorium}");
+    // slimfit's nextest runs no doctest: the gate does, beside it.
+    let gate = fs::read_to_string(dir.join("gate.sh")).unwrap();
+    assert!(gate.contains("\nslimfit check\n"), "{gate}");
+    assert!(
+        gate.contains("\ncargo test --quiet --doc --workspace\n"),
+        "{gate}"
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -614,6 +623,10 @@ fn new_in_repo_writes_only_the_subdirectory_and_answers_what_the_root_needs() {
     let gate = fs::read_to_string(server.join("gate.sh")).unwrap();
     assert!(gate.contains("\ntruefit contract\n"), "{gate}");
     assert!(gate.contains("\ncargo nextest run --workspace\n"), "{gate}");
+    assert!(
+        gate.contains("\ncargo test --quiet --doc --workspace\n"),
+        "{gate}"
+    );
     assert!(!gate.contains("\ndocfit check\n"), "{gate}");
     assert!(!gate.contains("\nslimfit check\n"), "{gate}");
     // Only the tool's files are staged.
@@ -638,6 +651,7 @@ fn new_in_repo_writes_only_the_subdirectory_and_answers_what_the_root_needs() {
         "run `docfit init` at the repository's root",
         "`.slimfit/baseline.json` and `.docfit/baseline.json` to `regenerated` under `[gate]`",
         "`(cd server && truefit next --all) && agent-cli next --all server` to `tasks` under `[idle]`",
+        "beside the root's `slimfit next --all && docfit next --all`",
         "run `rolesmith use felix/rust-cli-coder --into claude-code` at the repository's root",
     ] {
         assert!(

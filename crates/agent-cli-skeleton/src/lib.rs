@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 
 /// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
 /// raised whenever a template changes what a new tool gets.
-pub const VERSION: u32 = 18;
+pub const VERSION: u32 = 19;
 
 /// The longest name a tool may have.
 pub const MAX_NAME: usize = 40;
@@ -908,7 +908,7 @@ fn in_repo(tool: &Name, at: &str) -> Vec<Finding> {
         finding(
             format!("factorium.toml, the repository root's, finds no debt of {at}"),
             format!(
-                "add `(cd {at} && truefit next --all) && agent-cli next --all {at}` to `tasks` under `[idle]` in factorium.toml at the repository's root, beside the root's `slimfit next --all --sample 5 && docfit next --all`"
+                "add `(cd {at} && truefit next --all) && agent-cli next --all {at}` to `tasks` under `[idle]` in factorium.toml at the repository's root, beside the root's `slimfit next --all && docfit next --all`"
             ),
         ),
         finding(
