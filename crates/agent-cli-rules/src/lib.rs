@@ -122,6 +122,7 @@ topics! {
     Tests "tests" common rust,
     Diagnose "diagnose" common rust,
     Gate "gate" common rust,
+    HandIn "hand-in" common rust,
     Release "release" rust,
     Words "words" common,
     Checklist "checklist" common rust,

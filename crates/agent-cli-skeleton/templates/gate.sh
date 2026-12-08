@@ -64,6 +64,9 @@ slimfit check
 # slimfit runs these tests again there, measured against its baseline.
 cargo nextest run --workspace
 # {{/in_repo}}
+
+# The doctests, which nextest does not run.
+cargo test --quiet --doc --workspace
 # {{#serve}}
 
 # The three builds of the one binary: all-in-one and the client, which links

@@ -3,8 +3,8 @@
 [gate]
 fast = "./gate.sh"
 # Set as `agent-cli help gate` says: about twice what `./gate.sh` takes cold,
-# timed at the load this host's gates run at. Write the load and the times
-# measured here.
+# timed at the load this host's gates run at, and never under the floor it
+# gives. Write the load and the times measured here.
 fast_limit = 600
 # Records a command rewrites whole: on a merge conflict take either side and
 # run it again.
@@ -27,6 +27,6 @@ limit = 2700
 # What finds debt, not regressions: each fit files its tasks as issues here,
 # and agent-cli the tool's drift from the rules.
 [idle]
-tasks = "slimfit --version && truefit --version && docfit --version && agent-cli --version && slimfit next --all --sample 5 && truefit next --all && docfit next --all && agent-cli next --all"
+tasks = "slimfit --version && truefit --version && docfit --version && agent-cli --version && slimfit next --all && truefit next --all && docfit next --all && agent-cli next --all"
 every = 86400
 limit = 3600
