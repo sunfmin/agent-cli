@@ -3,7 +3,8 @@
 # check and its builds take the all-in-one build, every feature of the binary
 # crate, and for a tool with `serve` the universal binary is refused unless
 # its --help lists `<name> serve`, as a default-features build does not.
-# Nothing is fetched or built.
+# Then its cut, with a stand-in gh: which of the tap's runs it runs again, and
+# what it undoes. Nothing is fetched or built.
 set -eu
 root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
@@ -129,4 +130,229 @@ release DEFAULT_ONLY= serves "$tmp/out-dir/demo" && fail "serves took a default-
 # A tool without `serve` has nothing more to list.
 tool '"db"'
 release DEFAULT_ONLY= serves "$tmp/out-dir/demo" || fail "serves refused a tool without serve"
+
+# The cut, against a git origin of its own and a stand-in gh that answers as
+# GitHub does and applies --jq with jq. $GH/plan names how each dispatched run
+# goes, a line a run, the last line again for every run after it:
+#   ok      its step runs, and it ends green 195s after its dispatch
+#   red     its step fails, 60s after
+#   lost    GitHub gives it no runner, and fails it 903s after, as it does
+#   stopped someone cancels it in the queue, 60s after
+#   nojobs  its workflow does not start, so it has no job
+# Time is $GH/clock: `sleep` moves it and `date +%s` reads it, so a cut waits
+# its real limits in no time.
+cat >"$tmp/bin/gh" <<'MOCK'
+#!/bin/sh
+echo "gh $*" >>"$LOG"
+jq= last=
+for a in "$@"; do
+    [ "$last" = --jq ] && jq=$a
+    last=$a
+done
+answer() { if [ -n "$jq" ]; then jq -r "$jq"; else cat; fi; }
+now=$(cat "$GH/clock")
+runs=$(ls "$GH/runs" | sort -n)
+# of <run>: its kind, and its status and conclusion now.
+of() {
+    read -r kind at <"$GH/runs/$1"
+    case $kind in
+    ok) ends=195 conclusion=success ;;
+    red) ends=60 conclusion=failure ;;
+    lost) ends=903 conclusion=failure ;;
+    stopped) ends=60 conclusion=cancelled ;;
+    nojobs) ends=0 conclusion=startup_failure ;;
+    esac
+    status=completed
+    [ $((now - at)) -ge "$ends" ] || status=queued conclusion=
+}
+case "$1 $2" in
+"release view" | "release upload" | "run cancel") ;;
+"workflow run")
+    n=$(($(echo "$runs" | grep -c .) + 1))
+    kind=$(sed -n "${n}p" "$GH/plan")
+    echo "${kind:-$(tail -n1 "$GH/plan")} $now" >"$GH/runs/$n"
+    ;;
+"run list")
+    for r in $runs; do echo "{\"databaseId\": $r, \"displayTitle\": \"demo v1.2.3\"}"; done | jq -s . | answer
+    ;;
+"run view")
+    of "$3"
+    case " $* " in
+    *" --log-failed "*) [ "$kind" != red ] || echo "the failed step's log" ;;
+    *) echo "{\"status\": \"$status\", \"conclusion\": \"$conclusion\"}" | answer ;;
+    esac
+    ;;
+"api repos/sunfmin/homebrew-tap/actions/runs/"*)
+    # The first read of a run's jobs fails, as GitHub's API at times does.
+    [ -f "$GH/read" ] || { : >"$GH/read"; echo "HTTP 502" >&2; exit 1; }
+    r=${2%/jobs}
+    r=${r##*/}
+    of "$r"
+    case $kind in
+    nojobs) echo '{"jobs": []}' ;;
+    lost | stopped) echo "{\"jobs\": [{\"id\": 90$r, \"conclusion\": \"cancelled\", \"steps\": [], \"runner_id\": 0, \"runner_name\": \"\"}]}" ;;
+    *) echo "{\"jobs\": [{\"id\": 90$r, \"conclusion\": \"$conclusion\", \"steps\": [{\"name\": \"Build\"}], \"runner_id\": 7, \"runner_name\": \"GitHub Actions 7\"}]}" ;;
+    esac | answer
+    ;;
+"api repos/sunfmin/homebrew-tap/check-runs/90"*)
+    r=${2%/annotations}
+    of "${r##*/90}"
+    case $kind in
+    lost) echo '[{"annotation_level": "failure", "message": "The job was not acquired by Runner of type hosted even after multiple attempts"}]' ;;
+    red) echo '[{"annotation_level": "failure", "message": "Process completed with exit code 1."}]' ;;
+    *) echo '[]' ;;
+    esac | answer
+    ;;
+"api repos/sunfmin/homebrew-tap/contents/Formula/demo.rb")
+    printf '  version "1.2.3"\n    url "https://tap/macos.tar.gz"\n    sha256 "%s"\n' \
+        "$(shasum -a 256 "$GH/macos.tar.gz" | cut -d' ' -f1)"
+    ;;
+"repo clone") git clone --quiet "$GH/bucket.git" "$4" ;;
+*)
+    echo "the stand-in gh has no: $*" >&2
+    exit 1
+    ;;
+esac
+MOCK
+cat >"$tmp/bin/sleep" <<'MOCK'
+#!/bin/sh
+echo $(($(cat "$GH/clock") + $1)) >"$GH/clock"
+MOCK
+cat >"$tmp/bin/date" <<'MOCK'
+#!/bin/sh
+cat "$GH/clock"
+MOCK
+# The Linux and Windows builds, as `file` says them, and their archives; the
+# published macOS archive, signed.
+cat >"$tmp/bin/file" <<'MOCK'
+#!/bin/sh
+case "$2" in
+*aarch64-unknown-linux*) echo "ELF 64-bit LSB executable, ARM aarch64, statically linked" ;;
+*x86_64-unknown-linux*) echo "ELF 64-bit LSB executable, x86-64, statically linked" ;;
+*windows*) echo "PE32+ executable (console) x86-64" ;;
+*) echo "Mach-O universal binary" ;;
+esac
+MOCK
+# The stand-in cargo writes only what `build` builds, so the cross builds'
+# binaries are there before.
+for t in aarch64-unknown-linux-musl x86_64-unknown-linux-musl; do
+    mkdir -p "$repo/target/$t/release"
+    echo linux >"$repo/target/$t/release/demo"
+done
+mkdir -p "$repo/target/x86_64-pc-windows-msvc/release"
+echo windows >"$repo/target/x86_64-pc-windows-msvc/release/demo.exe"
+cat >"$tmp/bin/zip" <<'MOCK'
+#!/bin/sh
+echo zipped >"$2"
+MOCK
+cat >"$tmp/bin/curl" <<'MOCK'
+#!/bin/sh
+while [ "$1" != -o ]; do shift; done
+cp "$GH/macos.tar.gz" "$2"
+MOCK
+cat >"$tmp/bin/codesign" <<'MOCK'
+#!/bin/sh
+[ "$1" = -dv ] || exit 0
+printf 'Authority=Developer ID Application: A Person (ABCDE12345)\nTeamIdentifier=ABCDE12345\n' >&2
+MOCK
+chmod +x "$tmp/bin"/*
+
+# Git reads no config but this one; origin logs each push.
+cat >"$tmp/home/.gitconfig" <<'CONFIG'
+[user]
+    name = demo
+    email = demo@example.invalid
+[init]
+    defaultBranch = main
+CONFIG
+export GIT_CONFIG_GLOBAL="$tmp/home/.gitconfig" GIT_CONFIG_NOSYSTEM=1
+git init --quiet --bare "$tmp/origin.git"
+cat >"$tmp/origin.git/hooks/post-receive" <<'HOOK'
+#!/bin/sh
+while read -r old new ref; do
+    case "$new" in *[!0]*) echo "pushed $ref" ;; *) echo "took away $ref" ;; esac >>"$LOG"
+done
+HOOK
+chmod +x "$tmp/origin.git/hooks/post-receive"
+git -C "$repo" init --quiet
+git -C "$repo" add packaging crates Cargo.toml
+git -C "$repo" commit --quiet -m demo
+git -C "$repo" remote add origin "$tmp/origin.git"
+
+# cut_demo <RELEASE_WAIT_LIMIT, or nothing for the default> <kind of run>...:
+# `release.sh cut v1.2.3`, its runs going as the kinds say.
+GH=$tmp/gh
+# A poll of a minute, not 15s: fewer stand-ins run.
+export GH RELEASE_POLL=60
+cut_demo() {
+    wait=$1
+    shift
+    rm -rf "$GH"
+    mkdir -p "$GH/runs"
+    echo 1000 >"$GH/clock"
+    printf '%s\n' "$@" >"$GH/plan"
+    echo macos >"$GH/demo"
+    tar -czf "$GH/macos.tar.gz" -C "$GH" demo
+    git init --quiet --bare "$GH/bucket.git"
+    release RELEASE_WAIT_LIMIT="$wait" cut v1.2.3
+}
+# logged <n> <pattern> <what>: the log holds <n> lines of <pattern>.
+logged() {
+    found=$(grep -c -- "$2" "$tmp/log") || true
+    [ "$found" = "$1" ] || fail "$3: $found, not $1"
+}
+# undone: origin has no tag left, pushed once and taken away after.
+undone() {
+    logged 1 '^pushed refs/tags/v1.2.3$' "the tag's pushes"
+    logged 1 '^took away refs/tags/v1.2.3$' "the times the tag was taken away"
+}
+NO_RUNNER='The job was not acquired by Runner of type hosted'
+
+# Two runs GitHub never gave a runner, then a green one, fit in the default
+# limit: one build, one tag push, and the reason said.
+cut_demo '' lost lost ok || fail "the cut failed though its third run was green"
+logged 3 '^gh workflow run ' "dispatches after two lost runs"
+logged 2 '^cargo build ' "macOS slices built"
+logged 2 '^cargo zigbuild ' "Linux builds"
+logged 1 '^gh release upload ' "uploads of the archives"
+logged 0 '^gh run cancel ' "cancelled runs"
+undone
+grep -q "$NO_RUNNER" "$tmp/out" || fail "the cut did not say why it repeated the run"
+grep -q '^release: demo v1.2.3 is published' "$tmp/out" || fail "the cut did not say it published"
+
+# A run whose step failed is red at once, with its log and its annotations.
+cut_demo '' red ok && fail "the cut passed a run whose step failed"
+logged 1 '^gh workflow run ' "dispatches after a failed step"
+logged 0 '^gh run cancel ' "cancelled runs"
+undone
+grep -q "the failed step's log" "$tmp/out" || fail "the cut did not print the failed log"
+grep -q 'Process completed with exit code 1' "$tmp/out" || fail "the cut did not print the annotations"
+
+# A run someone cancelled in the queue, or whose workflow did not start, had
+# no runner either, and is not repeated.
+for kind in stopped nojobs; do
+    cut_demo '' "$kind" ok && fail "the cut passed a run that was $kind"
+    logged 1 '^gh workflow run ' "dispatches after a run that was $kind"
+    undone
+done
+
+# Runs never given a runner: the cut ends within its limit, naming why, and
+# cancels the run still queued before it takes the tag away.
+cut_demo '' lost && fail "the cut passed with no run ever started"
+[ "$(cat "$GH/clock")" -le 3460 ] || fail "the cut waited past its 2400s and a poll"
+logged 3 '^gh workflow run ' "dispatches within the limit"
+logged 1 '^gh run cancel 3 ' "cancels of the run still queued"
+undone
+[ "$(grep -n '^gh run cancel ' "$tmp/log" | cut -d: -f1)" -lt "$(grep -n '^took away ' "$tmp/log" | cut -d: -f1)" ] ||
+    fail "the tag was taken away before the run was cancelled"
+grep -q "still 'queued ' after 2400s: .*; GitHub gave no runner to run 1 2$" "$tmp/out" ||
+    fail "the cut did not name the reason it gave up"
+
+# A lost run that ends past the limit is not repeated, and has nothing to cancel.
+cut_demo 905 lost && fail "the cut passed with its one run lost"
+logged 1 '^gh workflow run ' "dispatches with the limit up"
+logged 0 '^gh run cancel ' "cancels of a run that has ended"
+undone
+grep -q "ended 'completed failure'; GitHub gave no runner to run 1$" "$tmp/out" ||
+    fail "the cut did not name the reason it gave up"
 exit 0
