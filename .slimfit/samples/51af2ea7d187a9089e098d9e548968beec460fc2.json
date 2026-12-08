@@ -1,0 +1,29 @@
+{
+  "tip": "51af2ea7d187a9089e098d9e548968beec460fc2",
+  "from": "9ddb83c6652e6c86a1df62b687548eee7cf5788f",
+  "pool": 23,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:529:5: replace answers_changed -> bool with false",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:537:20: delete ! in answers_changed",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:584:61: replace && with || in field_types",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:578:19: replace == with != in field_types",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:584:64: delete ! in field_types",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

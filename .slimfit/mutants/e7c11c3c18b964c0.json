@@ -1,0 +1,22 @@
+{
+  "tree": "51af2ea7d187a9089e098d9e548968beec460fc2+b841c0fcb49865ce",
+  "picker": "codex:01a255df-7593-7a83-852a-b6e502ba5a88:default",
+  "author": "claude-code:d55db4d8-6ef7-5dad-a806-ebbf9286f12a:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:551:38: replace && with || in declared_no_bool",
+        "why": "The comparison fixture changes the final segment, so it can pass even if the path guard wrongly accepts an expression like w.get().changed.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:536:13: replace || with && in answers_changed",
+        "why": "The field fixtures leave open whether standalone .len() and .count() values are still excluded as counts.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 47
+}
