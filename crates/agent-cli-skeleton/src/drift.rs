@@ -2083,9 +2083,11 @@ mod tests {
             assert_eq!(writing(declared, field, None).len(), 2, "{declared}");
         }
         // Nor is an expression of such a field shown to be a number.
-        let compared = field.replace("w.new.changed", "w.new.changed > 0");
         let counted = "pub struct New { pub changed: u64 }\n";
-        assert_eq!(writing(counted, &compared, None).len(), 2);
+        for compared in ["w.new.changed > 0", "old.changed != w.new.changed"] {
+            let source = field.replace("w.new.changed", compared);
+            assert_eq!(writing(counted, &source, None).len(), 2, "{compared}");
+        }
     }
 
     /// What `new` writes, on every store and with every capability, keeps
