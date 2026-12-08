@@ -1,0 +1,40 @@
+{
+  "tree": "cd1a44733e2d2f690f416abb4231c486ed520579+d5ff9768f20c063c",
+  "picker": "codex:01a256dc-0448-7fd2-9805-f05aae47c8f1:default",
+  "author": "claude-code:1c41d363-cc61-5168-8eab-f01c0838a792:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:211:65: replace == with != in survey",
+        "why": "The pin-edit cases check that recognized root bodies are rewritten, leaving room for an unrelated edit under the root header to be accepted too.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:245:56: replace != with == in survey",
+        "why": "The new tests find the root by path, so they can pass with the root moved behind every member in the survey result.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:449:59: replace && with || in align",
+        "why": "The positive fixture can pass even if an unrelated addition or an unchanged inheritance line in diff context triggers the upgrade hint.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:451:55: replace && with || in align",
+        "why": "The fixture exercises a member manifest that adds inheritance, leaving the case of a member manifest with no such addition unchecked.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:1048:26: replace match guard path == align::ROOT with false in skeleton",
+        "why": "The root regression counts the doctor finding, so the generic stale-file message can pass without explaining the dependency mismatch.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 83
+}
