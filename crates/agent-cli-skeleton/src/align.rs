@@ -586,29 +586,18 @@ mod tests {
                 .unwrap()
                 .files
         };
-        let core = |files: Vec<File>, edit: &dyn Fn(&str) -> String| -> Vec<File> {
-            files
-                .into_iter()
-                .map(|file| match file.path.as_str() {
-                    "crates/demo-core/Cargo.toml" => File {
-                        contents: edit(&generated::state(&file.contents).1),
-                        ..file
-                    },
-                    // Its own too: it derives no schema.
-                    "crates/demo-core/src/lib.rs" => File {
-                        contents: String::from("pub struct Entry;\n"),
-                        ..file
-                    },
-                    _ => file,
-                })
-                .collect()
-        };
-        let root = |files: &[File]| {
-            let root = files.iter().find(|f| f.path == "Cargo.toml").unwrap();
-            root.contents.clone()
-        };
+        fn at<'f>(files: &'f mut [File], path: &str) -> &'f mut String {
+            let file = files.iter_mut().find(|f| f.path == path);
+            &mut file.unwrap().contents
+        }
+        let root = |files: &[File]| at(&mut files.to_vec(), "Cargo.toml").clone();
+        let core = "crates/demo-core/Cargo.toml";
         let taking = "schemars.workspace = true\n";
-        let untaken = core(made(&older), &|text| text.replace(taking, ""));
+        let mut untaken = made(&older);
+        let manifest = at(&mut untaken, core);
+        *manifest = generated::state(manifest).1.replace(taking, "");
+        // Its own too: it derives no schema.
+        *at(&mut untaken, "crates/demo-core/src/lib.rs") = String::from("pub struct Entry;\n");
         let upgraded = |files: &[File]| {
             let plan = align(&Written(files), None, &pins, &Lacking).unwrap();
             assert!(plan.findings.is_empty(), "{:?}", plan.findings);
@@ -626,16 +615,15 @@ mod tests {
         // without: the skeleton's still.
         for files in [&untaken, &now] {
             let mut set = files.clone();
-            for file in set.iter_mut().filter(|f| f.path == "Cargo.toml") {
-                file.contents = file
-                    .contents
-                    .replace(MADE_AT, SET_TO)
-                    .replace(&pins.agent_cli, SET_TO);
-                assert_eq!(generated::state(&file.contents).0, generated::State::Edited);
-            }
+            let pinned = at(&mut set, "Cargo.toml");
+            *pinned = pinned
+                .replace(MADE_AT, SET_TO)
+                .replace(&pins.agent_cli, SET_TO);
+            assert_eq!(generated::state(pinned).0, generated::State::Edited);
             assert_eq!(root(&upgraded(&set)), root(&now));
         }
-        let again = core(now, &|text| format!("{text}\n[dev-dependencies]\n{taking}"));
+        let mut again = now;
+        at(&mut again, core).push_str(&format!("\n[dev-dependencies]\n{taking}"));
         assert_eq!(root_findings(&again, &pins).len(), 1);
         assert_eq!(root(&upgraded(&again)), full);
     }

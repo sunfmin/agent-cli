@@ -190,17 +190,14 @@ pub fn inherited(manifest: &str) -> Vec<String> {
             taken.push(String::from(name.trim_matches('"')));
         }
     }
-    let mut table = None;
-    for line in manifest.lines().map(str::trim) {
-        if line.starts_with('[') {
-            table = line
-                .split_once("dependencies.")
-                .and_then(|(_, rest)| rest.split_once(']'))
-                .map(|(name, _)| name.trim_matches('"'));
-        } else if let Some(name) = table
-            && line.starts_with("workspace")
+    for header in manifest.lines().map(str::trim) {
+        if header.starts_with('[')
+            && let Some((_, name)) = header.split_once("dependencies.")
+            && entries(manifest, |section| section == header)
+                .iter()
+                .any(|(key, _)| *key == "workspace")
         {
-            taken.push(String::from(name));
+            taken.push(String::from(name.trim_matches(['"', ']'])));
         }
     }
     taken
