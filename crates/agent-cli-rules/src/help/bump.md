@@ -11,15 +11,30 @@ Nothing here needs a checkout of agent-cli: cargo's clone holds both commits, an
 
 ## The steps
 
-1. Have the cut installed: `agent-cli --version` names it, else `brew upgrade sunfmin/tap/agent-cli`. `upgrade` writes, and `doctor` holds the tool to, the commit the installed binary was built from, so an older one gives the wrong commit.
+1. Have the cut installed: `agent-cli --version` names it, else `brew upgrade sunfmin/tap/agent-cli`. `upgrade` writes, and `doctor` holds the tool to, the commit the installed binary was built from, so any other gives the wrong commit. When the installed one is newer than the cut asked for, the pin still goes to the cut's commit: run the cut's own binary in steps 2 and 6, as "A cut older than the installed one" below says.
 2. Move the pin:
    - A tool whose `agent-cli.toml` records a `skeleton`: `agent-cli upgrade`, which writes each manifest still the skeleton's, pins and header both, and answers what the tool's own files need. Edit no pin under a header by hand.
    - A tool made by hand, which `upgrade` refuses `no_skeleton`, and each manifest `upgrade` answers as the tool's own: set `rev` to the full commit on every line that pins agent-help or agent-cli-runtime, all to the same one.
 3. Move the lock file: `cargo update --workspace`, with or without agent-cli-runtime. It fetches the commit. Between two commits whose libraries do not differ, it was seen to change only the `source` lines of agent-cli's crates; `cargo update -p agent-help` was seen to also move unrelated packages to another version of a dependency, which its output does not name and `git diff Cargo.lock` shows.
 4. Read what changed in the libraries, below. No change: no code of the tool's to adapt to them.
 5. For a released tool whose `packaging/release.sh` is its own, read what changed in the release, below, and take each behaviour it lacks into that script.
-6. `agent-cli doctor`: a `pin` finding is a manifest step 2 missed; do the fix of each finding the bump brought. One that is wrong about the tool is agent-cli's to fix: report it there, with the finding and the code it misreads.
+6. `agent-cli doctor`, the cut's, until it answers no finding the bump brought: a `pin` finding is a manifest step 2 missed; do the fix of each. One that is wrong about the tool is agent-cli's to fix: report it there, with the finding and the code it misreads.
 7. Run the checks of [hand-in](help:hand-in): the compiler names each call of the libraries that changed.
+
+## A cut older than the installed one
+
+`brew upgrade` only goes forward, so take the cut's binary from its release, beside the installed one, which stays as it is. With `v` the cut's version and `p` this machine's platform, `macos-universal`, `linux-arm64` or `linux-x86_64`, this checks the archive against the sha256 the tap's formula gave at that version, and prints `agent-cli <version>`:
+
+```sh
+v=<version> p=<platform>
+f=agent-cli-$v-$p.tar.gz cut=$(mktemp -d) tap=$(brew --repository sunfmin/tap)
+at=$(git -C "$tap" log -1 --format=%H --grep="^agent-cli $v\$")
+sum=$(git -C "$tap" show "$at:Formula/agent-cli.rb" | grep -A1 "/$f\"" | sed -n 's/.*sha256 "\(.*\)".*/\1/p')
+curl -fsSL -o "$cut/$f" "https://github.com/sunfmin/homebrew-tap/releases/download/agent-cli-v$v/$f" &&
+  echo "$sum  $cut/$f" | shasum -a 256 -c - && tar -xzf "$cut/$f" -C "$cut" && "$cut/agent-cli" --version
+```
+
+Then step 2 is `"$cut/agent-cli" upgrade` and step 6 `"$cut/agent-cli" doctor`, in the same shell, or by the path the check printed. The bump is held to that `doctor`, not the installed one's: what only the installed one finds comes from a later cut, and is the next bump's.
 
 ## What changed between two pins
 
