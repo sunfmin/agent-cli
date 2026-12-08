@@ -1,0 +1,36 @@
+Moving a tool to a newer agent-cli: what can reach the tool, the commands in order, and how to read what changed between two pins.
+
+Nothing here needs a checkout of agent-cli: cargo's clone holds both commits, and the installed binary holds the rules and the skeleton.
+
+## What reaches a tool
+
+- **Its libraries**, at the commit its manifests pin: agent-help, with `agent-help-derive`, and, for a tool that takes it, agent-cli-runtime, with `agent-cli-runtime-pure`. Only a change to these crates' sources can change how the tool builds or runs.
+- **The rules and the skeleton**, through the installed `agent-cli`: `agent-cli upgrade` writes the skeleton's files, and `agent-cli doctor` names the drift it can read from the new rules, each with its fix.
+- Nothing else. A landing that changes agent-cli's own tests, gate, records of mutants, decision records or release leaves the tool nothing to adapt: move the pin and say so in the commit.
+
+## The steps
+
+1. Have the cut installed: `agent-cli --version` names it, else `brew upgrade sunfmin/tap/agent-cli`. `upgrade` writes, and `doctor` holds the tool to, the commit the installed binary was built from, so an older one gives the wrong commit.
+2. Move the pin:
+   - A tool whose `agent-cli.toml` records a `skeleton`: `agent-cli upgrade`, which writes each manifest still the skeleton's, pins and header both, and answers what the tool's own files need. Edit no pin under a header by hand.
+   - A tool made by hand, which `upgrade` refuses `no_skeleton`, and each manifest `upgrade` answers as the tool's own: set `rev` to the full commit on every line that pins agent-help or agent-cli-runtime, all to the same one.
+3. Move the lock file: `cargo update -p agent-help`, with `-p agent-cli-runtime` where the tool takes it. It fetches the commit, and moves no other dependency the new one does not need.
+4. Read what changed in the libraries, below. No change: no code of the tool's to adapt to them.
+5. `agent-cli doctor`: a `pin` finding is a manifest step 2 missed; do the fix of each finding the bump brought. One that is wrong about the tool is agent-cli's to fix: report it there, with the finding and the code it misreads.
+6. Run the checks of [hand-in](help:hand-in): the compiler names each call of the libraries that changed.
+
+## What changed between two pins
+
+Cargo keeps a clone of agent-cli with its history, there once step 3 has fetched the new commit. With `old` and `new` the two full commits, this prints the library files that differ, and nothing when none does:
+
+```sh
+old=<commit> new=<commit>
+for d in "${CARGO_HOME:-$HOME/.cargo}"/git/db/agent-cli-*; do
+  git -C "$d" cat-file -e "$new" 2>/dev/null || continue
+  git -C "$d" diff --stat "$old" "$new" -- 'crates/agent-help*/*' 'crates/agent-cli-runtime*/*' ':!*/tests/*'
+  break
+done
+```
+
+- Without `--stat` it is the change itself; `git -C "$d" log --first-parent --oneline "$old..$new"` lists the landings, one line each.
+- The rules that changed are the same `diff` of `'crates/agent-cli-rules/src/help/*'`: a generator for another language, which pins the rules that hold in any language, reads `'crates/agent-cli-rules/src/help/common/*'`.

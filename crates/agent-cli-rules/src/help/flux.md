@@ -6,6 +6,10 @@ The prover is Flux, and a pure crate opts in with `[package.metadata.flux]`: the
 - `str::len` has no Flux spec: bound a text by a type refined by its length (`#[flux_rs::refined_by(len: int)]`, an invariant on `len`, and a `usize[len]` field beside the text).
 - What Flux cannot say, say with `proptest`.
 
+### A tool not on Flux yet
+
+It needs four things, each as the skeleton writes it ("To read the skeleton" in `agent-cli new --help`): a pure crate with `[package.metadata.flux]`, `enabled = true` and `check-overflow = "strict"`; `flux-rs`, `flux-core` and `flux-alloc` among its dependencies, pinned as below; `verify.sh` at the root, which finds each such crate itself; and in `gate.sh`, `./verify.sh --gate` before the tests. `doctor`'s `flux` asks for the crate and `verify.sh`, and its `refinement` for a decision of the tool's own refined in the crate.
+
 ### When a function does not verify
 
 - Never add `#[flux::trusted]`, `#[flux::ignore]` or their equivalents, never hide code behind `cfg(not(flux))`, and never edit `gate.sh` or `verify.sh` to accept a non-zero count: `verify.sh --gate` refuses it, but for `#[cfg_attr(not(flux), derive(schemars::JsonSchema))]`, whose generated code unwraps a JSON literal Flux cannot prove and which the crate itself never calls.

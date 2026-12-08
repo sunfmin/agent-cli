@@ -9,4 +9,14 @@ The generator is agent-cli: its `new`, `add`, `upgrade`, `doctor` and `next` are
 - Its `operators` feature is `operator::Operators`, which issues and revokes operators' credentials, checks each command against the role it declares, plans an irreversible one before it runs, masks the personal fields of every answer and appends every write and every reveal to the audit, `operator::Guard`, the authenticator that verifies a credential, and `operator::OperatorCommand`, the `operator` command ([operators](help:operators)); `operator-command` builds the command, its answers and the client's `operator::headers` alone, for a client build.
 - Its `support` feature is `support::Support`, which keeps users' feedback as tickets and their inbox, answers the `support` command, and calls the tool's `support::Push` inside a reply's transaction ([support](help:support)); `support-command` builds `support::SupportCommand` and its answers alone, for a client build.
 - Its `input` feature is `input::read`, the one reader of another command's answer ([compose](help:compose)), which the skeleton takes with `db`.
-- What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`. `cargo doc -p agent-cli-runtime` says how; its `tests/bin/notes.rs` is a tool wired to it.
+- What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`.
+
+### The libraries' API
+
+Each topic's Rust part names the types and calls its capability takes. The rest, each signature and what it refuses, is in the doc comments of the libraries' sources, which cargo holds at the commit the tool pins; a checkout of agent-cli may be at another. In the tool's repository, this prints where they are:
+
+```sh
+cargo metadata --format-version 1 | jq -r '.packages[] | select(.name | test("^agent-(help|cli-runtime)")) | .manifest_path'
+```
+
+Beside each `Cargo.toml`, `src/lib.rs` opens with the crate's parts, one module each. agent-cli-runtime's `Cargo.toml` says what each feature brings, and its `tests/bin/notes.rs` is a tool wired to it; agent-help's `examples/plans.rs` is one wired to agent-help.
