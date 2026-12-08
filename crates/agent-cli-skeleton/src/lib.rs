@@ -194,6 +194,11 @@ const TEMPLATES: [(&str, &str, &str, Mode); 22] = templates![
     ),
 ];
 
+/// The skill `new` writes, its tool named `<tool>`, as the manual shows it.
+pub fn skill() -> String {
+    include_str!("../templates/skill/SKILL.md").replace("{{name}}", "<tool>")
+}
+
 /// Why `agent-cli new` refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, agent_help::Help)]
 #[serde(rename_all = "snake_case")]

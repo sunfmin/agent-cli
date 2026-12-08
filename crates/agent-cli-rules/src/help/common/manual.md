@@ -29,3 +29,9 @@ A tool whose help is not on the help library yet (a hand-written text of its own
 - The help library's `check` is the one test that keeps the manual whole: every command has text and a group, every placeholder and topic link names something, every topic opens with a sentence, none is named `all`, no shared flag is declared by hand, and no command takes more than {const:MAX_OPTIONS} options of its own, its field flags aside ([compose](help:compose)).
 - When a command changes, its help changes in the same commit.
 - Test it as a stranger: from `--help` and the command's `--help` alone, could an agent that never saw the tool run it?
+
+The whole `skills/<tool>/SKILL.md`, with `<tool>` the tool's name and the description the tool's own:
+
+```markdown
+{const:SKILL}
+```

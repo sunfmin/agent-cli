@@ -181,6 +181,7 @@ fn help() -> Help {
         .table::<agent_cli_skeleton::drift::Rule>("rule")
         .constant("SKELETON", agent_cli_skeleton::VERSION)
         .constant("MAX_NAME", agent_cli_skeleton::MAX_NAME)
+        .constant("SKILL", agent_cli_skeleton::skill().trim_end())
 }
 
 /// What the binary prints: Markdown help, or a command's one JSON object.

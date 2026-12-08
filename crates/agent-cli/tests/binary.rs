@@ -208,6 +208,11 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
     let main = fs::read_to_string(dir.join("crates/demo/src/main.rs")).unwrap();
     assert_eq!(main.lines().count(), 4, "the header, then three: {main}");
     assert!(main.contains("demo::main(std::env::args_os())"), "{main}");
+    // The skill is the one `agent-cli help manual` shows whole, named.
+    let skill = fs::read_to_string(dir.join("skills/demo/SKILL.md")).unwrap();
+    let (manual, _) = run(&["help", "manual"]);
+    let shown = format!("```markdown\n{}```\n", skill.replace("demo", "<tool>"));
+    assert!(manual.contains(&shown), "{shown}\nis not in:\n{manual}");
     // The release is this repo's own script, headed; the cut and the
     // formula are the tool's.
     let release = fs::read_to_string(dir.join("packaging/release.sh")).unwrap();
