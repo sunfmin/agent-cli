@@ -1,0 +1,28 @@
+{
+  "tree": "0ef08031ecfc1d624dba45a9c476d138bc73d3b8+d1fba762150c532c",
+  "picker": "codex:01a25723-3971-7dc2-87f9-889b5097e11c:default",
+  "author": "claude-code:20aa3ebb-b90a-59e4-b6f0-1b4ca9fed017:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:612:13: delete match arm '{' | '(' | '[' in enclosed",
+        "why": "The enum fixture mentions the row inside its first nested variant, so stopping at that variant's closing brace could go unnoticed when a later variant also uses the row.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:611:13: delete match arm '}' | ')' | ']' in enclosed",
+        "why": "The nested enum fixture ends at the enum, so it may miss the scanner carrying nesting depth past the enum and reading a following function's local row use as an enum field.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:610:32: replace match guard depth == 0 with false in enclosed",
+        "why": "The fixtures may miss a flat struct absorbing a following function's local type annotation and treating it as a field that holds the row directly.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 73
+}

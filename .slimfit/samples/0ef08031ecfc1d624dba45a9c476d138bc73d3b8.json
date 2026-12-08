@@ -1,0 +1,29 @@
+{
+  "tip": "0ef08031ecfc1d624dba45a9c476d138bc73d3b8",
+  "from": "491d839f55a4d7e42941a50c586e830614635388",
+  "pool": 32,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:571:5: replace field_types -> Vec<&'a str> with vec![\"xyzzy\"]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:492:23: replace > with >= in state",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:610:38: replace == with != in enclosed",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:607:5: replace enclosed -> &str with \"\"",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:645:52: delete ! in row",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
