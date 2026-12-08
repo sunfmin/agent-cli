@@ -1,0 +1,7 @@
+{
+  "tree": "df3b57dc294b036c2e77f9c881b9d92761c770b5+d1fba762150c532c",
+  "picker": "codex:01a25384-4d2f-7f53-8e4b-99d75de2aa09:default",
+  "author": "claude-code:e058ee00-dd38-596c-bd12-4325200dc577:opus",
+  "none": "Both candidates replace all in-repo findings, so either buildable replacement would fail the binary test that requires the updated root idle-task guidance.",
+  "added_lines": 3
+}
