@@ -10,6 +10,8 @@ How every command-line tool (CLI) is built here: in Rust, read first by an AI ag
 
 An agent knows a tool by three things: its `--help`, its stdout, its exit code. Those are the interface, and every rule in this manual exists to make them trustworthy. Each topic below is one part of the rules: run `agent-cli help <topic>` for one, or `agent-cli help all` for every one, in the order to read them, before you design or change a tool. A new tool starts from `agent-cli new`: run `agent-cli new --help` first.
 
+What you would open agent-cli's repository for is here: moving a tool's pin, and what changed between two, [bump](help:bump); a file of the skeleton as it is written, "To read the skeleton" in `agent-cli new --help`; the libraries' API at the commit a tool pins, "The libraries' API" in [capabilities](help:capabilities); what `doctor` reads for each rule, `agent-cli doctor --help` and [alignment](help:alignment).
+
 `agent-cli` answers its help in Markdown on stdout rather than as a JSON object: the one exception it makes to [the output contract](help:output). Every other command answers one JSON object. A failure is one JSON object, `{"error": "…"}`, and exit 1. Its skill is this whole manual, not a few lines sending the agent here, so an agent without the tool installed still has every rule.
 
 ## Usage
@@ -49,6 +51,8 @@ It may refuse, naming every fault at once, writing nothing, and exiting 1 with `
 With `--in-repo`, `--dir` is a subdirectory, missing or empty, of an existing git repository, such as a product repository's `server/`, and the tool is never released: `agent-cli.toml` records `release = false` and `in_repo = true`. What a repository has one of stays the root's: it writes no `factorium.toml`, `slimfit.toml` or `.github/workflows/gate.yml`, and runs no `git init`, `rolesmith use`, `docfit init` or `slimfit init`, since slimfit and docfit keep their configuration and baselines only at the root. Its `gate.sh` runs alone in `--dir`, with `truefit contract` and `cargo nextest run --workspace` in place of `docfit check` and `slimfit check`, which the root's gate runs once for the whole repository. It runs `truefit promise` in `--dir`, stages only `--dir`'s files, writes nothing outside `--dir`, and answers as findings what the root needs: the line its `gate.sh` runs, the suite of its `slimfit.toml`, `docfit init`, the baselines its `factorium.toml` regenerates and what its `[idle]` runs, and the role in its `rolesmith.toml`.
 
 `--with` writes each capability's code on agent-cli-runtime, pinned to the same commit, around a pattern to replace, each a finding naming the topic to follow: `db`, the migration steps of one table, `entry`, `add`, a write with `--dry-run` that appends its change, `get` and `db export`, reads that answer the store's cursor, `changes`, which answers the changes after one, `--follow` a stream, and a `doctor` that reads it; `postgres`, the same on Postgres in place of SQLite, for many servers sharing one database, `--db` its connection string, its write locking the table before it reads, `tests/postgres.sh`, agent-cli's own, which finds, starts and stops a throwaway cluster, a cluster of its own for each test, `.config/nextest.toml`, capping how many of them run at once, and a gate that says once when this machine lacks the Postgres it names; `serve`, `serve`, `help api`, `help openapi` and the binary's features `local`, `serve` and `remote`, whose client build, `--no-default-features --features remote`, has no store, and a gate that runs the tests against a server from it and from the all-in-one build; `jobs`, `fill`, a job of two checkpointed steps, and `job`; `stream`, `count`, which reads stdin. A kill midway leaves `--dir` as it was: the files are written beside it, then moved there whole.
+
+To read the skeleton (how it words its `gate.sh`, `verify.sh`, `packaging/release.sh` or `factorium.toml`, how it wires a capability into `handle` and the binary, and tests it), write one in a scratch directory with only the system's programs on `PATH`: `env PATH=/usr/bin:/bin "$(command -v agent-cli)" new demo --dir "$(mktemp -d)/demo" --with db,serve`. It writes every file in under a second, building nothing: the fits, rolesmith and brew are not found, each a finding to ignore there, and its Flux pin is this agent-cli's own. `written` lists the files; delete the directory once read.
 
 ##### Usage
 
@@ -284,6 +288,10 @@ The prover is Flux, and a pure crate opts in with `[package.metadata.flux]`: the
 - `str::len` has no Flux spec: bound a text by a type refined by its length (`#[flux_rs::refined_by(len: int)]`, an invariant on `len`, and a `usize[len]` field beside the text).
 - What Flux cannot say, say with `proptest`.
 
+##### A tool not on Flux yet
+
+It needs four things, each as the skeleton writes it ("To read the skeleton" in `agent-cli new --help`): a pure crate with `[package.metadata.flux]`, `enabled = true` and `check-overflow = "strict"`; `flux-rs`, `flux-core` and `flux-alloc` among its dependencies, pinned as below; `verify.sh` at the root, which finds each such crate itself; and in `gate.sh`, `./verify.sh --gate` before the tests. `doctor`'s `flux` asks for the crate and `verify.sh`, and its `refinement` for a decision of the tool's own refined in the crate.
+
 ##### When a function does not verify
 
 - Never add `#[flux::trusted]`, `#[flux::ignore]` or their equivalents, never hide code behind `cfg(not(flux))`, and never edit `gate.sh` or `verify.sh` to accept a non-zero count: `verify.sh --gate` refuses it, but for `#[cfg_attr(not(flux), derive(schemars::JsonSchema))]`, whose generated code unwraps a JSON literal Flux cannot prove and which the crate itself never calls.
@@ -399,6 +407,7 @@ A tool whose help is not on the help library yet (a hand-written text of its own
 - Help is written as doc comments: on a subcommand's clap struct or variant, a refusal code's enum variant, a topic's type. The command tree is clap's, and a table's entries are its enum's variants: a variant without help does not compile.
 - A test calling `Cli::command().debug_assert()` refuses a malformed command tree, which clap otherwise panics on only when a run reaches it.
 - A constant's value is given with `.constant()`, and the check is `agent_help::check`.
+- `skills/<tool>/SKILL.md` is written by hand, from the few lines `agent-cli new` writes: no test or command generates it. agent-cli's own skill, its whole manual, is the exception, made for an agent without the tool installed: do not copy how it is made.
 
 ### `agent-cli help state`
 
@@ -490,7 +499,17 @@ The generator is agent-cli: its `new`, `add`, `upgrade`, `doctor` and `next` are
 - Its `operators` feature is `operator::Operators`, which issues and revokes operators' credentials, checks each command against the role it declares, plans an irreversible one before it runs, masks the personal fields of every answer and appends every write and every reveal to the audit, `operator::Guard`, the authenticator that verifies a credential, and `operator::OperatorCommand`, the `operator` command ([operators](help:operators)); `operator-command` builds the command, its answers and the client's `operator::headers` alone, for a client build.
 - Its `support` feature is `support::Support`, which keeps users' feedback as tickets and their inbox, answers the `support` command, and calls the tool's `support::Push` inside a reply's transaction ([support](help:support)); `support-command` builds `support::SupportCommand` and its answers alone, for a client build.
 - Its `input` feature is `input::read`, the one reader of another command's answer ([compose](help:compose)), which the skeleton takes with `db`.
-- What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`. `cargo doc -p agent-cli-runtime` says how; its `tests/bin/notes.rs` is a tool wired to it.
+- What it decides is in `agent-cli-runtime-pure`, which Flux checks. Its refusals are one table, `agent_cli_runtime::Refusal`.
+
+##### The libraries' API
+
+Each topic's Rust part names the types and calls its capability takes. The rest, each signature and what it refuses, is in the doc comments of the libraries' sources, which cargo holds at the commit the tool pins; a checkout of agent-cli may be at another. In the tool's repository, this prints where they are:
+
+```sh
+cargo metadata --format-version 1 | jq -r '.packages[] | select(.name | test("^agent-(help|cli-runtime)")) | .manifest_path'
+```
+
+Beside each `Cargo.toml`, `src/lib.rs` opens with the crate's parts, one module each. agent-cli-runtime's `Cargo.toml` says what each feature brings, and its `tests/bin/notes.rs` is a tool wired to it; agent-help's `examples/plans.rs` is one wired to agent-help.
 
 ### `agent-cli help database`
 
@@ -557,10 +576,10 @@ The runtime's `postgres` is the same store on Postgres, each rule above held the
 #### In Rust
 
 - SQLite is `rusqlite`, its `bundled` feature. An immediate transaction is `TransactionBehavior::Immediate`.
-- A write appends its changes with `changes::Edit::of::<T>(kind, id, from, to)`, masked by the marks of `T`, then `transaction.append(&[edit])` (`changes::Log`, on either driver's transaction). A read takes the cursor with `Log::cursor`, the retention is `Log::retain`, and `changes::Changes` answers `changes`; the runtime's `db` and `postgres` features bring `stream` for `--follow`.
+- A write appends its changes with `changes::Edit::of::<T>(kind, id, from, to)`, masked by the marks of `T`, then `transaction.append(&[edit])` (`changes::Log`, on either driver's transaction). A read takes the cursor with `Log::cursor`, the retention is `Log::retain`, and `changes::Changes` answers `changes`, `Changes::new(name, db, STEPS)?.answer(command, events)`, or `Changes::postgres` with the same arguments; the runtime's `db` and `postgres` features bring `stream` for `--follow`.
 - A store of the tool's own mounts its `changes` as a variant `Changes` of its clap command enum (`#[derive(Subcommand)]`), `Changes { since, kind, limit, follow }`: `agent-cli doctor` reads that variant as mounted, as it reads `ChangesCommand` or `Changes::answer`, and the tool as having a store, so it reads each write: a function that commits a transaction (`.commit()?`) calls `.append(` in it, itself or through a function of its crate, as a log's append of its event does.
 - The tool's own tables are `Store::tables()`, the runtime's `Store::runtime_tables()`, and those a wipe empties, the tool's own and `changes`, `Store::wiped_tables()`, on either driver: a wipe deletes the rows of the last. A wipe appends no change: it empties `changes` too, and an append would write the user's data back into it; `doctor` reads a function that takes `wiped_tables()` and deletes rows as a wipe, no write lacking an append.
-- On Postgres, the store is `pg::Store`, its client the synchronous `postgres` crate, as the rest of the runtime is: a tool has no async runtime of its own. Its `--db <URL>` is the shared flag `agent_help::DbUrl` in place of `agent_help::Db`. A write's transaction is `store.client().transaction()`. Its jobs run with `jobs::Jobs::postgres`, and a test's cluster is `cluster::Cluster`.
+- On Postgres, the store is `pg::Store`, its client the synchronous `postgres` crate, as the rest of the runtime is: a tool has no async runtime of its own. Its `--db <URL>` is the shared flag `agent_help::DbUrl` in place of `agent_help::Db`. A write's transaction is `store.client().transaction()`. Its jobs run with `jobs::Jobs::postgres`, and a test's cluster is `cluster::Cluster`: `Cluster::start(script, name)`, `script` the path of `tests/postgres.sh` and `name` a short one, the test's own, `url()` its connection string, `stop()` to stop it midway; dropped, it is stopped and removed, and a start first removes those whose process was killed.
 - The Postgres script is `tests/postgres.sh`.
 - The test group is nextest's, in `.config/nextest.toml`.
 
@@ -715,6 +734,9 @@ A tool with `stream` has commands whose output is a stream: one JSON event per l
 #### In Rust
 
 - A stream's reader never calls `read_to_end`, and its client is not `ureq`, which sends a whole body before it reads. The runtime's `stream::Events` is the event sink, `stream::here` runs a stream on stdin and stdout, `stream::call` carries it to a server, and `Server::run_streams` serves it.
+- A stream command's `handle` takes `input: &mut dyn BufRead` and `events: &mut Events<'_>` beside its `Request`; `events.emit(&event)?` writes one `{"event": …}` line, flushed, and refuses `closed` once the reader is gone. It answers its `Answer`, which the runtime prints as the last line.
+- Locally, `stream::here(&mut input, &mut output, |input, events| handle(request, input, events))` answers the exit code. To a server, `stream::call::<Request, Answer>(server, path, &request, input, &mut output)` does, or `stream::call_with` with headers, such as a credential.
+- The server: `server.run_streams(&api, |request, input, events| …)`, or `run_streams_as` with the call first on a guarded one, answers every command, streams or not; the `Api` names which paths are streams, `.streams(&["/count", "/changes"])`.
 
 ### `agent-cli help sessions`
 
@@ -928,6 +950,45 @@ A tool is kept aligned with these rules by its generator, the tool that writes a
 - `doctor`'s `changes` holds a tool with a store: `db` or `postgres` in `agent-cli.toml`, or a source, its strings and comments aside, that opens the runtime's store (names `db::Store` or `pg::Store`) or mounts `changes`. A driver alone, `rusqlite` or `postgres` in a manifest, is no store: a client of another tool's store (a deployer, a migrator, a backup) leaves `changes` to that tool, and an event log of a tool's own, kept on a driver and not through the runtime's store, is its history and is not asked to mount `changes`. In a tool with a store, each function that commits a transaction must append in it (`.append(`). A commit is a transaction's when the function answers its failure, `.commit()?` or `.commit().map_err(`; a method named `commit` that answers a value, such as a getter of a sha, is none. A schema migration is no write: a function that sets the store's version (`PRAGMA user_version` on SQLite, the `store_version` row on Postgres), as the runtime's own migration does, needs no append. Nor is a wipe: a function that takes `Store::wiped_tables()` and deletes rows (`DELETE FROM`) empties `changes` with the tool's tables, as [database](help:database) says, and appends nothing. It reads each function from its `fn` to the next; a call (the name, then `(`) to a function of the same crate, the sources under one `src/`, that appends, itself or through such calls, is its append. A tool with a store none of whose sources, their strings and comments aside, names `ChangesCommand` or calls `Changes::answer` mounts no `changes` command: that is a finding of its own, answered first, and each write's finding then points at it, so `next` files them as one task, adopting the log, not as an append per write that no command reads.
 - The root manifest is the tool's `Cargo.toml`, and a source uses a dependency by `<dep>::` or `use <dep>`. The pins `upgrade` writes are agent-help's and agent-cli-runtime's.
 
+### `agent-cli help bump`
+
+Moving a tool to a newer agent-cli: what can reach the tool, the commands in order, and how to read what changed between two pins.
+
+Nothing here needs a checkout of agent-cli: cargo's clone holds both commits, and the installed binary holds the rules and the skeleton.
+
+#### What reaches a tool
+
+- **Its libraries**, at the commit its manifests pin: agent-help, with `agent-help-derive`, and, for a tool that takes it, agent-cli-runtime, with `agent-cli-runtime-pure`. Only a change to these crates' sources can change how the tool builds or runs.
+- **The rules and the skeleton**, through the installed `agent-cli`: `agent-cli upgrade` writes the skeleton's files, and `agent-cli doctor` names the drift it can read from the new rules, each with its fix.
+- Nothing else. A landing that changes agent-cli's own tests, gate, records of mutants, decision records or release leaves the tool nothing to adapt: move the pin and say so in the commit.
+
+#### The steps
+
+1. Have the cut installed: `agent-cli --version` names it, else `brew upgrade sunfmin/tap/agent-cli`. `upgrade` writes, and `doctor` holds the tool to, the commit the installed binary was built from, so an older one gives the wrong commit.
+2. Move the pin:
+   - A tool whose `agent-cli.toml` records a `skeleton`: `agent-cli upgrade`, which writes each manifest still the skeleton's, pins and header both, and answers what the tool's own files need. Edit no pin under a header by hand.
+   - A tool made by hand, which `upgrade` refuses `no_skeleton`, and each manifest `upgrade` answers as the tool's own: set `rev` to the full commit on every line that pins agent-help or agent-cli-runtime, all to the same one.
+3. Move the lock file: `cargo update -p agent-help`, with `-p agent-cli-runtime` where the tool takes it. It fetches the commit, and moves no other dependency the new one does not need.
+4. Read what changed in the libraries, below. No change: no code of the tool's to adapt to them.
+5. `agent-cli doctor`: a `pin` finding is a manifest step 2 missed; do the fix of each finding the bump brought. One that is wrong about the tool is agent-cli's to fix: report it there, with the finding and the code it misreads.
+6. Run the checks of [hand-in](help:hand-in): the compiler names each call of the libraries that changed.
+
+#### What changed between two pins
+
+Cargo keeps a clone of agent-cli with its history, there once step 3 has fetched the new commit. With `old` and `new` the two full commits, this prints the library files that differ, and nothing when none does:
+
+```sh
+old=<commit> new=<commit>
+for d in "${CARGO_HOME:-$HOME/.cargo}"/git/db/agent-cli-*; do
+  git -C "$d" cat-file -e "$new" 2>/dev/null || continue
+  git -C "$d" diff --stat "$old" "$new" -- 'crates/agent-help*/*' 'crates/agent-cli-runtime*/*' ':!*/tests/*'
+  break
+done
+```
+
+- Without `--stat` it is the change itself; `git -C "$d" log --first-parent --oneline "$old..$new"` lists the landings, one line each.
+- The rules that changed are the same `diff` of `'crates/agent-cli-rules/src/help/*'`: a generator for another language, which pins the rules that hold in any language, reads `'crates/agent-cli-rules/src/help/common/*'`.
+
 ### `agent-cli help every-tool`
 
 Every tool has a `doctor`, a command that changes nothing, and a stamped `--version`.
@@ -1011,6 +1072,15 @@ In a private repository, that is only the machine the change is made on. It runs
 #### In Rust
 
 `gate.sh` runs `cargo fmt --check`, `./verify.sh`, `clippy -D warnings`, for a tool released for more than macOS `packaging/release.sh check`, which compiles the all-in-one build for Linux and Windows on the release's toolchain ([release](help:release)), then the fits, `slimfit check` running the tests with `cargo nextest run`, then `cargo test --doc --workspace`, the doctests, which nextest does not run. It runs on the nightly the installed flux-toolchain names ([the prover](help:flux)), and `./verify.sh` runs Flux with `FLUXFLAGS="-Ftimings -Ffixpoint-timeout=20 -Fcatch-bugs"`: a solver query's limit is twenty seconds. A cold run has no `target/` and none of the workspace's directory under `~/.cargo/targets`, where `cargo flux` builds.
+
+`fast_limit` in `factorium.toml`, its measurement beside it:
+
+```toml
+# About twice what `./gate.sh` took cold under `factorium worker exclusive`:
+# 301s at a load of 150% to 230% of the 18 cores (factorium's `load`). The
+# slowest green gate of the last 26 landings took 349s.
+fast_limit = 600
+```
 
 ### `agent-cli help hand-in`
 

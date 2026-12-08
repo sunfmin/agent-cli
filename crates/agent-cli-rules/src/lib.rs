@@ -118,6 +118,7 @@ topics! {
     Operators "operators" common rust,
     Support "support" common rust,
     Alignment "alignment" common rust,
+    Bump "bump" rust,
     EveryTool "every-tool" common rust,
     Tests "tests" common rust,
     Diagnose "diagnose" common rust,

@@ -45,7 +45,14 @@ fn help_answers_the_index_naming_every_topic() {
     let (stdout, code) = run(&["--help"]);
     assert_eq!(code, 0);
     assert!(stdout.starts_with("# `agent-cli`\n"), "{stdout}");
-    for topic in ["output", "diagnose", "hand-in", "release", "checklist"] {
+    for topic in [
+        "output",
+        "bump",
+        "diagnose",
+        "hand-in",
+        "release",
+        "checklist",
+    ] {
         assert!(
             stdout.contains(&format!("- `agent-cli help {topic}`: ")),
             "{topic} missing from the index:\n{stdout}"

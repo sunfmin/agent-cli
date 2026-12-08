@@ -10,12 +10,20 @@ use super::{PARTS, Parts};
 
 /// The topics left whole, in their Rust form alone, each with why it has no
 /// rule worth reading in another language.
-const WHOLE: &[(&str, &str)] = &[(
-    "release",
-    "every rule of it is how a Rust tool is built and shipped: `release.sh`, \
-     `cargo-zigbuild`, `cargo-xwin` and cargo's targets; another language \
-     releases by tools of its own",
-)];
+const WHOLE: &[(&str, &str)] = &[
+    (
+        "bump",
+        "every step of it is cargo's or agent-cli's own: the crates a Rust tool \
+         pins, its lock file and cargo's clone of agent-cli; another language's \
+         generator has pins of its own",
+    ),
+    (
+        "release",
+        "every rule of it is how a Rust tool is built and shipped: `release.sh`, \
+         `cargo-zigbuild`, `cargo-xwin` and cargo's targets; another language \
+         releases by tools of its own",
+    ),
+];
 
 /// The words that name Rust or a Rust tool, matched whole and in any case: a
 /// language-independent part names none of them. A text is cut into words at
