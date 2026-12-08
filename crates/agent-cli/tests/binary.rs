@@ -123,8 +123,10 @@ fn the_skill_is_what_the_binary_writes() {
     );
     let (release, _) = run(&["help", "release"]);
     let body = release.split_once('\n').expect("a title, then the topic").1;
+    // The manual nests a topic's sections under the topic's own `###`.
+    let nested = body.trim().replace("\n## ", "\n#### ");
     assert!(
-        manual.contains(body.trim()),
+        manual.contains(&nested),
         "help all lacks help release:\n{manual}"
     );
     assert!(
