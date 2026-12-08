@@ -2,6 +2,22 @@ A tool is kept aligned with these rules by its generator, the tool that writes a
 
 - The generator's `doctor` reads any tool's repository and answers its drift from the current rules, each finding with its rule and its fix: from its tool file and the skeleton's headers where the generator's `new` made the tool, from the repository alone where it was made by hand.
 - A deliberate departure is declared in the tool's tool file, a `[[departure]]` with `rule`, the code `doctor` names, and `adr`, the path of the decision record that decides it, which must exist. A declared departure is no drift. One only written in a decision record's prose is drift: prose cannot be checked.
+
+  ```toml
+  # The tool only reads: its `changed` says a watched page differs, not that it wrote.
+  [[departure]]
+  rule = "state"
+  adr = "docs/adr/0007-changed-is-what-a-read-found.md"
+  ```
+
+  A departure silences every finding of its rule, later ones included, not only the one it was written for. Its decision record holds:
+
+  - the rule departed from, by its code;
+  - what the tool does instead, and why;
+  - the options considered, keeping the rule among them, and why each was not taken;
+  - what else goes quiet: the rule's other findings, which `doctor` no longer answers here (above, those on the first write the tool gains);
+  - how to undo it: what to change so the tool keeps the rule, then delete the `[[departure]]`.
+
 - Of [state](help:state)'s rules for writes, `doctor` reads one part from the source, `state`: a tool whose sources (its tests aside) answer `changed`, a boolean field or key so named, writes, but not where the source shows the key's value to be a number (a count and no write's answer) or binds it to no boolean, and then some source must build an `undo` or an `irreversible`, and some command take `--dry-run`. It reads the tool whole, not each write: it does not see a write that answers no `undo` beside one that does, nor whether an `undo` puts the world back, a write is idempotent and whole, or an `undo` line carries a secret. Those the tool's tests hold.
 - What a write appends to the store's changes ([database](help:database)) is held by `doctor`, not by a type: the store hands a tool its driver's connection, whose transactions commit and whose statements commit alone, so no type of the runtime's can refuse a write that skips the call. `doctor` reads it from the source, `changes`: in a tool with a store, each function, its tests aside, that commits a transaction must append in it, else it is drift naming its file, line and function, with the fix. A function appends too when it calls a function of its package that appends, itself or through such a call. It does not see a write that commits outside a transaction.
 - The generator's `next --all` answers the same drift as tasks, in the form factorium's idle runs file (as `slimfit`, `truefit` and `docfit next --all` do): one per drift that lands alone, the skeleton's as one. The generator never files an issue itself.
