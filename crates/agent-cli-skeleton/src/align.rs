@@ -624,46 +624,53 @@ mod tests {
         }
         let mut again = now;
         at(&mut again, core).push_str(&format!("\n[dev-dependencies]\n{taking}"));
-        assert_eq!(root_findings(&again, &pins).len(), 1);
+        let found = root_findings(&again, &pins);
+        let said: Vec<_> = found.iter().map(|d| d.finding.as_str()).collect();
+        assert_eq!(
+            said,
+            [
+                "Cargo.toml is as an older skeleton wrote it, or for members that took other dependencies from the workspace"
+            ]
+        );
         assert_eq!(root(&upgraded(&again)), full);
     }
 
-    /// `add` on a tool whose own core manifest its capability changes: the
-    /// diff takes a dependency the root gives only once it is taken, so its
-    /// fix says to run `upgrade` after it, which writes the line.
+    /// `add` on a tool whose own core manifest its capability changes: a diff
+    /// that takes a dependency, which the root gives only once it is taken,
+    /// has a fix that says to run `upgrade` after it, which writes the line.
+    /// One that only adds a feature to a dependency already taken does not.
     #[test]
     fn a_diff_that_takes_from_the_workspace_is_followed_by_upgrade() {
         let pins = Pins::current();
-        let mut files = plan(
-            "demo",
-            &[],
-            true,
-            "demo",
-            Target::Missing,
-            &Home::Own,
-            &pins,
-        )
-        .unwrap()
-        .files;
-        files
-            .iter_mut()
-            .filter(|f| f.path == "crates/demo-core/Cargo.toml")
-            .for_each(|f| f.contents = generated::state(&f.contents).1);
-        let added = align(&Written(&files), Some("serve"), &pins, &Lacking).unwrap();
-        let root = added.files.iter().find(|f| f.path == "Cargo.toml").unwrap();
+        let core = "crates/demo-core/Cargo.toml";
+        // The files `add` writes to a tool made with `with`, and the diff and
+        // fix of its own core manifest.
+        let added = |with: &[String], capability| {
+            let target = Target::Missing;
+            let made = plan("demo", with, true, "demo", target, &Home::Own, &pins);
+            let mut files = made.unwrap().files;
+            files
+                .iter_mut()
+                .filter(|f| f.path == core)
+                .for_each(|f| f.contents = generated::state(&f.contents).1);
+            let added = align(&Written(&files), Some(capability), &pins, &Lacking).unwrap();
+            let mut own = added.findings.into_iter();
+            let own = own.find(|f| f.finding.starts_with(core)).unwrap();
+            (added.files, own.diff.unwrap(), own.fix)
+        };
+        let upgrade = "then run `agent-cli upgrade`";
+        let (files, _, fix) = added(&[], "serve");
+        let root = files.iter().find(|f| f.path == "Cargo.toml").unwrap();
         assert!(!root.contents.contains("schemars"), "{}", root.contents);
-        let fixes: Vec<_> = added
-            .findings
-            .iter()
-            .filter(|f| f.fix.contains("then run `agent-cli upgrade`"))
-            .map(|f| f.finding.split(' ').next().unwrap())
-            .collect();
-        assert_eq!(
-            fixes,
-            ["crates/demo-core/Cargo.toml"],
-            "{:?}",
-            added.findings
+        assert!(fix.contains(upgrade), "{fix}");
+        // Its context holds the dependency the feature is added to.
+        let (_, diff, fix) = added(&[String::from("db")], "jobs");
+        assert!(
+            diff.contains("\n agent-cli-runtime = { workspace = true"),
+            "{diff}"
         );
+        assert!(diff.contains("\n+    \"job-command\",\n"), "{diff}");
+        assert!(!fix.contains(upgrade), "{fix}");
     }
 
     /// agent-cli's history at one commit: the templates this binary embeds,

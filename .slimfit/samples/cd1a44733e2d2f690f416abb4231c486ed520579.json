@@ -1,0 +1,29 @@
+{
+  "tip": "cd1a44733e2d2f690f416abb4231c486ed520579",
+  "from": "00a9c542bd988a67e943701d00475a9c5fefc450",
+  "pool": 33,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/crates.rs:222:72: replace == with != in giving",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:211:57: replace && with || in survey",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:259:50: delete ! in inherited",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/crates.rs:196:52: replace == with != in inherited",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/crates.rs:187:5: replace inherited -> Vec<String> with vec![\"xyzzy\".into()]",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
