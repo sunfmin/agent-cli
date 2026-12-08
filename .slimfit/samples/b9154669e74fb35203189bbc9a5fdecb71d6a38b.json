@@ -1,0 +1,21 @@
+{
+  "tip": "b9154669e74fb35203189bbc9a5fdecb71d6a38b",
+  "from": "03db2630fc3182733ac5609e756af6e24b4cbf31",
+  "pool": 3,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:199:5: replace skill -> String with \"xyzzy\".into()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli/src/lib.rs:179:5: replace help -> Help with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:199:5: replace skill -> String with String::new()",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "tree": "b9154669e74fb35203189bbc9a5fdecb71d6a38b+d1fba762150c532c",
+  "picker": "codex:01a255ad-9171-7973-a381-a66645c6035d:default",
+  "author": "claude-code:f0544392-cc45-5dd0-9fc0-8faddd280ff9:opus",
+  "none": "The help index test checks for the new bump topic, and the skeleton test checks that manual help includes the full generated skill, so every listed replacement should fail.",
+  "added_lines": 5
+}
