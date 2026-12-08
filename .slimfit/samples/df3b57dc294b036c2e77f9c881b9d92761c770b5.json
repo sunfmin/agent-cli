@@ -1,0 +1,17 @@
+{
+  "tip": "df3b57dc294b036c2e77f9c881b9d92761c770b5",
+  "from": "f294f898c3df261c38b3cacc54b67893a55a3513",
+  "pool": 2,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:873:5: replace in_repo -> Vec<Finding> with vec![Default::default()]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:873:5: replace in_repo -> Vec<Finding> with vec![]",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
