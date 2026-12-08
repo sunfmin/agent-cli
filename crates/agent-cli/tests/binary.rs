@@ -1832,6 +1832,42 @@ fn agent_cli_s_own_commands_run_through_handle() {
     assert_eq!(handle, None, "{answer}");
 }
 
+/// The `[[departure]]` `agent-cli help alignment` shows is a whole one: added
+/// as it stands to a tool with two findings of its rule, it silences both.
+#[test]
+fn the_departure_the_help_shows_silences_every_finding_of_its_rule() {
+    let (help, code) = run(&["help", "alignment"]);
+    assert_eq!(code, 0, "{help}");
+    let (_, rest) = help.split_once("```toml\n").expect("a TOML example");
+    let (example, _) = rest.split_once("```").expect("the example ends");
+    let dir = scratch("departure-shown");
+    let src = dir.join("crates/tool/src");
+    fs::create_dir_all(&src).unwrap();
+    let record = "name = \"tool\"\nwith = []\n";
+    fs::write(dir.join("agent-cli.toml"), record).unwrap();
+    fs::write(
+        src.join("main.rs"),
+        "struct Moved {\n    changed: bool,\n}\n",
+    )
+    .unwrap();
+    let at = dir.to_str().unwrap();
+    let (answer, _) = run_json(&["doctor", at]);
+    assert_eq!(answer["counts"]["state"], 2, "{answer}");
+    let adr = example
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("adr = \"")?.strip_suffix('"'))
+        .expect("the example names its decision record");
+    let adr = dir.join(adr);
+    fs::create_dir_all(adr.parent().unwrap()).unwrap();
+    fs::write(adr, "# Decided\n").unwrap();
+    fs::write(dir.join("agent-cli.toml"), format!("{record}\n{example}")).unwrap();
+    let (answer, code) = run_json(&["doctor", at]);
+    assert_eq!(code, 0, "{answer}");
+    assert!(answer["counts"]["state"].is_null(), "{answer}");
+    assert!(answer["counts"]["departure"].is_null(), "{answer}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A tool whose writes answer `changed` and no `undo` is drift of `state`,
 /// and `next --all` answers it as a task of its own.
 #[test]
