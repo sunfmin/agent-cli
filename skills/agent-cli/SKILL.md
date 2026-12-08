@@ -997,7 +997,7 @@ Nothing here needs a checkout of agent-cli: cargo's clone holds both commits, an
 2. Move the pin:
    - A tool whose `agent-cli.toml` records a `skeleton`: `agent-cli upgrade`, which writes each manifest still the skeleton's, pins and header both, and answers what the tool's own files need. Edit no pin under a header by hand.
    - A tool made by hand, which `upgrade` refuses `no_skeleton`, and each manifest `upgrade` answers as the tool's own: set `rev` to the full commit on every line that pins agent-help or agent-cli-runtime, all to the same one.
-3. Move the lock file: `cargo update -p agent-help`, with `-p agent-cli-runtime` where the tool takes it. It fetches the commit, and moves no other dependency the new one does not need.
+3. Move the lock file: `cargo update --workspace`, with or without agent-cli-runtime. It fetches the commit. Between two commits whose libraries do not differ, it was seen to change only the `source` lines of agent-cli's crates; `cargo update -p agent-help` was seen to also move unrelated packages to another version of a dependency, which its output does not name and `git diff Cargo.lock` shows.
 4. Read what changed in the libraries, below. No change: no code of the tool's to adapt to them.
 5. `agent-cli doctor`: a `pin` finding is a manifest step 2 missed; do the fix of each finding the bump brought. One that is wrong about the tool is agent-cli's to fix: report it there, with the finding and the code it misreads.
 6. Run the checks of [hand-in](help:hand-in): the compiler names each call of the libraries that changed.
