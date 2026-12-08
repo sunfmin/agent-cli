@@ -1,0 +1,7 @@
+{
+  "tree": "9fe78e42189648bb137afe0532625045869d9080+d1fba762150c532c",
+  "picker": "codex:01a25638-32d6-74c3-b4ee-87418d1638c5:default",
+  "author": "claude-code:edbcc6dc-4e96-59b3-81d5-1a0930c82f16:opus",
+  "none": "The retry and timeout decisions are in shell code, and slimfit lists no candidate for the Rust skeleton version bump.",
+  "added_lines": 1
+}
