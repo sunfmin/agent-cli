@@ -24,7 +24,7 @@ mod changes;
 pub enum Rule {
     /// The repository has no `agent-cli.toml`, the record of the tool's name, capabilities, release and departures.
     Record,
-    /// A file of the skeleton is missing, or still as an older skeleton or pin wrote it: `agent-cli upgrade` rewrites it.
+    /// A file of the skeleton is missing, or still as an older skeleton or pin wrote it, or is a root `Cargo.toml` that gives other workspace dependencies than the members take: `agent-cli upgrade` rewrites it.
     Skeleton,
     /// A file headed as the skeleton's was edited under its header, its rest what this skeleton writes neither at this agent-cli's pins nor at the tool's, so `agent-cli upgrade` neither rewrites it nor counts it the tool's own.
     Edited,
@@ -1045,6 +1045,7 @@ fn skeleton(
                 match surveyed.kind {
                     Kind::Missing => format!("{path} of the skeleton is missing"),
                     Kind::Copied => format!("{path} is agent-cli's, copied without its header: nothing keeps it at the tool's pin"),
+                    _ if path == align::ROOT => format!("{path} is as an older skeleton wrote it, or for members that took other dependencies from the workspace"),
                     _ => format!("{path} is as an older skeleton wrote it"),
                 },
                 rewrite.clone(),

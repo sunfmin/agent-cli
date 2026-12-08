@@ -155,7 +155,10 @@ pub(crate) fn described(
 /// What each file of the skeleton is in `tree`, for `tool` with `now` chosen,
 /// and what this binary writes there pinned to `pins`, headed. A headed file
 /// is read against what the tool's older skeleton wrote too, its template as
-/// `history` holds it at the commit the tool pins.
+/// `history` holds it at the commit the tool pins. The root manifest gives
+/// only the workspace dependencies a member takes, once each member still the
+/// skeleton's is written: cargo warns of any other, in a file that is not the
+/// tool's to edit.
 pub(crate) fn survey(
     tree: &impl Tree,
     tool: &Tool,
@@ -163,7 +166,7 @@ pub(crate) fn survey(
     pins: &Pins,
     history: &impl History,
 ) -> Vec<Surveyed> {
-    let current = headed(files(&tool.name(), now, tool.shape(), pins));
+    let mut current = headed(files(&tool.name(), now, tool.shape(), pins));
     let manifest = tree.read("Cargo.toml").unwrap_or_default();
     let then = files(&tool.name(), &tool.chosen, tool.shape(), &pinned(&manifest));
     let unheaded = tool.record.skeleton.unwrap_or(VERSION) < HEADED_SINCE;
@@ -178,10 +181,21 @@ pub(crate) fn survey(
         },
         pins,
     );
-    let mut surveyed = Vec::new();
-    for file in current {
+    let mut surveyed: Vec<Surveyed> = Vec::new();
+    // The root last, read once what each member will be is known.
+    current.sort_by_key(|file| file.path == ROOT);
+    let mut taken = Vec::new();
+    for mut file in current {
         if file.seed {
             continue;
+        }
+        // `upgrade` writes nothing for a tool made by hand: its root is what
+        // `new` writes, whole.
+        let is_root = file.path == ROOT && tool.record.skeleton.is_some();
+        if is_root {
+            taken = inherited(tree, &surveyed);
+            let body = generated::state(&file.contents).1;
+            file.contents = generated::headed(ROOT, &crates::giving(&body, &taken));
         }
         // What the tool's own choice wrote there, none for a file only the
         // capability added keeps.
@@ -191,8 +205,12 @@ pub(crate) fn survey(
             Some(text) if text == file.contents => Kind::Current,
             Some(text) => {
                 let (state, body) = generated::state(&text);
+                // A root is as the skeleton wrote it with every dependency,
+                // or with those taken alone.
+                let wrote =
+                    |old: &str| body == old || (is_root && body == crates::giving(old, &taken));
                 // What the tool's pins wrote there, as the skeleton's.
-                let then = old.is_some_and(|old| body == old.contents);
+                let then = old.is_some_and(|old| wrote(&old.contents));
                 let headed = !matches!(state, State::Own);
                 let intact = matches!(state, State::Skeleton);
                 // The header is no content, its number nor its hash: a
@@ -213,7 +231,7 @@ pub(crate) fn survey(
                 } else if intact
                     || then
                     || written_before(tool, &manifest, history, &file.path)
-                        .is_some_and(|old| body == old)
+                        .is_some_and(|old| wrote(&old))
                 {
                     Kind::Stale
                 } else {
@@ -223,7 +241,32 @@ pub(crate) fn survey(
         };
         surveyed.push(Surveyed { kind, file });
     }
+    // The root first again, as the skeleton lists it.
+    surveyed.sort_by_key(|surveyed| surveyed.file.path != ROOT);
     surveyed
+}
+
+/// The workspace's root manifest.
+pub(crate) const ROOT: &str = "Cargo.toml";
+
+/// Each dependency a member takes from the workspace once `upgrade` ran:
+/// each manifest of `surveyed` still the skeleton's as this binary writes it,
+/// and every other crate's as `tree` holds it.
+fn inherited(tree: &impl Tree, surveyed: &[Surveyed]) -> Vec<String> {
+    let mut taken = Vec::new();
+    let mut written = Vec::new();
+    for Surveyed { kind, file } in surveyed {
+        if file.path.ends_with("/Cargo.toml") && !matches!(kind, Kind::Own | Kind::Edited) {
+            taken.extend(crates::inherited(&file.contents));
+            written.push(file.path.as_str());
+        }
+    }
+    for krate in crates::read(tree) {
+        if !written.contains(&krate.path().as_str()) {
+            taken.extend(crates::inherited(&krate.manifest));
+        }
+    }
+    taken
 }
 
 /// What `tool`'s older skeleton wrote at `path`, at the pins its workspace's
@@ -389,7 +432,7 @@ pub fn align(
                     file.path,
                 );
                 let apply = "from the repository's root: `git apply`, or by hand where the file no longer matches its context";
-                let fix = match (&diff, &then, add) {
+                let mut fix = match (&diff, &then, add) {
                     (Some(_), Some(_), _) => format!(
                         "apply `diff`, what skeleton {VERSION} writes there against what skeleton {skeleton} wrote, {apply}"
                     ),
@@ -401,6 +444,13 @@ pub fn align(
                         tool.new_command(&new_names)
                     ),
                 };
+                let takes = |diff: &String| {
+                    diff.lines()
+                        .any(|line| line.starts_with('+') && line.contains("workspace = true"))
+                };
+                if file.path.ends_with("/Cargo.toml") && diff.as_ref().is_some_and(takes) {
+                    fix.push_str("; then run `agent-cli upgrade`: a Cargo.toml still the skeleton's gives only the dependencies a member takes");
+                }
                 plan.findings.push(Finding { finding, fix, diff });
             }
         }
@@ -506,6 +556,126 @@ mod tests {
             .filter(|f| f.path == "Cargo.toml")
             .for_each(|f| f.contents = root.clone());
         assert_eq!(workspace(&files), []);
+    }
+
+    /// The tree `files` is once `written` is written over it.
+    fn over(mut files: Vec<File>, written: Vec<File>) -> Vec<File> {
+        for file in written {
+            files.retain(|f| f.path != file.path);
+            files.push(file);
+        }
+        files
+    }
+
+    /// A root manifest still the skeleton's gives only what a member takes
+    /// from the workspace: for a tool whose own core takes no `schemars`,
+    /// `upgrade` writes the root without it and its comment, at this binary's
+    /// pins, whether its older pin was written or set by hand; `doctor` then
+    /// answers nothing for it, and a second `upgrade` writes nothing. Once the
+    /// core takes it again, `upgrade` writes the root as `new` does.
+    #[test]
+    fn the_skeleton_s_root_gives_only_what_a_member_takes() {
+        let pins = Pins::current();
+        let older = Pins {
+            agent_cli: String::from(MADE_AT),
+            ..Pins::current()
+        };
+        let made = |pins: &Pins| {
+            let db = [String::from("db")];
+            plan("demo", &db, true, "demo", Target::Missing, &Home::Own, pins)
+                .unwrap()
+                .files
+        };
+        let core = |files: Vec<File>, edit: &dyn Fn(&str) -> String| -> Vec<File> {
+            files
+                .into_iter()
+                .map(|file| match file.path.as_str() {
+                    "crates/demo-core/Cargo.toml" => File {
+                        contents: edit(&generated::state(&file.contents).1),
+                        ..file
+                    },
+                    // Its own too: it derives no schema.
+                    "crates/demo-core/src/lib.rs" => File {
+                        contents: String::from("pub struct Entry;\n"),
+                        ..file
+                    },
+                    _ => file,
+                })
+                .collect()
+        };
+        let root = |files: &[File]| {
+            let root = files.iter().find(|f| f.path == "Cargo.toml").unwrap();
+            root.contents.clone()
+        };
+        let taking = "schemars.workspace = true\n";
+        let untaken = core(made(&older), &|text| text.replace(taking, ""));
+        let upgraded = |files: &[File]| {
+            let plan = align(&Written(files), None, &pins, &Lacking).unwrap();
+            assert!(plan.findings.is_empty(), "{:?}", plan.findings);
+            over(files.to_vec(), plan.files)
+        };
+        let now = upgraded(&untaken);
+        let full = root(&made(&pins));
+        let (before, rest) = full.split_once("# The JSON Schema of each").unwrap();
+        let (_, after) = rest.split_once(SCHEMARS).unwrap();
+        let body = generated::state(&format!("{before}{after}")).1;
+        assert_eq!(root(&now), generated::headed("Cargo.toml", &body));
+        assert_eq!(root_findings(&now, &pins), []);
+        assert_eq!(upgraded(&now), now);
+        // A pin set by hand, on the root with the line and on the one
+        // without: the skeleton's still.
+        for files in [&untaken, &now] {
+            let mut set = files.clone();
+            for file in set.iter_mut().filter(|f| f.path == "Cargo.toml") {
+                file.contents = file
+                    .contents
+                    .replace(MADE_AT, SET_TO)
+                    .replace(&pins.agent_cli, SET_TO);
+                assert_eq!(generated::state(&file.contents).0, generated::State::Edited);
+            }
+            assert_eq!(root(&upgraded(&set)), root(&now));
+        }
+        let again = core(now, &|text| format!("{text}\n[dev-dependencies]\n{taking}"));
+        assert_eq!(root_findings(&again, &pins).len(), 1);
+        assert_eq!(root(&upgraded(&again)), full);
+    }
+
+    /// `add` on a tool whose own core manifest its capability changes: the
+    /// diff takes a dependency the root gives only once it is taken, so its
+    /// fix says to run `upgrade` after it, which writes the line.
+    #[test]
+    fn a_diff_that_takes_from_the_workspace_is_followed_by_upgrade() {
+        let pins = Pins::current();
+        let mut files = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &pins,
+        )
+        .unwrap()
+        .files;
+        files
+            .iter_mut()
+            .filter(|f| f.path == "crates/demo-core/Cargo.toml")
+            .for_each(|f| f.contents = generated::state(&f.contents).1);
+        let added = align(&Written(&files), Some("serve"), &pins, &Lacking).unwrap();
+        let root = added.files.iter().find(|f| f.path == "Cargo.toml").unwrap();
+        assert!(!root.contents.contains("schemars"), "{}", root.contents);
+        let fixes: Vec<_> = added
+            .findings
+            .iter()
+            .filter(|f| f.fix.contains("then run `agent-cli upgrade`"))
+            .map(|f| f.finding.split(' ').next().unwrap())
+            .collect();
+        assert_eq!(
+            fixes,
+            ["crates/demo-core/Cargo.toml"],
+            "{:?}",
+            added.findings
+        );
     }
 
     /// agent-cli's history at one commit: the templates this binary embeds,
