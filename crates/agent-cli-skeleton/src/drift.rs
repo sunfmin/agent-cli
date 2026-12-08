@@ -56,7 +56,7 @@ pub enum Rule {
     Skill,
     /// The tool is released, and there is no `packaging/release.sh`; or the `packaging/release.sh` it owns (not headed as the skeleton's) has no `case` arm for a mode `agent-cli help release` names, `build`, `check`, and `serves` with `serve` in `agent-cli.toml`; or the `gate.sh` it owns runs no `packaging/release.sh check`. With `release = "macos"` in `agent-cli.toml`, macOS released alone, neither is asked for `check`.
     Release,
-    /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()` or a local the source binds by `let` to no bool), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
+    /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()`, a local the source binds by `let` to no bool, or a field, `w.new.changed`, that structs of the tool's sources, of any crate, declare and none as a `bool`), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
     /// A tool with a store mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`, no variant `Changes` of a clap `Subcommand` enum), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`. A tool has a store when `agent-cli.toml` records `db` or `postgres`, or a source of it, comments and strings aside, opens the runtime's store (names `db::Store` or `pg::Store`) or mounts `changes`. A driver alone (`rusqlite`, `postgres` in a manifest) makes none: a tool may be a client of another tool's store (a deployer, a migrator, a backup), whose `changes` that tool mounts. Nor does an event log of the tool's own, kept on a driver and not through the runtime's store: its log is its history, and `changes` is the runtime store's; such a tool is not asked to mount it. A schema migration is no write: a function that sets the store's version (`PRAGMA user_version` on SQLite, the `store_version` row on Postgres), as the runtime's own migration does, needs no append. Nor is a wipe: a function that takes `Store::wiped_tables()` and deletes rows (`DELETE FROM`) empties `changes` with the tool's tables, and an append would write the user's data back into it.
     Changes,
@@ -472,19 +472,19 @@ fn unrefined(tree: &impl Tree, crates: &[Crate]) -> Vec<Drift> {
     drifts
 }
 
-/// The drift of a tool whose `code` answers `changed` (a field `changed:
-/// bool` or a key `"changed":` not shown a number nor a local bound to no
-/// bool), a write, and builds no `undo` nor
+/// The drift of a tool whose `sources` answer `changed` (a field `changed:
+/// bool` or a key `"changed":` not shown a number, nor a local bound to no
+/// bool, nor a field declared none), a write, and builds no `undo` nor
 /// `irreversible` anywhere, or takes no `--dry-run` anywhere. What one write
 /// answers and takes is not read: one that keeps the rule hides another.
-fn state(code: &[Source]) -> Vec<Drift> {
+fn state(sources: &[Source]) -> Vec<Drift> {
     let (mut writes, mut undone, mut dry) = (Vec::new(), false, false);
-    for Source { path, code, .. } in code {
+    for Source { path, code, .. } in sources {
         let field = |line: &str| {
             let field = line.trim_start().trim_start_matches("pub ");
             field.starts_with("changed: bool")
         };
-        if answers_changed(code) || code.lines().any(field) {
+        if answers_changed(code, sources) || code.lines().any(field) {
             writes.push(path.as_str());
         }
         for word in identifiers(code) {
@@ -522,10 +522,10 @@ fn state(code: &[Source]) -> Vec<Drift> {
 /// Whether `code` holds a key `"changed"` that may be a write's answer: the
 /// literal followed by `:`, but not one whose value the source shows to be a
 /// number, a numeric literal or a `.len()` or `.count()`, as a count of
-/// commits that changed a file is, nor a local it binds to no bool. A
-/// `"changed"` followed by no `:` (a match arm's value, a pattern, an enum's
-/// text) is no key.
-fn answers_changed(code: &str) -> bool {
+/// commits that changed a file is, nor a local it binds to no bool, nor a
+/// field the tool's `sources` declare no bool. A `"changed"` followed by no
+/// `:` (a match arm's value, a pattern, an enum's text) is no key.
+fn answers_changed(code: &str, sources: &[Source]) -> bool {
     code.split("\"changed\"").skip(1).any(|after| {
         let Some(value) = after.trim_start().strip_prefix(':') else {
             return false;
@@ -534,8 +534,59 @@ fn answers_changed(code: &str) -> bool {
         let number = value.starts_with(|c: char| c.is_ascii_digit())
             || value.ends_with(".len()")
             || value.ends_with(".count()");
-        !number && !bound_to_no_bool(code, value)
+        !number && !bound_to_no_bool(code, value) && !declared_no_bool(sources, value)
     })
+}
+
+/// Whether `value` is a field path (`w.new.changed`) whose last name some
+/// struct of `sources` declares as a field, and none with a type that names
+/// `bool`. The path's own type is not resolved: the struct may be in another
+/// crate, so every field of the name counts.
+fn declared_no_bool(sources: &[Source], value: &str) -> bool {
+    let Some((_, name)) = value.rsplit_once('.') else {
+        return false;
+    };
+    let path = value
+        .split('.')
+        .all(|part| !part.is_empty() && part.chars().all(in_word));
+    let mut types = sources
+        .iter()
+        .flat_map(|source| field_types(&source.bare, name))
+        .peekable();
+    path && types.peek().is_some() && types.all(|kind| !identifiers(kind).contains(&"bool"))
+}
+
+/// The type of each field `name` the structs of `code`, its literals
+/// blanked, declare, up to the type's first `,`.
+fn field_types<'a>(code: &'a str, name: &str) -> Vec<&'a str> {
+    let mut types = Vec::new();
+    for declared in code.split("struct ").skip(1) {
+        // A unit or tuple struct ends at its `;`, before any `{`.
+        let Some((head, body)) = declared.split_once('{') else {
+            continue;
+        };
+        if head.contains(';') {
+            continue;
+        }
+        let mut depth = 1_usize;
+        let body = body.split(|c| {
+            match c {
+                '{' => depth = depth.saturating_add(1),
+                '}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            depth == 0
+        });
+        for field in body.take(1).flat_map(|fields| fields.split(',')) {
+            types.extend(field.match_indices(name).filter_map(|(at, _)| {
+                let after = field[at..].strip_prefix(name)?.trim_start();
+                let kind = after.strip_prefix(':')?;
+                let whole = !field[..at].ends_with(in_word) && !kind.starts_with(':');
+                whole.then_some(kind)
+            }));
+        }
+    }
+    types
 }
 
 /// Whether `code` binds the identifier `name` by `let`, and no binding of it
@@ -2011,6 +2062,30 @@ mod tests {
         ] {
             assert_eq!(writing("", source, None).len(), 2, "{source}");
         }
+        // A key `"changed"` whose value is a field is no write's answer when
+        // the tool's structs, of any crate, declare the field, none a bool.
+        let field = "fn seen(w: &Waiting) {\n    json!({ \"changed\": w.new.changed, \"texts\": w.new.texts });\n}\n";
+        for declared in [
+            "pub struct New { pub changed: u64 }\n",
+            "pub struct New {\n    #[field({u64[n] | n > 0})]\n    pub texts: u64,\n    #[serde(rename = \"c\", default)]\n    pub(crate) changed: u64,\n}\nfn set(changed: bool) {}\n",
+        ] {
+            assert!(writing(declared, field, None).is_empty(), "{declared}");
+        }
+        // One declared a bool, beside a number too, or by no struct, is one.
+        for declared in [
+            "pub struct New { pub changed: bool }\n",
+            "pub struct New { pub changed: Option<bool> }\n",
+            "pub struct Old { pub changed: u64 }\npub struct New { #[field({bool | true})] pub texts: u64, pub changed: bool }\n",
+            "",
+            "pub struct New { pub unchanged: u64, pub kind: changed::Kind }\n",
+            "pub struct New;\nfn count(changed: u64) {}\n",
+        ] {
+            assert_eq!(writing(declared, field, None).len(), 2, "{declared}");
+        }
+        // Nor is an expression of such a field shown to be a number.
+        let compared = field.replace("w.new.changed", "w.new.changed > 0");
+        let counted = "pub struct New { pub changed: u64 }\n";
+        assert_eq!(writing(counted, &compared, None).len(), 2);
     }
 
     /// What `new` writes, on every store and with every capability, keeps
