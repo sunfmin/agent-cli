@@ -1,0 +1,10 @@
+{
+  "tree": "3bd69b2c78ad33ea4af77130c404a7b7c049f764+d1fba762150c532c",
+  "lines": 77,
+  "serves": "agent-cli#197",
+  "considered": "crates::dependencies and entries, reused to read what a member takes; a Shape flag with a template section for schemars alone, as cluster has, which leaves every other untaken line warning; schemars named in the core's manifest, which breaks a tool whose own core takes it from the workspace",
+  "reviewer": "codex:01a256d6-3f57-7a70-a9da-47758d2f9ea9:default",
+  "author": "claude-code:b1084c31-1c3e-5b9e-8b7e-b42ebdd18ed9:opus",
+  "cut": "In crates/agent-cli-skeleton/src/crates.rs, extend the existing entries scan to expose section names and reuse it for dependency subtables, removing inherited’s second manifest scan. In crates/agent-cli-skeleton/src/align.rs, hold the root aside at its original index and survey it after the members, removing both sorts and scoping inherited dependency names to the root. In the same file’s tests, edit the named fixture files in place and reuse one root lookup for reads and pin edits, removing the callback-based fixture rebuild while keeping every assertion.",
+  "answer": "Done: a dependency's own table is read through entries, with no section state of its own; the test edits its files in place through one lookup. Not done: the two sorts are one line each, and holding the root aside needs the survey loop's body as a function of its own to run twice, which is more code."
+}

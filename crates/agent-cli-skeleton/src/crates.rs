@@ -178,8 +178,84 @@ pub fn entries(manifest: &str, section: impl Fn(&str) -> bool) -> Vec<(&str, &st
     found
 }
 
+/// Each dependency `manifest` takes from the workspace, in any of its
+/// dependency sections: `<dep>.workspace = true`, an inline table, or a table
+/// of its own, `[dependencies.<dep>]`. An inline table that goes on past its
+/// first line counts, whatever it holds: a line of the root too many is a
+/// warning, one too few a tree that does not build.
+pub fn inherited(manifest: &str) -> Vec<String> {
+    let mut taken = Vec::new();
+    for (name, line) in dependencies(manifest) {
+        if line.contains("workspace") || (line.contains('{') && !line.contains('}')) {
+            taken.push(String::from(name.trim_matches('"')));
+        }
+    }
+    for header in manifest.lines().map(str::trim) {
+        if header.starts_with('[')
+            && let Some((_, name)) = header.split_once("dependencies.")
+            && entries(manifest, |section| section == header)
+                .iter()
+                .any(|(key, _)| *key == "workspace")
+        {
+            taken.push(String::from(name.trim_matches(['"', ']'])));
+        }
+    }
+    taken
+}
+
+/// The root manifest `root`, as the skeleton's template writes it, giving in
+/// `[workspace.dependencies]` only what `taken` names: each other line is
+/// left out, with the comment right above it.
+pub fn giving(root: &str, taken: &[String]) -> String {
+    let mut given = String::new();
+    let mut comment = String::new();
+    let mut within = false;
+    for line in root.split_inclusive('\n') {
+        if within && line.starts_with('#') {
+            comment.push_str(line);
+            continue;
+        }
+        let entry = line.split_once(" = ").filter(|_| within);
+        if line.starts_with('[') {
+            within = line.trim_end() == "[workspace.dependencies]";
+        }
+        if entry.is_none_or(|(name, _)| taken.iter().any(|taken| taken == name)) {
+            given.push_str(&comment);
+            given.push_str(line);
+        }
+        comment.clear();
+    }
+    given.push_str(&comment);
+    given
+}
+
 #[cfg(test)]
 mod tests {
+    /// A dependency is taken from the workspace in each form cargo reads; one
+    /// with a source of its own, or only named in a comment or a feature, is
+    /// not.
+    #[test]
+    fn a_manifest_takes_from_the_workspace_in_any_form() {
+        for taken in [
+            "[dependencies]\nschemars.workspace = true\n",
+            "[dev-dependencies]\nschemars = { workspace = true, features = [\n    \"x\",\n] }\n",
+            "[dependencies]\nschemars = {\n    workspace = true,\n}\n",
+            "[target.'cfg(unix)'.dependencies]\nschemars = { workspace = true }\n",
+            "[build-dependencies.schemars]\nfeatures = [\"x\"]\nworkspace = true\n",
+        ] {
+            let names = super::inherited(taken);
+            assert!(names.iter().any(|name| name == "schemars"), "{taken}");
+        }
+        for not in [
+            "[dependencies]\nschemars = \"1\"\n# schemars.workspace = true\n",
+            "[dependencies]\nschemars = { version = \"1\" }\n",
+            "[dependencies.schemars]\nversion = \"1\"\n[lints]\nworkspace = true\n",
+            "[features]\nx = [\"schemars/workspace\"]\n",
+        ] {
+            assert!(super::inherited(not).is_empty(), "{not}");
+        }
+    }
+
     /// The runtime's `cluster` is taken in an inline table, on one line or
     /// several, or in a table of its own; a feature that names it, another
     /// dependency's, or the runtime's own manifest taking itself, is not.
