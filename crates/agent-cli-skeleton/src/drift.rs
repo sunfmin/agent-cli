@@ -56,7 +56,7 @@ pub enum Rule {
     Skill,
     /// The tool is released, and there is no `packaging/release.sh`; or the `packaging/release.sh` it owns (not headed as the skeleton's) has no `case` arm for a mode `agent-cli help release` names, `build`, `check`, and `serves` with `serve` in `agent-cli.toml`; or the `gate.sh` it owns runs no `packaging/release.sh check`. With `release = "macos"` in `agent-cli.toml`, macOS released alone, neither is asked for `check`.
     Release,
-    /// A source of the tool answers `changed` (a field `changed: bool`, a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()`, a local the source binds by `let` to no bool, or a field, `w.new.changed`, that structs of the tool's sources, of any crate, declare and none as a `bool`), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
+    /// A source of the tool answers `changed` (a field `changed: bool`, but one of a row, a struct the sources hold only as the element of another answer's `Vec`; a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()`, a local the source binds by `let` to no bool, or a field, `w.new.changed`, that structs of the tool's sources, of any crate, declare and none as a `bool`), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
     /// A tool with a store mounts no `changes` command (no `ChangesCommand`, no `Changes::answer`, no variant `Changes` of a clap `Subcommand` enum), or a function of it, its tests aside, commits a transaction (`.commit()?` or `.commit().map_err(`) and appends no change (`.append(`, `changes::Log`): its write changes the store and leaves a gap in every caller's `changes`. A tool has a store when `agent-cli.toml` records `db` or `postgres`, or a source of it, comments and strings aside, opens the runtime's store (names `db::Store` or `pg::Store`) or mounts `changes`. A driver alone (`rusqlite`, `postgres` in a manifest) makes none: a tool may be a client of another tool's store (a deployer, a migrator, a backup), whose `changes` that tool mounts. Nor does an event log of the tool's own, kept on a driver and not through the runtime's store: its log is its history, and `changes` is the runtime store's; such a tool is not asked to mount it. A schema migration is no write: a function that sets the store's version (`PRAGMA user_version` on SQLite, the `store_version` row on Postgres), as the runtime's own migration does, needs no append. Nor is a wipe: a function that takes `Store::wiped_tables()` and deletes rows (`DELETE FROM`) empties `changes` with the tool's tables, and an append would write the user's data back into it.
     Changes,
@@ -473,18 +473,26 @@ fn unrefined(tree: &impl Tree, crates: &[Crate]) -> Vec<Drift> {
 }
 
 /// The drift of a tool whose `sources` answer `changed` (a field `changed:
-/// bool` or a key `"changed":` not shown a number, nor a local bound to no
-/// bool, nor a field declared none), a write, and builds no `undo` nor
-/// `irreversible` anywhere, or takes no `--dry-run` anywhere. What one write
-/// answers and takes is not read: one that keeps the rule hides another.
+/// bool` of no [`row`], or a key `"changed":` not shown a number, nor a local
+/// bound to no bool, nor a field declared none), a write, and builds no
+/// `undo` nor `irreversible` anywhere, or takes no `--dry-run` anywhere. What
+/// one write answers and takes is not read: one that keeps the rule hides
+/// another.
 fn state(sources: &[Source]) -> Vec<Drift> {
     let (mut writes, mut undone, mut dry) = (Vec::new(), false, false);
-    for Source { path, code, .. } in sources {
-        let field = |line: &str| {
+    for Source { path, code, bare } in sources {
+        let field = |line: &&str| {
             let field = line.trim_start().trim_start_matches("pub ");
             field.starts_with("changed: bool")
         };
-        if answers_changed(code, sources) || code.lines().any(field) {
+        // The line a body opens on starts with its item, never with a field.
+        let of_rows: usize = declared(bare, "struct ")
+            .iter()
+            .map(|item| (item.name, item.body.lines().skip(1).filter(field).count()))
+            .filter(|(name, fields)| *fields > 0 && row(sources, name))
+            .map(|(_, fields)| fields)
+            .sum();
+        if answers_changed(code, sources) || bare.lines().filter(field).count() > of_rows {
             writes.push(path.as_str());
         }
         for word in identifiers(code) {
@@ -560,24 +568,8 @@ fn declared_no_bool(sources: &[Source], value: &str) -> bool {
 /// blanked, declare, up to the type's first `,`.
 fn field_types<'a>(code: &'a str, name: &str) -> Vec<&'a str> {
     let mut types = Vec::new();
-    for declared in code.split("struct ").skip(1) {
-        // A unit or tuple struct ends at its `;`, before any `{`.
-        let Some((head, body)) = declared.split_once('{') else {
-            continue;
-        };
-        if head.contains(';') {
-            continue;
-        }
-        let mut depth = 1_usize;
-        let body = body.split(|c| {
-            match c {
-                '{' => depth = depth.saturating_add(1),
-                '}' => depth = depth.saturating_sub(1),
-                _ => {}
-            }
-            depth == 0
-        });
-        for field in body.take(1).flat_map(|fields| fields.split(',')) {
+    for item in declared(code, "struct ") {
+        for field in item.body.split(',') {
             types.extend(field.match_indices(name).filter_map(|(at, _)| {
                 let after = field[at..].strip_prefix(name)?.trim_start();
                 let kind = after.strip_prefix(':')?;
@@ -587,6 +579,87 @@ fn field_types<'a>(code: &'a str, name: &str) -> Vec<&'a str> {
         }
     }
     types
+}
+
+/// An item a source declares.
+struct Declared<'a> {
+    name: &'a str,
+    /// From its name to its body, or to its `;`: a tuple struct's fields.
+    head: &'a str,
+    /// Between its braces, empty when it has none.
+    body: &'a str,
+}
+
+/// Each item of `code`, its literals blanked, that `keyword` (`struct `,
+/// `enum `) declares.
+fn declared<'a>(code: &'a str, keyword: &str) -> Vec<Declared<'a>> {
+    let items = code.split(keyword).skip(1).map(|item| {
+        let head = item.split(['{', ';']).next().unwrap_or_default();
+        let body = item[head.len()..].strip_prefix('{').map_or("", enclosed);
+        let name = identifiers(head).first().copied().unwrap_or_default();
+        Declared { name, head, body }
+    });
+    items.collect()
+}
+
+/// `code` up to the bracket that closes what it starts inside of.
+fn enclosed(code: &str) -> &str {
+    let mut depth = 0_usize;
+    let end = code.find(|c| {
+        let closes = matches!(c, '}' | ')' | ']');
+        if closes && depth == 0 {
+            return true;
+        }
+        if closes {
+            depth = depth.saturating_sub(1);
+        } else if matches!(c, '{' | '(' | '[') {
+            depth = depth.saturating_add(1);
+        }
+        false
+    });
+    &code[..end.unwrap_or(code.len())]
+}
+
+/// Whether the struct `name` is a row: another struct or enum of `sources`
+/// holds it as the element of a `Vec`, and none holds it, nor any function
+/// answers it, otherwise. Its `changed` then tells of the thing listed, since
+/// a write answers its own beside its rows. Names are not resolved: one two
+/// items share is not shown to be a row.
+fn row(sources: &[Source], name: &str) -> bool {
+    let (mut items, mut types) = (0_usize, Vec::new());
+    let mut answered = Vec::new();
+    for Source { bare, .. } in sources {
+        for item in ["struct ", "enum "]
+            .iter()
+            .flat_map(|it| declared(bare, it))
+        {
+            if item.name == name {
+                items = items.saturating_add(1);
+            } else {
+                types.extend([item.head, item.body]);
+            }
+        }
+        let returned = bare.split("->").skip(1);
+        answered.extend(returned.filter_map(|after| enclosed(after).split(['{', ';']).next()));
+    }
+    let listed = |kind: &&str| listed(kind, name);
+    let held: Vec<bool> = types.iter().flat_map(listed).collect();
+    items == 1
+        && !held.is_empty()
+        && held.into_iter().all(|it| it)
+        && answered.iter().flat_map(listed).all(|it| it)
+}
+
+/// For each mention of the type `name` in `code`, by a path or bare, whether
+/// it is the element of a `Vec`.
+fn listed(code: &str, name: &str) -> Vec<bool> {
+    let mentions = code.match_indices(name).filter_map(|(at, _)| {
+        let (before, after) = (&code[..at], &code[at..][name.len()..]);
+        let whole = !before.ends_with(in_word) && !after.starts_with(in_word);
+        let path = before.trim_end_matches(|c| in_word(c) || c == ':');
+        whole.then(|| path.trim_end().ends_with("Vec<"))
+    });
+    mentions.collect()
 }
 
 /// Whether `code` binds the identifier `name` by `let`, and no binding of it
@@ -2089,6 +2162,60 @@ mod tests {
             let source = field.replace("w.new.changed", compared);
             assert_eq!(writing(counted, &source, None).len(), 2, "{compared}");
         }
+    }
+
+    /// A field `changed: bool` of a row, a struct the tool holds only as the
+    /// element of another answer's `Vec`, says how the thing listed stands; a
+    /// write answers `changed` itself.
+    #[test]
+    fn a_row_s_changed_is_no_write_s_answer() {
+        let core = "crates/tool-core/src/alignment.rs";
+        let named = |rows: &str, rest: &str| {
+            let mut files = HAND_MADE.to_vec();
+            files.push((core, rows));
+            files.push(("crates/tool-core/src/delivery.rs", rest));
+            let drifts = doctor(&Written(&tree(&files)), &Pins::current(), &Lacking);
+            let state = drifts.into_iter().find(|drift| drift.rule == Rule::State);
+            state.map_or(Vec::new(), |drift| drift.files)
+        };
+        let row = "pub struct Standing {\n    pub path: String,\n    pub changed: bool,\n}\n";
+        let list = "pub struct Pictures {\n    pub project: String,\n    pub pictures: Vec<Standing>,\n}\n";
+        let read = format!("{list}{row}");
+        let uses = "use alignment::Standing;\n#[sig(fn(&Standing) -> bool)]\nfn key(one: &Standing) -> bool { one.changed }\nfn all() -> Result<Vec<alignment::Standing>, Refusal> { Ok(vec![Standing { path, changed }]) }\nenum Answer { Alignment(alignment::Pictures) }\n";
+        assert_eq!(named(&read, uses), [""; 0]);
+        let variant = "enum Answer { Alignment { pictures: Vec<alignment::Standing> } }\n";
+        assert_eq!(named(row, variant), [""; 0]);
+        // A write's own answer is still found, alone, beside the read's row in
+        // another file or in the same one.
+        let write = "pub struct Redelivered {\n    pub review: i64,\n    pub changed: bool,\n}\n";
+        let answered = "enum Answer { Redelivered(Redelivered) }\n";
+        assert_eq!(
+            named(&read, &format!("{write}{answered}")),
+            ["crates/tool-core/src/delivery.rs"]
+        );
+        assert_eq!(named(&format!("{read}{write}"), answered), [core]);
+        // So is a write that lists rows and answers `changed` beside them.
+        let batch = list.replace("project: String", "changed: bool");
+        assert_eq!(named(&format!("{batch}{row}"), ""), [core]);
+        // A struct also answered alone, one no other answer lists, and one
+        // whose name two structs share are not shown to be rows.
+        for rest in [
+            "enum Answer { Moved(alignment::Standing) }\n",
+            "struct Answer(Standing);\n",
+            "struct Answer { moved: Option<Standing> }\n",
+            "fn moved() -> Result<Standing, Refusal> { todo() }\n",
+            "pub struct Standing;\n",
+        ] {
+            assert_eq!(named(&read, rest), [core], "{rest}");
+        }
+        for rest in [
+            "fn moved() -> Vec<Standing> { todo() }\n",
+            "struct Other { rows: Vec<Standings>, own: Vec<NotStanding> }\n",
+        ] {
+            assert_eq!(named(row, rest), [core], "{rest}");
+        }
+        let nested = row.replace("path: String", "under: Vec<Standing>");
+        assert_eq!(named(&nested, ""), [core]);
     }
 
     /// What `new` writes, on every store and with every capability, keeps
