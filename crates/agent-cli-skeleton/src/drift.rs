@@ -485,12 +485,14 @@ fn state(sources: &[Source]) -> Vec<Drift> {
             let field = line.trim_start().trim_start_matches("pub ");
             field.starts_with("changed: bool")
         };
-        // The line a body opens on starts with its item, never with a field.
-        let of_rows: usize = declared(bare, "struct ")
-            .map(|item| (item.name, item.body.lines().skip(1).filter(field).count()))
-            .filter(|(name, fields)| *fields > 0 && row(sources, name))
-            .map(|(_, fields)| fields)
-            .sum();
+        let mut of_rows = 0_usize;
+        for item in declared(bare, "struct ") {
+            // The line a body opens on starts with its item, never a field.
+            let fields = item.body.lines().skip(1).filter(field).count();
+            if fields > 0 && row(sources, item.name) {
+                of_rows = of_rows.saturating_add(fields);
+            }
+        }
         if answers_changed(code, sources) || bare.lines().filter(field).count() > of_rows {
             writes.push(path.as_str());
         }
