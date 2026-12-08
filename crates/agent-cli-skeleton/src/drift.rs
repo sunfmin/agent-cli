@@ -487,7 +487,6 @@ fn state(sources: &[Source]) -> Vec<Drift> {
         };
         // The line a body opens on starts with its item, never with a field.
         let of_rows: usize = declared(bare, "struct ")
-            .iter()
             .map(|item| (item.name, item.body.lines().skip(1).filter(field).count()))
             .filter(|(name, fields)| *fields > 0 && row(sources, name))
             .map(|(_, fields)| fields)
@@ -592,28 +591,24 @@ struct Declared<'a> {
 
 /// Each item of `code`, its literals blanked, that `keyword` (`struct `,
 /// `enum `) declares.
-fn declared<'a>(code: &'a str, keyword: &str) -> Vec<Declared<'a>> {
-    let items = code.split(keyword).skip(1).map(|item| {
+fn declared<'a>(code: &'a str, keyword: &'a str) -> impl Iterator<Item = Declared<'a>> {
+    code.split(keyword).skip(1).map(|item| {
         let head = item.split(['{', ';']).next().unwrap_or_default();
         let body = item[head.len()..].strip_prefix('{').map_or("", enclosed);
         let name = identifiers(head).first().copied().unwrap_or_default();
         Declared { name, head, body }
-    });
-    items.collect()
+    })
 }
 
 /// `code` up to the bracket that closes what it starts inside of.
 fn enclosed(code: &str) -> &str {
     let mut depth = 0_usize;
     let end = code.find(|c| {
-        let closes = matches!(c, '}' | ')' | ']');
-        if closes && depth == 0 {
-            return true;
-        }
-        if closes {
-            depth = depth.saturating_sub(1);
-        } else if matches!(c, '{' | '(' | '[') {
-            depth = depth.saturating_add(1);
+        match c {
+            '}' | ')' | ']' if depth == 0 => return true,
+            '}' | ')' | ']' => depth = depth.saturating_sub(1),
+            '{' | '(' | '[' => depth = depth.saturating_add(1),
+            _ => {}
         }
         false
     });
@@ -626,40 +621,42 @@ fn enclosed(code: &str) -> &str {
 /// a write answers its own beside its rows. Names are not resolved: one two
 /// items share is not shown to be a row.
 fn row(sources: &[Source], name: &str) -> bool {
-    let (mut items, mut types) = (0_usize, Vec::new());
-    let mut answered = Vec::new();
+    let (mut found, mut held) = (false, false);
     for Source { bare, .. } in sources {
-        for item in ["struct ", "enum "]
-            .iter()
-            .flat_map(|it| declared(bare, it))
-        {
+        for item in declared(bare, "struct ").chain(declared(bare, "enum ")) {
             if item.name == name {
-                items = items.saturating_add(1);
-            } else {
-                types.extend([item.head, item.body]);
+                if found {
+                    return false;
+                }
+                found = true;
+                continue;
+            }
+            for in_vec in listed(item.head, name).chain(listed(item.body, name)) {
+                if !in_vec {
+                    return false;
+                }
+                held = true;
             }
         }
-        let returned = bare.split("->").skip(1);
-        answered.extend(returned.filter_map(|after| enclosed(after).split(['{', ';']).next()));
+        for after in bare.split("->").skip(1) {
+            let returned = enclosed(after).split(['{', ';']).next().unwrap_or_default();
+            if listed(returned, name).any(|in_vec| !in_vec) {
+                return false;
+            }
+        }
     }
-    let listed = |kind: &&str| listed(kind, name);
-    let held: Vec<bool> = types.iter().flat_map(listed).collect();
-    items == 1
-        && !held.is_empty()
-        && held.into_iter().all(|it| it)
-        && answered.iter().flat_map(listed).all(|it| it)
+    held
 }
 
 /// For each mention of the type `name` in `code`, by a path or bare, whether
 /// it is the element of a `Vec`.
-fn listed(code: &str, name: &str) -> Vec<bool> {
-    let mentions = code.match_indices(name).filter_map(|(at, _)| {
+fn listed(code: &str, name: &str) -> impl Iterator<Item = bool> {
+    code.match_indices(name).filter_map(|(at, _)| {
         let (before, after) = (&code[..at], &code[at..][name.len()..]);
         let whole = !before.ends_with(in_word) && !after.starts_with(in_word);
         let path = before.trim_end_matches(|c| in_word(c) || c == ':');
         whole.then(|| path.trim_end().ends_with("Vec<"))
-    });
-    mentions.collect()
+    })
 }
 
 /// Whether `code` binds the identifier `name` by `let`, and no binding of it
