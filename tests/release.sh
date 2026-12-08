@@ -183,10 +183,18 @@ case "$1 $2" in
     esac
     ;;
 "api repos/sunfmin/homebrew-tap/actions/runs/"*)
-    # The first read of a run's jobs fails, as GitHub's API at times does.
-    [ -f "$GH/read" ] || { : >"$GH/read"; echo "HTTP 502" >&2; exit 1; }
     r=${2%/jobs}
     r=${r##*/}
+    # The first read of each run's jobs fails, as GitHub's API at times does:
+    # gh prints the error's body on stdout, --jq not applied, here with a
+    # newline after it for an odd run and none for an even one.
+    [ -f "$GH/read-$r" ] || {
+        : >"$GH/read-$r"
+        printf '{"message":"Server Error","status":"502"}'
+        [ $((r % 2)) = 0 ] || echo
+        echo "gh: Server Error (HTTP 502)" >&2
+        exit 1
+    }
     of "$r"
     case $kind in
     nojobs) echo '{"jobs": []}' ;;
@@ -309,7 +317,8 @@ undone() {
 NO_RUNNER='The job was not acquired by Runner of type hosted'
 
 # Two runs GitHub never gave a runner, then a green one, fit in the default
-# limit: one build, one tag push, and the reason said.
+# limit: one build, one tag push, and the reason said of each, though the
+# first read of its jobs failed.
 cut_demo '' lost lost ok || fail "the cut failed though its third run was green"
 logged 3 '^gh workflow run ' "dispatches after two lost runs"
 logged 2 '^cargo build ' "macOS slices built"
@@ -317,7 +326,7 @@ logged 2 '^cargo zigbuild ' "Linux builds"
 logged 1 '^gh release upload ' "uploads of the archives"
 logged 0 '^gh run cancel ' "cancelled runs"
 undone
-grep -q "$NO_RUNNER" "$tmp/out" || fail "the cut did not say why it repeated the run"
+[ "$(grep -c "$NO_RUNNER" "$tmp/out")" = 2 ] || fail "the cut did not say why it repeated each run"
 grep -q '^release: demo v1.2.3 is published' "$tmp/out" || fail "the cut did not say it published"
 
 # A run whose step failed is red at once, with its log and its annotations.
