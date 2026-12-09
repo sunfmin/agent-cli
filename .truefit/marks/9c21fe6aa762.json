@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The root `Cargo.toml` gave `schemars` to every tool with a store or `serve`. A tool whose own member manifests take none had cargo warn of an unused workspace dependency on every command, and could not act on it: deleting the line edits a generated file (ADR 0014), and making the root its own stops `upgrade` from moving its pins.",
+  "source": "docs/adr/0037-the-skeleton-s-root-manifest-gives-only-what-a-member-takes.md:3",
+  "why": "f059: a considered option the ADR rejects; 9c21: what the root did before the decision; 87b1: the scope of the promise c836 states, which its registered check reads line by line"
+}
