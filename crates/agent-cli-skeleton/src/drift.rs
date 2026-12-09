@@ -1709,29 +1709,6 @@ mod tests {
         assert!(crates_drift(&departed).is_empty());
     }
 
-    /// What `new` writes, with every capability or none, keeps the rule.
-    #[test]
-    fn the_skeleton_s_three_crates_keep_the_crates_rule() {
-        for with in [&[][..], &["db", "serve", "jobs", "stream", "support"]] {
-            let with: Vec<String> = with.iter().map(|it| String::from(*it)).collect();
-            let made = crate::plan(
-                "demo",
-                &with,
-                true,
-                "demo",
-                crate::Target::Missing,
-                &crate::Home::Own,
-                &Pins::current(),
-            )
-            .unwrap();
-            let drifts: Vec<_> = doctor(&Written(&made.files), &Pins::current(), &Lacking)
-                .into_iter()
-                .filter(|drift| drift.rule == Rule::Crates)
-                .collect();
-            assert!(drifts.is_empty(), "{with:?}: {drifts:?}");
-        }
-    }
-
     /// A tool shaped as usales, made by hand and served: its `Request` an
     /// untyped map in the binary crate, turned back into a command line
     /// clap parses again, which `Operated` parses once more; no `handle`.
@@ -1880,11 +1857,14 @@ mod tests {
         assert!(!typed_request("pub enum Request {}"));
     }
 
-    /// What `new` writes, with each set of capabilities, keeps the rule.
+    /// What `new` writes, on every store and with each set of capabilities,
+    /// keeps the rules `state` (its writes answer `undo` and take
+    /// `--dry-run`), `handle` and `crates`.
     #[test]
-    fn the_skeleton_s_request_and_handle_keep_the_handle_rule() {
+    fn the_skeleton_new_writes_keeps_the_state_handle_and_crates_rules() {
         for with in [
             &[][..],
+            &["db"],
             &["db", "serve", "jobs", "stream", "support"],
             &[
                 "postgres",
@@ -1907,11 +1887,11 @@ mod tests {
                 &Pins::current(),
             )
             .unwrap();
-            let drifts: Vec<_> = doctor(&Written(&made.files), &Pins::current(), &Lacking)
-                .into_iter()
-                .filter(|drift| drift.rule == Rule::Handle)
-                .collect();
-            assert!(drifts.is_empty(), "{with:?}: {drifts:?}");
+            let drifts = doctor(&Written(&made.files), &Pins::current(), &Lacking);
+            for rule in [Rule::State, Rule::Handle, Rule::Crates] {
+                let broken: Vec<_> = drifts.iter().filter(|drift| drift.rule == rule).collect();
+                assert!(broken.is_empty(), "{rule:?}, {with:?}: {broken:?}");
+            }
         }
     }
 
@@ -2215,43 +2195,6 @@ mod tests {
         }
         let nested = row.replace("path: String", "under: Vec<Standing>");
         assert_eq!(named(&nested, ""), [core]);
-    }
-
-    /// What `new` writes, on every store and with every capability, keeps
-    /// the rule: its writes answer `undo` and take `--dry-run`.
-    #[test]
-    fn the_skeleton_new_writes_keeps_the_state_rule() {
-        for with in [
-            &[][..],
-            &["db"],
-            &["db", "serve", "jobs", "stream", "support"],
-            &[
-                "postgres",
-                "serve",
-                "jobs",
-                "stream",
-                "session",
-                "operators",
-                "support",
-            ],
-        ] {
-            let with: Vec<String> = with.iter().map(|it| String::from(*it)).collect();
-            let made = crate::plan(
-                "demo",
-                &with,
-                true,
-                "demo",
-                crate::Target::Missing,
-                &crate::Home::Own,
-                &Pins::current(),
-            )
-            .unwrap();
-            let drifts: Vec<_> = doctor(&Written(&made.files), &Pins::current(), &Lacking)
-                .into_iter()
-                .filter(|drift| drift.rule == Rule::State)
-                .collect();
-            assert!(drifts.is_empty(), "{with:?}: {drifts:?}");
-        }
     }
 
     fn release_drift(files: &[File]) -> Vec<String> {

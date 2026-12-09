@@ -185,6 +185,42 @@
       "test": "agent-cli-skeleton::align::tests::a_current_skeleton_s_file_without_its_header_is_the_tool_s_own",
       "hash": "3cff70f2141aa8de",
       "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::the_skeleton_s_release_and_gate_keep_the_release_rule",
+      "hash": "8544a8ad0cd0d421",
+      "reason": "beyond no drift, asserts the finding of a release.sh the tool made its own and none once gate.sh and release.sh are owned; the handle rule's test asserts none of it"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_tool_taking_the_runtime_s_cluster_keeps_tests_postgres_sh_at_its_pin",
+      "hash": "c41163de12e0563e",
+      "reason": "asserts the drift of a hand copy of tests/postgres.sh and upgrade writing it headed; its other asserts a file losing its header"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_binary_crate_that_holds_the_effect_code_is_drift_unless_departed",
+      "hash": "4690403b62780da5",
+      "reason": "asserts the crates rule's finding and its departure; its other asserts how a hand-made tool is named"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_wipe_of_the_store_s_wiped_tables_is_no_write_of_changes",
+      "hash": "3881206dc5062d34",
+      "reason": "asserts a wipe of the wiped tables is no write and a hand-named delete is; its other asserts a schema migration, another exemption"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::json_parsed_from_stdin_but_through_the_reader_is_drift_unless_departed",
+      "hash": "cb150b4193966719",
+      "reason": "asserts the compose rule on stdin JSON; its other asserts the remote_shell rule"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_typed_request_is_named_request_and_derives_deserialize",
+      "hash": "dd718c41962eef8c",
+      "reason": "asserts typed_request on names a longer one and no Deserialize; its other asserts a pure crate's refinements, none of these"
     }
   ],
   "kept_spans": [
