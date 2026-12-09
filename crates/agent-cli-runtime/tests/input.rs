@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 /// A producing command's answer, as its pure crate declares it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Moved {
     issue: u32,
@@ -106,4 +106,27 @@ fn what_is_not_one_answer_is_refused_as_bad_input() {
     }
     let missing = agent_cli_runtime::input::read::<Moved>("/no/such/answer.json");
     assert_eq!(code(missing), "bad_input");
+}
+
+#[test]
+fn a_stamped_answer_s_schema_is_its_type_s_with_its_kind_and_version_fixed() {
+    use schemars::JsonSchema;
+    assert_eq!(Stamped::<Moved>::schema_name(), "Stamped_Moved");
+    let schema = schemars::schema_for!(Stamped<Moved>).to_value();
+    assert_eq!(
+        (
+            &schema["properties"]["kind"],
+            &schema["properties"]["version"]
+        ),
+        (&json!({"const": "tracker.moved"}), &json!({"const": 2}))
+    );
+    assert_eq!(schema["properties"]["to"], json!({"type": "string"}));
+    let mut required: Vec<&str> = schema["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|field| field.as_str().unwrap())
+        .collect();
+    required.sort_unstable();
+    assert_eq!(required, ["issue", "kind", "to", "version"]);
 }
