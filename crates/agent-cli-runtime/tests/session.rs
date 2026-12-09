@@ -357,6 +357,20 @@ fn two_servers_sharing_one_store_verify_and_refresh_each_other_s_sessions() {
         )),
         "bad_credential"
     );
+    // A logout through one server ends the session once, for both; a dry
+    // run ends nothing.
+    let other = sessions();
+    let bo = other.issue("bo").unwrap();
+    let dry = other.logout(&bo.refresh, true).unwrap();
+    assert_eq!((dry.ended, dry.changed), (1, true));
+    let ended = sessions().logout(&bo.refresh, false).unwrap();
+    assert_eq!((ended.ended, ended.changed), (1, true));
+    let again = other.logout(&bo.refresh, false).unwrap();
+    assert_eq!((again.ended, again.changed), (0, false));
+    assert_eq!(
+        refused(post(&a, "/session/refresh", &refresh(&bo.refresh), None)),
+        "bad_credential"
+    );
     // A revoke on A refuses the access token on B.
     let revoke = Request::Session(SessionCommand::Revoke {
         user: "ada".to_owned(),
