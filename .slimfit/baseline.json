@@ -223,6 +223,16 @@
       "reason": "asserts typed_request on names a longer one and no Deserialize; its other asserts a pure crate's refinements, none of these"
     }
   ],
+  "kept_files": [
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/src/drift.rs",
+      "prod_lines": 1151,
+      "commits_90d": 87,
+      "commits_total": 87,
+      "reason": "deep already: one entry, doctor(tree, pins, history) -> Vec<Drift>, and tasks(drifts), over private rules, each a function its tests reach only through doctor; 1151 prod lines because each rule agent-cli's help states is one there, and its churn is rules added. The store's changes rule already went to drift/changes.rs; splitting the rest one module per rule would add a seam per rule with no second implementation"
+    }
+  ],
   "kept_spans": [
     {
       "suite": "rust",
