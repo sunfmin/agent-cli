@@ -192,7 +192,7 @@ kept_until = "2027-01-08"
 name = "a-tool-has-one-store"
 says = "`new` and `add` refuse both, `two_stores`, and `jobs` brings `db` only when the tool has neither"
 source = "docs/adr/0024-new-writes-a-tool-on-postgres-and-the-gate-runs-its-sample.md:5"
-check = ["test both_stores_are_refused_naming_the_choice, postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script"]
+check = ["test both_stores_are_refused_naming_the_choice, postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script_and_cap"]
 
 [[promise]]
 name = "add-writes-a-choice-s-own-file"
