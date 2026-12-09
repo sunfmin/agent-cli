@@ -1,0 +1,6 @@
+{"step": 1, "action": "Submit(1)", "state": {"status": ["queued", "new", "new"], "lapsed": [false, false, false], "holder": [0, 0, 0], "phase": ["claiming", "unborn", "unborn"], "stranded": [[], [], []]}}
+{"step": 2, "action": "Claim(1)", "state": {"status": ["running", "new", "new"], "lapsed": [false, false, false], "holder": [1, 0, 0], "phase": ["running", "unborn", "unborn"], "stranded": [[], [], []]}}
+{"step": 3, "action": "Kill(1)", "state": {"status": ["running", "new", "new"], "lapsed": [false, false, false], "holder": [1, 0, 0], "phase": ["dead", "unborn", "unborn"], "stranded": [[], [], []]}}
+{"step": 4, "action": "Lapse(1)", "state": {"status": ["running", "new", "new"], "lapsed": [true, false, false], "holder": [1, 0, 0], "phase": ["dead", "unborn", "unborn"], "stranded": [[], [], []]}}
+{"step": 5, "action": "Submit(2)", "state": {"status": ["running", "queued", "new"], "lapsed": [true, false, false], "holder": [1, 0, 0], "phase": ["dead", "claiming", "unborn"], "stranded": [[], [], []]}}
+{"step": 6, "action": "Claim(2)", "state": {"status": ["running", "queued", "new"], "lapsed": [true, false, false], "holder": [1, 0, 0], "phase": ["dead", "exited", "unborn"], "stranded": [[], [1], []]}}
