@@ -609,3 +609,113 @@ fn a_tool_s_limits_hold_feedback_to_less() {
     assert_eq!(code(&refused), "too_large");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// `support …` as a tool's command line parses it, then reads it into its
+/// request.
+fn requested(args: &[&str], limits: support::Limits) -> Result<SupportRequest, String> {
+    use clap::{FromArgMatches, Subcommand};
+    let tool = support::SupportCommand::augment_subcommands(clap::Command::new("support"));
+    let matches = tool
+        .try_get_matches_from([&["support"], args].concat())
+        .map_err(|error| format!("{:?}", error.kind()))?;
+    support::SupportCommand::from_arg_matches(&matches)
+        .map_err(|error| error.to_string())?
+        .request(limits)
+        .map_err(|refusal| refusal.code().to_owned())
+}
+
+#[test]
+fn each_support_command_reads_into_its_request_its_files_read() {
+    let dir = tempdir("command");
+    let (shot, log) = (dir.join("shot.png"), dir.join("app.txt"));
+    std::fs::write(&shot, b"png").unwrap();
+    std::fs::write(&log, b"trace").unwrap();
+    let (shot, log) = (shot.to_str().unwrap(), log.to_str().unwrap());
+    let feedback = ["feedback", "--text", "hi", "--screenshot", shot];
+    assert_eq!(
+        requested(
+            &[&feedback[..], &["--diagnostics", log]].concat(),
+            support::LIMITS
+        ),
+        Ok(SupportRequest::Feedback {
+            text: "hi".to_owned(),
+            screenshot: vec![file("screenshot", "shot.png", "image/png", b"png")],
+            diagnostics: Some(file("diagnostics", "app.txt", "text/plain", b"trace")),
+        })
+    );
+    let small = support::LIMITS.lowered(4000, 5, 2);
+    assert_eq!(requested(&feedback, small), Err("too_large".to_owned()));
+    for (args, request) in [
+        (
+            &["inbox", "--user", "ada"][..],
+            SupportRequest::Inbox {
+                user: Some("ada".to_owned()),
+            },
+        ),
+        (
+            &["read", "--message", "3", "--dry-run"],
+            SupportRequest::Read {
+                message: 3,
+                dry_run: true,
+            },
+        ),
+        (
+            &["tickets", "--state", "answered"],
+            SupportRequest::Tickets {
+                state: Some("answered".to_owned()),
+                user: None,
+                limit: support::TICKETS_LISTED,
+            },
+        ),
+        (
+            &["show", "--ticket", "4"],
+            SupportRequest::Show { ticket: 4 },
+        ),
+        (
+            &["attachment", "--attachment", "5"],
+            SupportRequest::Attachment { attachment: 5 },
+        ),
+        (
+            &[
+                "reply",
+                "--ticket",
+                "4",
+                "--text",
+                "done",
+                "--confirm",
+                "p1",
+            ],
+            SupportRequest::Reply {
+                ticket: 4,
+                text: "done".to_owned(),
+                confirm: operator::Confirm {
+                    confirm: Some("p1".to_owned()),
+                },
+            },
+        ),
+        (
+            &["close", "--ticket", "4"],
+            SupportRequest::Close {
+                ticket: 4,
+                dry_run: false,
+            },
+        ),
+    ] {
+        assert_eq!(requested(args, support::LIMITS), Ok(request), "{args:?}");
+    }
+    // `--state` takes a ticket's states alone.
+    assert_eq!(
+        requested(&["tickets", "--state", "pending"], support::LIMITS),
+        Err("InvalidValue".to_owned())
+    );
+    // A body that leaves `limit` out lists as many as the flag's default.
+    assert_eq!(
+        serde_json::from_value::<SupportRequest>(json!({"verb": "tickets"})).unwrap(),
+        SupportRequest::Tickets {
+            state: None,
+            user: None,
+            limit: support::TICKETS_LISTED,
+        }
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
