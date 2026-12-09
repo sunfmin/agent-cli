@@ -4,10 +4,6 @@
       "examples/plans.rs"
     ]
   },
-  "docs/adr/0007-help-answers-the-index-and-help-all-the-whole-manual.md": {
-    "local_refs": 1,
-    "paragraph": 852
-  },
   "skills/agent-cli/.skill-spec.md": {
     "pointers": [
       "tests/help.rs"
