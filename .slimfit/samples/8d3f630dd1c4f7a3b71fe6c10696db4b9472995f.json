@@ -1,0 +1,41 @@
+{
+  "tip": "8d3f630dd1c4f7a3b71fe6c10696db4b9472995f",
+  "from": "434fb085d43383bd4c8f418c27041ba4360e48be",
+  "pool": 37,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:168:5: replace survey -> Vec<Surveyed> with vec![]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:59:9: replace Tool::name -> &Name with Box::leak(Box::new(Default::default()))",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:1232:5: replace dropped -> Vec<Drift> with vec![]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:282:5: replace written_before -> Option<String> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:1232:5: replace dropped -> Vec<Drift> with vec![Default::default()]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-help-flux/src/lib.rs:36:5: replace add_plan -> Result<u32, Refusal> with Ok(1)",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli/src/truefit.rs:16:5: replace promises -> Result<Vec<Finding>, Finding> with Ok(vec![Default::default()])",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-help-flux/src/lib.rs:36:14: replace < with <= in add_plan",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
