@@ -1,0 +1,49 @@
+{
+  "tree": "8d3f630dd1c4f7a3b71fe6c10696db4b9472995f+d1fba762150c532c",
+  "picker": "codex:01a25bb7-0da1-7c00-ae9a-c076133218fd:default",
+  "author": "claude-code:0fa25acf-ed35-562d-9de9-a14c4ede8f4c:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli/src/truefit.rs:16:5: replace promises -> Result<Vec<Finding>, Finding> with Ok(vec![])",
+        "why": "The new test calls the parser directly, so the command could stop invoking truefit and silently report no findings.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:471:9: replace Name::snake -> String with \"xyzzy\".into()",
+        "why": "The constant is a valid Rust identifier, so formatting can pass even when a dashed tool name is rendered as the wrong identifier.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:65:9: replace Tool::new_command -> String with String::new()",
+        "why": "Alignment can still classify the same files while losing the suggested command that carries the tool name and selected capabilities.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:538:5: replace answers_changed -> bool with true",
+        "why": "The merged test checks clean generated tools, so accepting a handwritten write that omits the changed answer could escape it.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/cluster.rs:69:5: replace reap with ()",
+        "why": "The merged Postgres test checks exported values and rollback while the cluster is running, so skipped cluster cleanup could escape its assertions.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/agent-cli-runtime/tests/postgres.rs:139: a_dry_run_runs_the_write_s_transaction_and_leaves_no_row",
+      "crates/agent-cli-runtime/tests/postgres.rs:210: export_answers_other_kinds_of_value_as_postgres_writes_them",
+      "crates/agent-cli-skeleton/src/drift.rs:1714: the_skeleton_s_three_crates_keep_the_crates_rule",
+      "crates/agent-cli-skeleton/src/drift.rs:1885: the_skeleton_s_request_and_handle_keep_the_handle_rule",
+      "crates/agent-cli-skeleton/src/drift.rs:2223: the_skeleton_new_writes_keeps_the_state_rule"
+    ]
+  },
+  "added_lines": 77
+}
