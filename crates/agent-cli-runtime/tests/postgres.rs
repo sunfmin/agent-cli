@@ -312,9 +312,12 @@ fn a_killed_postmasters_segment_is_removed_by_the_next_start() {
         .unwrap();
     assert!(started.status.success(), "{started:?}");
     let (pid, leaked) = postmaster(&left);
+    // Its creator lives, so no start can remove it yet. Once killed, any
+    // start on the host (another test's, another worker's) may remove it
+    // before this one's: only what the next start leaves is asserted.
+    assert!(segments().contains_key(&leaked), "no segment {leaked}");
     let killed = Command::new("kill").args(["-KILL", &pid]).status().unwrap();
     assert!(killed.success());
-    assert!(segments().contains_key(&leaked), "no segment {leaked} left");
     // Its children leave when they see it gone; till then they hold it.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while segments()
