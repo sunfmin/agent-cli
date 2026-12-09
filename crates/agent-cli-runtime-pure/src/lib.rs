@@ -807,12 +807,14 @@ pub fn lease_ms(given: Option<&str>) -> Result<i64, Refusal> {
 
 /// How often a runner beats a lease of `lease` milliseconds: three times in
 /// each, so one late beat does not lose the job.
+#[flux_rs::sig(fn(lease: i64) -> i64{v: 1 <= v && (lease > 3 => 3 * v <= lease)})]
 pub fn beat_ms(lease: i64) -> i64 {
     if lease > 3 { lease / 3 } else { 1 }
 }
 
 /// The number of jobs that may run at once, `given` by a flag or
 /// `<NAME>_JOBS`.
+#[flux_rs::sig(fn(&str) -> Result<usize{v: v > 0}, Refusal>)]
 pub fn cap(given: &str) -> Result<usize, Refusal> {
     match given.parse::<usize>() {
         Ok(cap) if cap > 0 => Ok(cap),
@@ -823,12 +825,14 @@ pub fn cap(given: &str) -> Result<usize, Refusal> {
 }
 
 /// The cap when none was ever set: half of `cores`, at least one.
+#[flux_rs::sig(fn(cores: usize) -> usize{v: 1 <= v && (cores > 1 => 2 * v <= cores)})]
 pub fn default_cap(cores: usize) -> usize {
     if cores > 1 { cores / 2 } else { 1 }
 }
 
 /// Whether one more job may start while `running` run, at most `cap` at
 /// once.
+#[flux_rs::sig(fn(running: usize, cap: usize) -> bool[running < cap])]
 pub fn may_start(running: usize, cap: usize) -> bool {
     running < cap
 }
