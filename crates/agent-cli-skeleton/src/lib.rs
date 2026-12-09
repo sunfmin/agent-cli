@@ -430,12 +430,19 @@ const CAPABILITIES: [Capability; 8] = [
 /// A capability's name and topic.
 type Capability = (&'static str, &'static str);
 
-/// A tool's name: the only way to make one checks it.
-struct Name<'a>(&'a str);
+/// A tool's name: the only way to make one checks it. Flux holds its length
+/// within 1 and [`MAX_NAME`].
+#[flux_rs::refined_by(len: int)]
+#[flux_rs::invariant(1 <= len && len <= MAX_NAME)]
+struct Name {
+    text: String,
+    #[field(usize[len])]
+    len: usize,
+}
 
-impl<'a> Name<'a> {
+impl Name {
     /// `name`, if a tool can have it.
-    fn parse(name: &'a str) -> Option<Name<'a>> {
+    fn parse(name: &str) -> Option<Name> {
         let mut previous = b'-';
         let mut length: usize = 0;
         for byte in name.bytes() {
@@ -451,14 +458,21 @@ impl<'a> Name<'a> {
             length = length.saturating_add(1);
         }
         match (length, previous) {
-            (1..=MAX_NAME, b'a'..=b'z' | b'0'..=b'9') => Some(Name(name)),
+            (len @ 1..=MAX_NAME, b'a'..=b'z' | b'0'..=b'9') => Some(Name {
+                text: name.to_owned(),
+                len,
+            }),
             _ => None,
         }
     }
 
     /// The name as a Rust identifier: `my-tool` is `my_tool`.
     fn snake(&self) -> String {
-        self.0.replace('-', "_")
+        let mut snake = String::with_capacity(self.len);
+        for c in self.text.chars() {
+            snake.push(if c == '-' { '_' } else { c });
+        }
+        snake
     }
 }
 
@@ -655,9 +669,9 @@ fn values(
     let with = with.trim_start_matches('[').trim_end_matches(']');
     let release = if shape.release { "true" } else { "false" };
     [
-        ("{{name}}", String::from(tool.0)),
+        ("{{name}}", tool.text.clone()),
         ("{{crate}}", tool.snake()),
-        ("{{env}}", agent_cli_runtime_pure::env_name(tool.0, "")),
+        ("{{env}}", agent_cli_runtime_pure::env_name(&tool.text, "")),
         ("{{with}}", String::from(with)),
         ("{{release}}", String::from(release)),
         ("{{skeleton}}", skeleton.to_string()),
@@ -875,7 +889,7 @@ pub const ROLE: &str = "felix/rust-cli-coder";
 /// factorium regenerates and finds as debt, and the role. Each is a finding
 /// whose fix says what to add.
 fn in_repo(tool: &Name, at: &str) -> Vec<Finding> {
-    let name = tool.0;
+    let name = tool.text.as_str();
     let finding = |finding: String, fix: String| Finding {
         diff: None,
         finding,
@@ -1069,7 +1083,7 @@ mod tests {
     /// nothing; one with either derives it on its types.
     #[test]
     fn only_a_tool_with_serve_or_a_store_has_schemars() {
-        let tool = Name("demo");
+        let tool = Name::parse("demo").unwrap();
         let pins = Pins::current();
         for chosen in choices() {
             let schema = chosen
@@ -1154,7 +1168,7 @@ mod tests {
     /// keeps `add` writes whole; a choice of both stores is none.
     #[test]
     fn a_capability_s_diff_applied_is_what_new_writes_with_it() {
-        let tool = Name("demo");
+        let tool = Name::parse("demo").unwrap();
         let pins = Pins::current();
         let choices = choices();
         for (release, in_repo) in [(true, false), (false, false), (false, true)] {

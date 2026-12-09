@@ -1236,7 +1236,7 @@ pub(crate) fn dropped(tree: &impl Tree, tool: &align::Tool, surveyed: &[Surveyed
             .any(|theirs| theirs.file.path == path && !owned(theirs.kind))
     };
     let every = crate::filled(
-        &tool.name(),
+        tool.name(),
         &crate::CAPABILITIES,
         tool.shape(),
         &Pins::current(),

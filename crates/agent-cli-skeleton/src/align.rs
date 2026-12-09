@@ -46,7 +46,7 @@ pub struct Surveyed {
 /// A tool made by `agent-cli new`, as its repository records it.
 pub(crate) struct Tool {
     /// Its name, checked by [`Name::parse`].
-    pub(crate) name: String,
+    pub(crate) name: Name,
     pub(crate) record: Record,
     pub(crate) chosen: Vec<Capability>,
     /// Whether a manifest of it takes agent-cli-runtime's `cluster`.
@@ -55,8 +55,8 @@ pub(crate) struct Tool {
 
 impl Tool {
     /// Its name, as the templates fill it.
-    pub(crate) fn name(&self) -> Name<'_> {
-        Name(&self.name)
+    pub(crate) fn name(&self) -> &Name {
+        &self.name
     }
 
     /// The `agent-cli new` that writes it, `with` chosen, into a scratch
@@ -64,7 +64,7 @@ impl Tool {
     pub(crate) fn new_command(&self, with: &[&str]) -> String {
         format!(
             "agent-cli new {}{} --dir <scratch>{}",
-            self.name,
+            self.name.text,
             match with {
                 [] => String::new(),
                 names => format!(" --with {}", names.join(",")),
@@ -127,8 +127,7 @@ pub(crate) fn described(
         .name
         .as_deref()
         .or_else(|| crates::first_member(&manifest))
-        .and_then(Name::parse)
-        .map(|name| String::from(name.0));
+        .and_then(Name::parse);
     if name.is_none() {
         faults.push(Fault {
             code: Refusal::NoName,
@@ -166,14 +165,14 @@ pub(crate) fn survey(
     pins: &Pins,
     history: &impl History,
 ) -> Vec<Surveyed> {
-    let mut current = headed(files(&tool.name(), now, tool.shape(), pins));
+    let mut current = headed(files(tool.name(), now, tool.shape(), pins));
     let manifest = tree.read("Cargo.toml").unwrap_or_default();
-    let then = files(&tool.name(), &tool.chosen, tool.shape(), &pinned(&manifest));
+    let then = files(tool.name(), &tool.chosen, tool.shape(), &pinned(&manifest));
     let unheaded = tool.record.skeleton.unwrap_or(VERSION) < HEADED_SINCE;
     // What its choice keeps without the cluster its manifest takes: a file
     // only that cluster keeps is agent-cli's, never the tool's own.
     let chosen = files(
-        &tool.name(),
+        tool.name(),
         &tool.chosen,
         Shape {
             cluster: false,
@@ -286,7 +285,7 @@ fn written_before(
         return None;
     }
     written_at(
-        &tool.name(),
+        tool.name(),
         &tool.chosen,
         tool.shape(),
         &pinned(manifest),
@@ -359,7 +358,7 @@ pub fn align(
     let then_pins = pinned(&manifest);
     // What this skeleton writes, at the pins the tool holds: a pin that moved
     // is a finding of its own (`drift::pins`).
-    let at_then_pins = files(&tool.name(), &now, tool.shape(), &then_pins);
+    let at_then_pins = files(tool.name(), &now, tool.shape(), &then_pins);
     let mut generated = Vec::new();
     let mut surveyed = survey(tree, &tool, &now, pins, history);
     let mut workspace = drift::workspace(tree, &surveyed);
@@ -367,7 +366,7 @@ pub fn align(
     // A seed is the tool's own from the start, its record rewritten below:
     // never written, a finding only where this skeleton changes what the
     // older one wrote there.
-    for file in files(&tool.name(), &now, tool.shape(), pins) {
+    for file in files(tool.name(), &now, tool.shape(), pins) {
         if file.seed && file.path != record::PATH && tree.read(&file.path).is_some() {
             surveyed.push(Surveyed {
                 kind: Kind::Own,
@@ -395,7 +394,7 @@ pub fn align(
                     // skeleton wrote there.
                     None if file.seed => None,
                     None => sections_diff(
-                        &tool.name(),
+                        tool.name(),
                         &tool.chosen,
                         &now,
                         tool.shape(),
@@ -474,7 +473,7 @@ pub fn align(
     };
     let rewritten = record::rewrite(
         text.as_deref().unwrap_or_default(),
-        &tool.name,
+        &tool.name.text,
         recorded,
         &new_names,
     );
@@ -1095,7 +1094,7 @@ mod tests {
             cluster: false,
         };
         let workflow = crate::written_at(
-            &crate::Name("demo"),
+            &crate::Name::parse("demo").unwrap(),
             &[],
             shape,
             &pins,

@@ -12,6 +12,7 @@ agent-cli-runtime-pure = { path = "../agent-cli-runtime-pure" }
 agent-help = { path = "../agent-help" }
 flux-alloc.workspace = true
 flux-core.workspace = true
+flux-rs.workspace = true
 # rustc's own lexer: what of a source `agent-cli doctor` reads is code, not
 # a comment or a string literal.
 ra-ap-rustc_lexer = "=0.186.0"
