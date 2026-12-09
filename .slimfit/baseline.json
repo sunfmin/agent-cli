@@ -119,6 +119,72 @@
       "test": "agent-cli-runtime::postgres::the_first_open_makes_and_migrates_the_store_and_the_next_writes_nothing",
       "hash": "304280fa050fd082",
       "reason": "asserts the whole export of a fresh store, every runtime table and version row, and that a second open writes nothing; its other asserts many processes migrate once, on other steps, which folding in would change"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_manifest_with_a_pin_set_by_hand_stays_the_skeleton_s",
+      "hash": "30973d5fa019ea85",
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::the_skeleton_s_root_gives_only_what_a_member_takes",
+      "hash": "79fda32b3956c857",
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::upgrade_answers_each_file_doctor_calls_edited",
+      "hash": "101ce2f78a31bfc6",
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_diff_that_takes_from_the_workspace_is_followed_by_upgrade",
+      "hash": "b63503065f18dd2b",
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::the_skeleton_s_manifest_at_older_pins_under_a_stale_hash_is_upgraded",
+      "hash": "a13eeda20c9b4ad9",
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_workspace_dependency_the_tool_s_own_root_lacks_is_a_finding_naming_its_line",
+      "hash": "9369dafc9d0d0410",
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_dependency_the_skeleton_s_manifest_drops_that_an_own_source_uses_is_a_finding",
+      "hash": "7a7a20b9aa1441a1",
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_raise_that_changes_nothing_the_tool_has_is_no_finding_and_no_write",
+      "hash": "a0b09790b4f8f27a",
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::an_own_file_of_an_older_skeleton_is_a_finding_only_where_this_one_changes_it",
+      "hash": "9b2bd1fad637d743",
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::the_skeleton_s_current_manifest_under_a_stale_hash_is_current_for_both",
+      "hash": "439b5f9d0b0486f7",
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_current_skeleton_s_file_without_its_header_is_the_tool_s_own",
+      "hash": "3cff70f2141aa8de",
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
     }
   ],
   "kept_spans": [
