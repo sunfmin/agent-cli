@@ -198,7 +198,7 @@ check = ["test both_stores_are_refused_naming_the_choice, postgres_is_the_store_
 name = "add-writes-a-choice-s-own-file"
 says = "A file kept only by a choice is so a file of the skeleton `add` writes whole."
 source = "docs/adr/0024-new-writes-a-tool-on-postgres-and-the-gate-runs-its-sample.md:9"
-check = ["test postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script"]
+check = ["test postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script_and_cap"]
 
 [[promise]]
 name = "only-a-trusted-proxy-names-the-client"
