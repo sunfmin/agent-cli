@@ -53,6 +53,60 @@
       "test": "agent-cli::binary::an_unknown_argument_is_one_json_error",
       "hash": "751d860631c8face",
       "reason": "It checks that an argument the parser does not know is one JSON error naming it, with exit 1; a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40 passes only arguments the parser takes and checks only whether a name is refused. No setup is shared: each case is its own run of the binary."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::a_large_stdin_streams_through_in_bounded_memory",
+      "hash": "3a3af12a7c036b8a",
+      "reason": "asserts the peak memory of the stream's processes stays under 32 MiB with 128 MiB through, here and served; its other asserts only the bytes printed"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::a_job_queued_answers_queued_however_soon_it_ends",
+      "hash": "942b75cd8931d289",
+      "reason": "asserts over 30 rounds a job submitted answers queued with no started time, however soon the runner ends it, a race its other never runs"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::a_file_over_the_limit_is_refused_here_and_through_the_client",
+      "hash": "91d72428ff20ac33",
+      "reason": "asserts too_large here and through the client alike, and a file at the limit taken; its other sends a file within it, never refused"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::a_body_s_files_are_bounded_together_apart_from_each_file_s_limit",
+      "hash": "0f90b0e36fa6e0db",
+      "reason": "asserts the bound on a body's files together, apart from each one's; its other sends one file within its limit"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::a_stream_answers_its_client_while_the_client_still_sends",
+      "hash": "5978b6acff6fee3c",
+      "reason": "asserts over 20 rounds the client reads the whole answer while it still sends unread stdin, a reset race its other never runs"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::a_reader_closing_early_ends_quietly",
+      "hash": "1005a7b6d1a9c8a7",
+      "reason": "asserts a stream whose reader closed stdout ends with exit 2 and nothing on stderr, and the server goes on; its other has a stdin that never ends and a reader that reads all"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::sent_sigterm_a_server_ends_within_its_drain_bound_a_request_that_does_not",
+      "hash": "06a2be300c548e09",
+      "reason": "asserts the server ends within its drain bound, not before 300 ms, and the request is answered unreachable; its other asserts a request that ends in time is answered"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::sent_sigterm_a_server_answers_what_it_is_answering_refuses_the_next_and_ends",
+      "hash": "8d7a44b3e4d03b63",
+      "reason": "asserts a server sent SIGTERM refuses new connections, answers the request it holds, then exits 0; its other never signals a server"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::help_api_lists_a_path_per_command_from_clap_s_tree",
+      "hash": "aec240176530fc5a",
+      "reason": "asserts help api's whole text, each path's line and stream mark; its other asserts only the set of paths the OpenAPI document has"
     }
   ],
   "kept_spans": [
