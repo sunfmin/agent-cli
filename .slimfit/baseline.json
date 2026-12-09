@@ -239,6 +239,14 @@
       "commits_90d": 46,
       "commits_total": 46,
       "reason": "deep already: plan() is the one call new and add make, behind it the templates, sections and pins; the rest is the small types its callers name (Pins, Target, Home, File, Plan, Finding). Its churn is capabilities added to the skeleton, each through plan; nothing passes through"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime-pure/src/lib.rs",
+      "prod_lines": 710,
+      "commits_90d": 24,
+      "commits_total": 24,
+      "reason": "the runtime's pure decisions, each a function the effect crate asks and Flux checks, already split by subject into changes, operator, personal, session and support; what is left (paths, store, listen, routes, jobs' statuses and refusals with their fixes) is each a small decision with no state to hide behind a deeper interface"
     }
   ],
   "kept_spans": [
