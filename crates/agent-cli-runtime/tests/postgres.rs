@@ -136,25 +136,6 @@ fn a_write_killed_in_its_transaction_leaves_nothing_and_one_that_committed_all()
 }
 
 #[test]
-fn a_dry_run_runs_the_write_s_transaction_and_leaves_no_row() {
-    let cluster = cluster::start("dry");
-    let url = cluster.url();
-    let mut store = open(
-        &url,
-        &["CREATE TABLE note (id bigserial PRIMARY KEY, body text NOT NULL)"],
-    )
-    .unwrap();
-    let mut transaction = store.client().transaction().unwrap();
-    let id: i64 = transaction
-        .query_one("INSERT INTO note (body) VALUES ('x') RETURNING id", &[])
-        .unwrap()
-        .get(0);
-    assert_eq!(id, 1);
-    transaction.rollback().unwrap();
-    assert_eq!(store.export().unwrap()["tables"]["note"], json!([]));
-}
-
-#[test]
 fn export_answers_as_the_sqlite_store_does_for_the_same_data() {
     let cluster = cluster::start("export");
     let url = cluster.url();
@@ -206,15 +187,28 @@ fn export_answers_as_the_sqlite_store_does_for_the_same_data() {
     );
 }
 
+/// Other kinds of value are exported as Postgres writes them; and a dry
+/// run's write, its transaction run and rolled back, leaves no row.
 #[test]
-fn export_answers_other_kinds_of_value_as_postgres_writes_them() {
+fn export_answers_other_kinds_of_value_and_no_row_of_a_dry_run() {
     let cluster = cluster::start("others");
     let url = cluster.url();
     let mut store = open(
         &url,
-        &["CREATE TABLE o (yes boolean, small smallint, f real, d date, v varchar(3))"],
+        &[
+            "CREATE TABLE o (yes boolean, small smallint, f real, d date, v varchar(3))",
+            "CREATE TABLE note (id bigserial PRIMARY KEY, body text NOT NULL)",
+        ],
     )
     .unwrap();
+    let mut transaction = store.client().transaction().unwrap();
+    let id: i64 = transaction
+        .query_one("INSERT INTO note (body) VALUES ('x') RETURNING id", &[])
+        .unwrap()
+        .get(0);
+    assert_eq!(id, 1);
+    transaction.rollback().unwrap();
+    assert_eq!(store.export().unwrap()["tables"]["note"], json!([]));
     store
         .client()
         .batch_execute("INSERT INTO o VALUES (true, 2, 0.5, '2026-12-04', 'abc')")

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**`doctor` counts no proc-macro crate as an effect crate**: the finding would go, but only because the runtime would then pass for agent-cli's own effect crate, which it is not.",
+  "source": "docs/adr/0036-agent-cli-s-workspace-holds-the-libraries-other-tools-take.md:11",
+  "why": "f059: a considered option the ADR rejects; 9c21: what the root did before the decision; 87b1: the scope of the promise c836 states, which its registered check reads line by line"
+}

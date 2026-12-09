@@ -862,8 +862,7 @@ fn a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40() {
 /// and the longest, and any capabilities: its gate's `cargo fmt --check`
 /// holds whatever the tool is. Its cases run on as many threads as the
 /// host has cores, each in its own directory: one after another they were
-/// the slowest test of the gate, and all at once, each starting `new`, git
-/// and rustfmt, they start more processes than a loaded host admits.
+/// the slowest test of the gate.
 #[test]
 fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
     let names = ["a".to_owned(), format!("{}c", "ab-".repeat(13))];
@@ -893,8 +892,11 @@ fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
     });
 }
 
-/// `new` of `name` with the capabilities whose bits `chosen` sets writes
-/// Rust rustfmt leaves as it is.
+/// The Rust `new` of `name` with the capabilities whose bits `chosen` sets
+/// writes, the skeleton's plan, is as rustfmt leaves it. The plan is read in
+/// this process, as `new` reads it, not by running `new`: what `new` runs
+/// once its files are written (git, the fits' inits, truefit) writes no
+/// Rust, and was most of this test's time.
 fn formatted(name: &str, chosen: usize) {
     let capabilities = [
         "db",
@@ -910,21 +912,27 @@ fn formatted(name: &str, chosen: usize) {
         .filter(|bit| chosen & (1 << bit) != 0)
         .map(|bit| capabilities[bit])
         .collect();
-    let with = with.join(",");
     let dir = scratch(&format!("fmt-{}-{chosen}", name.len()));
-    let mut args = vec!["new", name, "--dir", dir.to_str().unwrap()];
-    if !with.is_empty() {
-        args.extend(["--with", &with]);
+    let chosen: Vec<String> = with.iter().map(|it| String::from(*it)).collect();
+    let with = with.join(",");
+    let plan = agent_cli_skeleton::plan(
+        name,
+        &chosen,
+        true,
+        dir.to_str().unwrap(),
+        agent_cli_skeleton::Target::Missing,
+        &agent_cli_skeleton::Home::Own,
+        &agent_cli_skeleton::Pins::current(),
+    )
+    .unwrap_or_else(|faults| panic!("{with}: {faults:?}"));
+    let mut rust = Vec::new();
+    for file in plan.files.iter().filter(|file| file.path.ends_with(".rs")) {
+        let path = dir.join(&file.path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, &file.contents).unwrap();
+        rust.push(path);
     }
-    let (answer, code) = run_json(&args);
-    assert_eq!(code, 0, "{with}: {answer}");
-    let rust: Vec<&str> = answer["written"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|path| path.as_str().unwrap())
-        .filter(|path| path.ends_with(".rs"))
-        .collect();
+    assert!(!rust.is_empty(), "{with}: no Rust");
     let output = Command::new("rustfmt")
         .args(["--check", "--edition", "2024"])
         .args(&rust)

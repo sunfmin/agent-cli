@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The rule is for every line of the root, not `schemars` by name.",
+  "source": "docs/adr/0037-the-skeleton-s-root-manifest-gives-only-what-a-member-takes.md:5",
+  "why": "f059: a considered option the ADR rejects; 9c21: what the root did before the decision; 87b1: the scope of the promise c836 states, which its registered check reads line by line"
+}

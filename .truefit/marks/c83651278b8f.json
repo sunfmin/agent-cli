@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "So the root `upgrade` and `add` write gives in `[workspace.dependencies]` only what a crate of `crates/` takes from the workspace: each member still the skeleton's read as they write it, every other as the tree holds it.",
+  "source": "docs/adr/0037-the-skeleton-s-root-manifest-gives-only-what-a-member-takes.md:5"
+}

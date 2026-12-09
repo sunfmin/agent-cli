@@ -1,0 +1,24 @@
+{
+  "commit": "3090e5e62fe91c913561520d8ca66bfe09332074",
+  "date": "2026-12-09",
+  "inputs": "32bf907e0cb6eaa161cd6d96685125d69484cbbea17fa21b399f4b806c3912ce",
+  "result": "passes",
+  "traces": {
+    "accept": [
+      {
+        "breaks": null,
+        "file": ".truefit/traces/lost-job/accept/another-runner-takes-the-lost-job.jsonl",
+        "result": "allowed",
+        "step": null
+      }
+    ],
+    "reject": [
+      {
+        "breaks": "ALostJobIsRunOn",
+        "file": ".truefit/traces/lost-job/reject/lost-job-counted-against-the-cap.jsonl",
+        "result": "disallowed",
+        "step": 6
+      }
+    ]
+  }
+}

@@ -171,8 +171,8 @@ why_forever = true
 name = "a-lost-job-is-run-on"
 says = "A job is lost only until another runner takes a job; with none submitted, `job resume` or a `serve` that starts runs it."
 source = "docs/adr/0022-jobs-run-in-either-store-and-a-runner-takes-a-lost-job-on.md:19"
-check = ["test another_server_s_runner_takes_a_killed_runner_s_job::sqlite, another_server_s_runner_takes_a_killed_runner_s_job::postgres, serve_resumes_its_lost_jobs_when_it_starts::sqlite, serve_resumes_its_lost_jobs_when_it_starts::postgres, a_killed_runner_s_job_is_lost_and_resumed::sqlite, a_killed_runner_s_job_is_lost_and_resumed::postgres"]
-why = "the tests kill a real runner mid-step on each store and see its job run on from its checkpoint, at that one point; a crash at any other step is left to a simulation and a model by then"
+check = ["test another_server_s_runner_takes_a_killed_runner_s_job::sqlite, another_server_s_runner_takes_a_killed_runner_s_job::postgres, serve_resumes_its_lost_jobs_when_it_starts::sqlite, serve_resumes_its_lost_jobs_when_it_starts::postgres, a_killed_runner_s_job_is_lost_and_resumed::sqlite, a_killed_runner_s_job_is_lost_and_resumed::postgres", "model lost-job"]
+why = "the model lost-job checks every order of claims, kills and lapsed leases of three jobs at a cap of one, and the tests kill a real runner mid-step on each store; a simulation of the runner's own steps, the rung between, is left to the next change of the runner"
 why_until = "2027-03-08"
 
 [[promise]]
@@ -192,13 +192,13 @@ kept_until = "2027-01-08"
 name = "a-tool-has-one-store"
 says = "`new` and `add` refuse both, `two_stores`, and `jobs` brings `db` only when the tool has neither"
 source = "docs/adr/0024-new-writes-a-tool-on-postgres-and-the-gate-runs-its-sample.md:5"
-check = ["test both_stores_are_refused_naming_the_choice, postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script"]
+check = ["test both_stores_are_refused_naming_the_choice, postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script_and_cap"]
 
 [[promise]]
 name = "add-writes-a-choice-s-own-file"
 says = "A file kept only by a choice is so a file of the skeleton `add` writes whole."
 source = "docs/adr/0024-new-writes-a-tool-on-postgres-and-the-gate-runs-its-sample.md:9"
-check = ["test postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script"]
+check = ["test postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script_and_cap"]
 
 [[promise]]
 name = "only-a-trusted-proxy-names-the-client"
@@ -550,3 +550,33 @@ name = "refused"
 fault = "refused"
 dir = "crates/agent-cli/tests/contract/tiny"
 args = ["promise"]
+
+[[promise]]
+name = "the-skeleton-s-root-gives-only-what-a-member-takes"
+says = "the root `upgrade` and `add` write gives in `[workspace.dependencies]` only what a crate of `crates/` takes from the workspace"
+source = "docs/adr/0037-the-skeleton-s-root-manifest-gives-only-what-a-member-takes.md:5"
+check = ["test the_skeleton_s_root_gives_only_what_a_member_takes"]
+
+# ADR 0022's lost job, run on by the next runner to take one: each job's
+# runner claims, runs and claims again; a runner killed leaves its job to
+# lapse, lost, and uncounted against the cap.
+[[model]]
+name = "lost-job"
+spec = "models/LostJob.tla"
+config = "models/LostJob.cfg"
+limit = 60
+commit = "3090e5e62fe91c913561520d8ca66bfe09332074"
+covers = [
+  { action = "Submit", file = "crates/agent-cli-runtime/src/jobs/run.rs", function = "Jobs::submit" },
+  { action = "Claim", file = "crates/agent-cli-runtime/src/jobs/run.rs", function = "Jobs::claim, Jobs::run" },
+  { action = "ToTake", file = "crates/agent-cli-runtime-pure/src/lib.rs", function = "job_to_take" },
+  { action = "Finish", file = "crates/agent-cli-runtime/src/jobs/run.rs", function = "Jobs::finish" },
+  { action = "Lapse", file = "crates/agent-cli-runtime/src/jobs/run.rs", function = "Stored::at, Beat::start" },
+]
+
+[model.trace]
+status = "r.state.status"
+lapsed = "r.state.lapsed"
+holder = "r.state.holder"
+phase = "r.state.phase"
+stranded = "[k \\in DOMAIN r.state.stranded |-> {r.state.stranded[k][i] : i \\in DOMAIN r.state.stranded[k]}]"

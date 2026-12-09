@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 agent-help = { path = "../agent-help" }
+flux-rs.workspace = true
 
 [package.metadata.flux]
 enabled = true

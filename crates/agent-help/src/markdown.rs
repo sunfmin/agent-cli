@@ -70,6 +70,7 @@ pub(crate) fn nest(text: &str, under: usize, at: &str, faults: &mut Faults) -> S
 /// its `#` run; none when `line` opens no heading. A heading is indented by
 /// at most three spaces, and its run of one to six `#` ends the line or is
 /// followed by a space or a tab.
+#[flux_rs::sig(fn(&str) -> Option<(usize{v: v <= 3}, usize{v: 1 <= v && v <= DEEPEST})>)]
 fn atx(line: &str) -> Option<(usize, usize)> {
     let indent = leading(line, b' ');
     if indent > 3 {
