@@ -107,6 +107,18 @@
       "test": "agent-cli-runtime::tool::help_api_lists_a_path_per_command_from_clap_s_tree",
       "hash": "aec240176530fc5a",
       "reason": "asserts help api's whole text, each path's line and stream mark; its other asserts only the set of paths the OpenAPI document has"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::postgres::a_write_killed_in_its_transaction_leaves_nothing_and_one_that_committed_all",
+      "hash": "218582411bd4f2ce",
+      "reason": "asserts a write killed mid-transaction leaves no row and a whole one all 100; its other asserts a server's readiness follows its store"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::postgres::the_first_open_makes_and_migrates_the_store_and_the_next_writes_nothing",
+      "hash": "304280fa050fd082",
+      "reason": "asserts the whole export of a fresh store, every runtime table and version row, and that a second open writes nothing; its other asserts many processes migrate once, on other steps, which folding in would change"
     }
   ],
   "kept_spans": [
