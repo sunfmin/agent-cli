@@ -1425,4 +1425,43 @@ mod tests {
         assert_eq!(edited, [["gate.sh"]]);
         agree(&files, &Lacking);
     }
+
+    /// A tool whose record names a skeleton newer than this agent-cli's is
+    /// refused `newer_skeleton`, naming both numbers, never upgraded down.
+    #[test]
+    fn a_tool_of_a_newer_skeleton_is_refused_naming_both() {
+        let made = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &Pins::current(),
+        )
+        .unwrap();
+        let (now, newer) = (crate::VERSION, crate::VERSION + 1);
+        let files: Vec<File> = made
+            .files
+            .into_iter()
+            .map(|file| match file.path.as_str() {
+                crate::record::PATH => File {
+                    contents: file.contents.replace(
+                        &format!("skeleton = {now}\n"),
+                        &format!("skeleton = {newer}\n"),
+                    ),
+                    ..file
+                },
+                _ => file,
+            })
+            .collect();
+        let faults = align(&Written(&files), None, &Pins::current(), &Lacking).unwrap_err();
+        let faults: Vec<_> = faults
+            .iter()
+            .map(|f| (f.code, f.message.as_str()))
+            .collect();
+        let message =
+            format!("agent-cli.toml records skeleton {newer}; this agent-cli writes {now}");
+        assert_eq!(faults, [(crate::Refusal::NewerSkeleton, message.as_str())]);
+    }
 }

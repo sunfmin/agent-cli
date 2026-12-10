@@ -221,6 +221,60 @@
       "test": "agent-cli-skeleton::drift::tests::a_typed_request_is_named_request_and_derives_deserialize",
       "hash": "dd718c41962eef8c",
       "reason": "asserts typed_request on names a longer one and no Deserialize; its other asserts a pure crate's refinements, none of these"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::postgres::a_store_opened_from_many_processes_at_once_is_migrated_once",
+      "hash": "71de63d53cf6bbb6",
+      "reason": "No assertion maps onto the other test's: it checks that a store opened by many processes at once is migrated once, on a store no step has touched; folding it in would open that store already migrated by the other's steps."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::postgres::export_answers_other_kinds_of_value_and_no_row_of_a_dry_run",
+      "hash": "2a560efc239f9b20",
+      "reason": "No assertion maps: it checks how export writes other Postgres types and that a rolled-back write leaves no row; the other checks a failing step. Its tables on the failing test's store would change what that one's version check reads."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::postgres::a_step_that_fails_leaves_the_store_at_the_step_before",
+      "hash": "b5cb20f51b94d24d",
+      "reason": "No assertion maps: it checks that a failing step leaves the store at the step before, which needs a store at version 0; on the many-processes test's store that one's two steps are already run."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script_and_cap",
+      "hash": "fa193db83e114aca",
+      "reason": "No assertion maps onto add_support_to_session_and_operators...: it checks the postgres script, its mode, the nextest cap and doctor/upgrade of that cap, on a tool --with jobs,postgres; the other compares add support with new --with support, a tool with no postgres."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::new_names_the_tools_slimfit_s_doctor_finds_missing",
+      "hash": "286e73cc353f2ba7",
+      "reason": "Its setup conflicts with new_names_every_program_the_gate_needs...: here slimfit is on PATH and its doctor answers lacking tools (cargo-llvm-cov), there slimfit is missing; one PATH cannot be both, and each asserts what only its PATH makes true."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::changes::on_postgres_a_reader_from_before_two_writes_in_flight_sees_both_once",
+      "hash": "1a3c562237e5afe0",
+      "reason": "No assertion maps onto the write-appends test: this one checks that a reader from before two concurrent writes sees both once, the second blocked on the first's lock; merging the two into one test would hide which of the two behaviours of the changes table failed."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::changes::every_store_migrates_the_table_of_changes",
+      "hash": "5f31d699d192993f",
+      "reason": "Its assertions (a new SQLite store has an empty changes table and cursor 0) are in no test of store.rs, whose threads test opens a store with steps of its own and checks only them; 9 ms is not worth mixing changes into the store's concurrency test."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::the_skeleton_new_writes_keeps_the_state_handle_and_crates_rules",
+      "hash": "b65d97329924ac0c",
+      "reason": "No assertion maps: it checks that doctor finds no state, handle or crates drift in what new writes; the binary test only runs rustfmt on the same plans, asserting formatting, in another crate."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::a_file_reaches_handle_the_same_here_through_the_client_and_through_curl",
+      "hash": "66be60323c0a6d5b",
+      "reason": "No assertion maps onto the album bounds test: it checks that one file reaches handle the same locally, through the client and through curl; the other checks the body's bounds on a server alone. A merge would hide which failed."
     }
   ],
   "kept_files": [
@@ -247,6 +301,30 @@
       "commits_90d": 24,
       "commits_total": 24,
       "reason": "the runtime's pure decisions, each a function the effect crate asks and Flux checks, already split by subject into changes, operator, personal, session and support; what is left (paths, store, listen, routes, jobs' statuses and refusals with their fixes) is each a small decision with no state to hide behind a deeper interface"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/serve.rs",
+      "prod_lines": 729,
+      "commits_90d": 22,
+      "commits_total": 22,
+      "reason": "Deep enough: its interface is Server (serve, guarded, run_as, run_streams), call and Api, behind which sit HTTP framing, draining, auth, logging and the OpenAPI document; its parts already live in serve/ (bodies, guarded, http, pages). The churn is features added through that interface (files, operators, sessions, streams), not a leak."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli/src/lib.rs",
+      "prod_lines": 357,
+      "commits_90d": 44,
+      "commits_total": 44,
+      "reason": "The thin effect crate as agent-cli's rules shape it: the clap command tree and its docs, one run parsing into a Request, one handle, and disk I/O; every decision is in agent-cli-skeleton. The churn is new commands and flags, each of which belongs here."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/src/align.rs",
+      "prod_lines": 386,
+      "commits_90d": 37,
+      "commits_total": 37,
+      "reason": "Deep: one pub fn, align (upgrade and add), hides surveying every skeleton file by content against older templates, pins and the root's inherited dependencies; tool, described and survey are shared with doctor in drift.rs, the one reading of a tool's files. The churn is skeleton rules added, each meant to live here."
     }
   ],
   "kept_spans": [
@@ -258,6 +336,15 @@
       "function": "derive_topic",
       "hash": "6026f5b1e324ce39",
       "reason": "The two #[proc_macro_derive] entry points: proc_macro::TokenStream exists only inside a compiler's macro expansion, so they run under rustc (which coverage does not record), never in a test. Each only parses and hands to topic::expand / help::expand, whose decisions the unit tests in topic.rs and help.rs assert; agent-help's derive tests and compile_fail cases exercise the macros end to end."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/jobs/run.rs",
+      "start": 691,
+      "end": 699,
+      "function": "Beat::start (closure)",
+      "hash": "0addc6f871abc131",
+      "reason": "Beat::start's thread beats a lease only once beat_ms(lease) has passed on a timer, in the runner of a job; a fast test could start it but not assert a beat without waiting on that timer. What a beat decides, the lease held only for the attempt that runs the job, is asserted on Store::beat (jobs::sqlite tests)."
     }
   ],
   "kept_mutants": [

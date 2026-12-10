@@ -860,9 +860,10 @@ fn a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40() {
 
 /// The skeleton's Rust is as rustfmt writes it for any name, the shortest
 /// and the longest, and any capabilities: its gate's `cargo fmt --check`
-/// holds whatever the tool is. Its cases run on as many threads as the
-/// host has cores, each in its own directory: one after another they were
-/// the slowest test of the gate.
+/// holds whatever the tool is. Its cases are split among as many threads as
+/// the host has cores, each case in its own directory and each thread's
+/// checked by one rustfmt: one rustfmt a case, starting it was most of the
+/// test's time.
 #[test]
 fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
     let names = ["a".to_owned(), format!("{}c", "ab-".repeat(13))];
@@ -877,27 +878,22 @@ fn the_skeleton_is_formatted_for_the_shortest_and_the_longest_name() {
         .iter()
         .flat_map(|name| chosen.clone().map(move |chosen| (name.as_str(), chosen)))
         .collect();
-    let next = std::sync::atomic::AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(4, usize::from);
     std::thread::scope(|scope| {
-        for _ in 0..threads {
-            scope.spawn(|| {
-                while let Some(&(name, chosen)) =
-                    cases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-                {
-                    formatted(name, chosen);
-                }
-            });
+        for cases in cases.chunks(cases.len().div_ceil(threads)) {
+            scope.spawn(|| formatted(cases));
         }
     });
 }
 
-/// The Rust `new` of `name` with the capabilities whose bits `chosen` sets
-/// writes, the skeleton's plan, is as rustfmt leaves it. The plan is read in
-/// this process, as `new` reads it, not by running `new`: what `new` runs
-/// once its files are written (git, the fits' inits, truefit) writes no
-/// Rust, and was most of this test's time.
-fn formatted(name: &str, chosen: usize) {
+/// The Rust `new` writes for each of `cases`, a name and the capabilities
+/// whose bits it sets, the skeleton's plan, is as rustfmt leaves it. The
+/// plan is read in this process, as `new` reads it, not by running `new`:
+/// what `new` runs once its files are written (git, the fits' inits,
+/// truefit) writes no Rust, and was most of this test's time. Each case is
+/// written in a directory named for it, `fmt-<name's length>-<capabilities>`,
+/// which rustfmt's diff names.
+fn formatted(cases: &[(&str, usize)]) {
     let capabilities = [
         "db",
         "postgres",
@@ -908,31 +904,40 @@ fn formatted(name: &str, chosen: usize) {
         "operators",
         "support",
     ];
-    let with: Vec<&str> = (0..8)
-        .filter(|bit| chosen & (1 << bit) != 0)
-        .map(|bit| capabilities[bit])
-        .collect();
-    let dir = scratch(&format!("fmt-{}-{chosen}", name.len()));
-    let chosen: Vec<String> = with.iter().map(|it| String::from(*it)).collect();
-    let with = with.join(",");
-    let plan = agent_cli_skeleton::plan(
-        name,
-        &chosen,
-        true,
-        dir.to_str().unwrap(),
-        agent_cli_skeleton::Target::Missing,
-        &agent_cli_skeleton::Home::Own,
-        &agent_cli_skeleton::Pins::current(),
-    )
-    .unwrap_or_else(|faults| panic!("{with}: {faults:?}"));
+    let mut dirs = Vec::new();
     let mut rust = Vec::new();
-    for file in plan.files.iter().filter(|file| file.path.ends_with(".rs")) {
-        let path = dir.join(&file.path);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, &file.contents).unwrap();
-        rust.push(path);
+    for &(name, chosen) in cases {
+        let with: Vec<&str> = (0..8)
+            .filter(|bit| chosen & (1 << bit) != 0)
+            .map(|bit| capabilities[bit])
+            .collect();
+        let chosen: Vec<String> = with.iter().map(|it| String::from(*it)).collect();
+        let with = if with.is_empty() {
+            String::from("none")
+        } else {
+            with.join("+")
+        };
+        let dir = scratch(&format!("fmt-{}-{with}", name.len()));
+        let plan = agent_cli_skeleton::plan(
+            name,
+            &chosen,
+            true,
+            dir.to_str().unwrap(),
+            agent_cli_skeleton::Target::Missing,
+            &agent_cli_skeleton::Home::Own,
+            &agent_cli_skeleton::Pins::current(),
+        )
+        .unwrap_or_else(|faults| panic!("{name} --with {with}: {faults:?}"));
+        let before = rust.len();
+        for file in plan.files.iter().filter(|file| file.path.ends_with(".rs")) {
+            let path = dir.join(&file.path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, &file.contents).unwrap();
+            rust.push(path);
+        }
+        assert!(rust.len() > before, "{name} --with {with}: no Rust");
+        dirs.push(dir);
     }
-    assert!(!rust.is_empty(), "{with}: no Rust");
     let output = Command::new("rustfmt")
         .args(["--check", "--edition", "2024"])
         .args(&rust)
@@ -940,10 +945,13 @@ fn formatted(name: &str, chosen: usize) {
         .expect("rustfmt runs");
     assert!(
         output.status.success(),
-        "{name} --with {with}:\n{}",
-        String::from_utf8_lossy(&output.stdout)
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
     );
-    fs::remove_dir_all(&dir).unwrap();
+    for dir in dirs {
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
 #[test]

@@ -290,3 +290,42 @@ fn immediate(connection: &mut Connection) -> Result<rusqlite::Transaction<'_>, R
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(failed)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A store of its own in the temp directory, for test `test`.
+    fn store(test: &str) -> Store {
+        let dir = std::env::temp_dir().join(format!(
+            "agent-cli-runtime-sqlite-{test}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        Store::open("jobs", Some(&dir.join("store.db")), &[]).unwrap()
+    }
+
+    /// The lease job `id`'s row holds.
+    fn lease(store: &mut Store, id: i64) -> Option<i64> {
+        store.rows(Some(id)).unwrap()[0].status.lease_until
+    }
+
+    /// A beat moves the lease only while the attempt that beats still runs
+    /// the job: a stale attempt's, or one after the job ended, is told so.
+    #[test]
+    fn a_beat_holds_the_lease_only_for_the_attempt_that_runs_the_job() {
+        let mut store = store("beat");
+        let id = store.queue("work", "{}", 1).unwrap();
+        let claim = store.claim(Some(id), 7, 100, 1).unwrap().unwrap();
+
+        assert!(store.beat((id, claim.attempt), 200).unwrap());
+        assert_eq!(lease(&mut store, id), Some(200));
+
+        assert!(!store.beat((id, claim.attempt + 1), 300).unwrap());
+        assert_eq!(lease(&mut store, id), Some(200));
+
+        store.finish(&claim, "succeeded", "{}", 2).unwrap();
+        assert!(!store.beat((id, claim.attempt), 400).unwrap());
+        assert_eq!(lease(&mut store, id), None);
+    }
+}

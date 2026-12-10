@@ -2503,6 +2503,29 @@ mod tests {
         assert!(on_script(None).is_empty());
     }
 
+    /// A tool of a skeleton newer than this agent-cli's is told only that:
+    /// one `skeleton` finding on its record, naming both numbers, and none
+    /// of the files an older skeleton's tool would be told it lacks.
+    #[test]
+    fn a_tool_of_a_newer_skeleton_is_told_only_that() {
+        let (now, newer) = (crate::VERSION, crate::VERSION + 1);
+        let record = format!("name = \"tool\"\nskeleton = {newer}\nwith = []\n");
+        let mut files = HAND_MADE.to_vec();
+        files.push(("agent-cli.toml", &record));
+        let drifts = doctor(&Written(&tree(&files)), &Pins::current(), &Lacking);
+        let skeleton: Vec<_> = drifts
+            .iter()
+            .filter(|d| d.rule == Rule::Skeleton)
+            .map(|d| (d.finding.as_str(), d.files.clone()))
+            .collect();
+        let finding =
+            format!("agent-cli.toml records skeleton {newer}; this agent-cli writes {now}");
+        assert_eq!(
+            skeleton,
+            [(finding.as_str(), vec![String::from("agent-cli.toml")])]
+        );
+    }
+
     #[test]
     fn the_skeleton_s_drift_is_one_task_and_each_other_one_its_own() {
         let mut files = HAND_MADE.to_vec();
