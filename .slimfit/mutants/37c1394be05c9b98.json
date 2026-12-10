@@ -1,0 +1,7 @@
+{
+  "tree": "eee4297d947167964f54ce2b909527e4665d4e8c+d1fba762150c532c",
+  "picker": "codex:01a260e3-c175-7271-a1d2-bcbdffc3c95f:default",
+  "author": "claude-code:1e81438c-22a9-54dc-94a2-9141981d1808:opus",
+  "none": "Slimfit lists no candidates. The Rust change only bumps the skeleton version, and the release decisions are in shell code outside the listed Rust suite.",
+  "added_lines": 1
+}
