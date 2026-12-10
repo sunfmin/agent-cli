@@ -239,6 +239,18 @@
       "test": "agent-cli-runtime::postgres::a_step_that_fails_leaves_the_store_at_the_step_before",
       "hash": "b5cb20f51b94d24d",
       "reason": "No assertion maps: it checks that a failing step leaves the store at the step before, which needs a store at version 0; on the many-processes test's store that one's two steps are already run."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script_and_cap",
+      "hash": "fa193db83e114aca",
+      "reason": "No assertion maps onto add_support_to_session_and_operators...: it checks the postgres script, its mode, the nextest cap and doctor/upgrade of that cap, on a tool --with jobs,postgres; the other compares add support with new --with support, a tool with no postgres."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::new_names_the_tools_slimfit_s_doctor_finds_missing",
+      "hash": "286e73cc353f2ba7",
+      "reason": "Its setup conflicts with new_names_every_program_the_gate_needs...: here slimfit is on PATH and its doctor answers lacking tools (cargo-llvm-cov), there slimfit is missing; one PATH cannot be both, and each asserts what only its PATH makes true."
     }
   ],
   "kept_files": [
