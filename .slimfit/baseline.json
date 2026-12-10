@@ -221,6 +221,24 @@
       "test": "agent-cli-skeleton::drift::tests::a_typed_request_is_named_request_and_derives_deserialize",
       "hash": "dd718c41962eef8c",
       "reason": "asserts typed_request on names a longer one and no Deserialize; its other asserts a pure crate's refinements, none of these"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::postgres::a_store_opened_from_many_processes_at_once_is_migrated_once",
+      "hash": "71de63d53cf6bbb6",
+      "reason": "No assertion maps onto the other test's: it checks that a store opened by many processes at once is migrated once, on a store no step has touched; folding it in would open that store already migrated by the other's steps."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::postgres::export_answers_other_kinds_of_value_and_no_row_of_a_dry_run",
+      "hash": "2a560efc239f9b20",
+      "reason": "No assertion maps: it checks how export writes other Postgres types and that a rolled-back write leaves no row; the other checks a failing step. Its tables on the failing test's store would change what that one's version check reads."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::postgres::a_step_that_fails_leaves_the_store_at_the_step_before",
+      "hash": "b5cb20f51b94d24d",
+      "reason": "No assertion maps: it checks that a failing step leaves the store at the step before, which needs a store at version 0; on the many-processes test's store that one's two steps are already run."
     }
   ],
   "kept_files": [
