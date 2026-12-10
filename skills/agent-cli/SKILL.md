@@ -416,7 +416,44 @@ Run `<tool> --help` first: it is the manual, and its only copy. Run `<tool> <com
 
 #### In Rust
 
-- The help library is [agent-help](https://github.com/sunfmin/agent-cli/tree/main/crates/agent-help), from git, pinned to a commit; its crate docs say how. A help of a tool's own is a hand-written `about`, `long_about`, `after_help` or help string.
+- The help library is [agent-help](https://github.com/sunfmin/agent-cli/tree/main/crates/agent-help), from git, pinned to a commit ([bump](help:bump)). A help of a tool's own is a hand-written `about`, `long_about`, `after_help` or help string.
+- A tool wires it as below; nothing else in agent-help needs reading for this. A topic is an empty struct deriving `Topic`, its name kebab-case and never `all`, its Markdown its doc comment, or a file of its own by `#[doc = include_str!("<name>.md")]`. `agent_help::binary!` names the binary once, at the root of the crate that derives topics: a crate deriving one without it fails to compile, not finding `__AGENT_HELP_BINARY`. A message names a topic by `<Topic>::REFERENCE`, which prints `<binary> help <name>`. A table is an enum deriving `agent_help::Help`, each variant's doc comment its entry, placed in a command's text by a placeholder, in braces, of `table:` and the name `.table()` gives it; a constant, of `const:` and its name.
+
+  ```rust
+  use agent_help::{Help, Topic};
+
+  agent_help::binary!("<tool>");
+
+  /// Run `<tool> login` once; it keeps the token in the keychain.
+  #[derive(Topic)]
+  #[topic(name = "sign-in")]
+  struct SignIn;
+
+  /// Why `<tool>` refused a request.
+  #[derive(agent_help::Help)]
+  enum Refusal {
+      /// The name is taken by another plan.
+      NameTaken,
+  }
+
+  /// The most plans a store keeps.
+  const MAX_PLANS: u32 = 10;
+
+  /// `cli` is clap's tree, `Cli::command()`.
+  fn help(cli: clap::Command) -> Help {
+      Help::new(cli)
+          .topic::<SignIn>()
+          .table::<Refusal>("refusal")
+          .constant("MAX_PLANS", MAX_PLANS)
+  }
+
+  fn main() {
+      assert_eq!(SignIn::REFERENCE.to_string(), "<tool> help sign-in");
+      let _ = help(clap::Command::new("<tool>"));
+  }
+  ```
+
+  The tool parses with `help(Cli::command()).clap()`, clap's tree whose every `--help` and `-h` answers from the manual, and which is an error, before any run, when the manual is broken. Its `help <topic>` command prints `.topic_help(topic)`, which answers `all` with the whole manual, and a bare `help` prints `.index()`. Each is a `Result` whose error says what to fix.
 - Help is written as doc comments: on a subcommand's clap struct or variant, a refusal code's enum variant, a topic's type. The command tree is clap's, and a table's entries are its enum's variants: a variant without help does not compile.
 - A test calling `Cli::command().debug_assert()` refuses a malformed command tree, which clap otherwise panics on only when a run reaches it.
 - A constant's value is given with `.constant()`, and the check is `agent_help::check`.
@@ -994,7 +1031,7 @@ Nothing here needs a checkout of agent-cli: cargo's clone holds both commits, an
 
 #### What reaches a tool
 
-- **Its libraries**, at the commit its manifests pin: agent-help, with `agent-help-derive`, and, for a tool that takes it, agent-cli-runtime, with `agent-cli-runtime-pure`. Only a change to these crates' sources can change how the tool builds or runs.
+- **Its libraries**, at the commit its manifests pin: agent-help, with `agent-help-derive`, and, for a tool that takes it, agent-cli-runtime, with `agent-cli-runtime-pure`. Only a change to these crates' sources can change how the tool builds or runs, and one more pin: they depend on Flux's crates (`flux-rs`, `flux-core`, `flux-alloc`) at the revision agent-cli's root `Cargo.toml` pins under `[workspace.dependencies]` at that commit, which the tool's own Flux pin must equal, or its `Cargo.lock` holds two of each. The tool's pin follows the installed flux-toolchain ([flux](help:flux)), and agent-cli moves its own with the same toolchain, so they differ only while one of the two lags: `grep -c 'name = "flux-rs"' Cargo.lock` answers `1` when they agree. No other pin of agent-cli's reaches the tool.
 - **The rules and the skeleton**, through the installed `agent-cli`: `agent-cli upgrade` writes the skeleton's files, and `agent-cli doctor` names the drift it can read from the new rules, each with its fix.
 - **The release**, by hand, for a released tool whose `packaging/release.sh` is its own, not headed as the skeleton's: a landing that changes [release](help:release) or agent-cli's `packaging/release.sh`, the one the skeleton gives, changes what that script must do. `upgrade` never writes it, and `doctor` reads only which modes it has, not what they do, so no finding is no sign that it is current: read the change, below, and write the same behaviour into the tool's script.
 - A landing that changes only agent-cli's own tests, gate, records of mutants or decision records leaves the tool nothing to adapt: move the pin and say so in the commit.
@@ -1045,6 +1082,7 @@ done
   ```sh
   git -C "$d" diff "$old" "$new" -- crates/agent-cli-rules/src/help/release.md packaging/release.sh tests/release.sh
   ```
+- Whether the libraries' Flux revision moved is the same `diff` of `Cargo.toml`, agent-cli's root manifest: a moved `rev` on the `flux-rs.git` lines asks the tool's own Flux pin to move with it, as `agent-cli upgrade` does for a tool `new` made, after `brew upgrade sunfmin/tap/flux-toolchain`.
 - The rules that changed are the same `diff` of `'crates/agent-cli-rules/src/help/*'`: a generator for another language, which pins the rules that hold in any language, reads `'crates/agent-cli-rules/src/help/common/*'`.
 - The skeleton that changed is the same `diff` of `crates/agent-cli-skeleton/templates`, each template named for the file it becomes (`skill/SKILL.md` is `skills/<name>/SKILL.md`, `gitignore` is `.gitignore`, `core/` is `crates/<name>-core/`), and of `packaging/release.sh` and `tests/postgres.sh`, which the skeleton copies whole. A seed, a file `new` writes unheaded (`README.md`, `skills/<name>/SKILL.md`, `.gitignore`, the gate's workflow), is the tool's own from then on: no bump writes it, and `upgrade` answers what the newer skeleton writes there as a finding with its `diff`. A tool made by hand reads that `diff` here instead, and takes into its own file what it lacks.
 
