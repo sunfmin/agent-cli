@@ -309,6 +309,14 @@
       "commits_90d": 22,
       "commits_total": 22,
       "reason": "Deep enough: its interface is Server (serve, guarded, run_as, run_streams), call and Api, behind which sit HTTP framing, draining, auth, logging and the OpenAPI document; its parts already live in serve/ (bodies, guarded, http, pages). The churn is features added through that interface (files, operators, sessions, streams), not a leak."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli/src/lib.rs",
+      "prod_lines": 357,
+      "commits_90d": 44,
+      "commits_total": 44,
+      "reason": "The thin effect crate as agent-cli's rules shape it: the clap command tree and its docs, one run parsing into a Request, one handle, and disk I/O; every decision is in agent-cli-skeleton. The churn is new commands and flags, each of which belongs here."
     }
   ],
   "kept_spans": [
