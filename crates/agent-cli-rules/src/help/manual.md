@@ -39,6 +39,24 @@
 
   The tool parses with `help(Cli::command()).clap()`, clap's tree whose every `--help` and `-h` answers from the manual, and which is an error, before any run, when the manual is broken. Its `help <topic>` command prints `.topic_help(topic)`, which answers `all` with the whole manual, and a bare `help` prints `.index()`. Each is a `Result` whose error says what to fix.
 - Help is written as doc comments: on a subcommand's clap struct or variant, a refusal code's enum variant, a topic's type. The command tree is clap's, and a table's entries are its enum's variants: a variant without help does not compile.
+- A topic, `<tool> help <topic>`, is an empty struct deriving `agent_help::Topic`, its Markdown a file of its own under `src/help/`, and it is added to the manual where the tool builds its `Help`. The crate deriving it names its binary once, at its root, with `agent_help::binary!("<tool>")`; without it the derive fails to compile. The file opens with the sentence the index shows, its sections `##` headings and no title of its own, which the manual writes:
+
+  ```rust,ignore
+  use agent_help::{Help, Topic};
+
+  // At the crate root (lib.rs or main.rs), once.
+  agent_help::binary!("<tool>");
+
+  #[doc = include_str!("help/<topic>.md")]
+  #[derive(Topic)]
+  #[topic(name = "<topic>")]
+  struct TopicName;
+
+  // Where the tool builds its manual.
+  Help::new(<Cli as clap::CommandFactory>::command()).topic::<TopicName>()
+  ```
+
+  A message names the topic by `TopicName::REFERENCE`, which reads `<tool> help <topic>`.
 - A test calling `Cli::command().debug_assert()` refuses a malformed command tree, which clap otherwise panics on only when a run reaches it.
 - A constant's value is given with `.constant()`, and the check is `agent_help::check`.
 - `skills/<tool>/SKILL.md` is written by hand, from the file shown above, which `agent-cli new` writes: no test or command generates it. agent-cli's own skill, its whole manual, is the exception, made for an agent without the tool installed: do not copy how it is made.
