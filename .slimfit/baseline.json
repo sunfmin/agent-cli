@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 15429,
-      "test_lines": 17255,
-      "tests": 396,
+      "test_lines": 17407,
+      "tests": 399,
       "failures": 0,
       "test_seconds": 1.341,
-      "covered_lines": 9357,
+      "covered_lines": 9383,
       "uncovered_lines": 27
     }
   },
@@ -17,12 +17,6 @@
       "test": "agent-cli::binary::version_answers_the_stamped_version",
       "hash": "3e5d1fcfd92a9171",
       "reason": "No assertion of it maps to help_answers_the_index_naming_every_topic: it checks --version and -V, which that test never runs. A merge saves no setup (each assertion is its own run of the binary) and would hide whether help or version broke."
-    },
-    {
-      "suite": "rust",
-      "test": "agent-cli::binary::the_skeleton_is_formatted_for_the_shortest_and_the_longest_name",
-      "hash": "336cd6f2f8154bb9",
-      "reason": "Its assertion, that rustfmt leaves the Rust of every allowed set of capabilities as written for the shortest and the longest name, maps to none of the served gate's test, which makes one tool with one name and one set and stands in for cargo, so formats nothing. Its time is its cases, not a setup the two could share."
     },
     {
       "suite": "rust",
@@ -371,8 +365,8 @@
   ],
   "measured": {
     "rust": {
-      "uncovered_lines": 351,
-      "test_seconds": 60.009
+      "uncovered_lines": 325,
+      "test_seconds": 77.728
     }
   }
 }
