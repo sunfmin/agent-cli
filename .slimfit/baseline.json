@@ -251,6 +251,18 @@
       "test": "agent-cli::binary::new_names_the_tools_slimfit_s_doctor_finds_missing",
       "hash": "286e73cc353f2ba7",
       "reason": "Its setup conflicts with new_names_every_program_the_gate_needs...: here slimfit is on PATH and its doctor answers lacking tools (cargo-llvm-cov), there slimfit is missing; one PATH cannot be both, and each asserts what only its PATH makes true."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::changes::on_postgres_a_reader_from_before_two_writes_in_flight_sees_both_once",
+      "hash": "1a3c562237e5afe0",
+      "reason": "No assertion maps onto the write-appends test: this one checks that a reader from before two concurrent writes sees both once, the second blocked on the first's lock; merging the two into one test would hide which of the two behaviours of the changes table failed."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::changes::every_store_migrates_the_table_of_changes",
+      "hash": "5f31d699d192993f",
+      "reason": "Its assertions (a new SQLite store has an empty changes table and cursor 0) are in no test of store.rs, whose threads test opens a store with steps of its own and checks only them; 9 ms is not worth mixing changes into the store's concurrency test."
     }
   ],
   "kept_files": [
