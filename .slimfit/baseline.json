@@ -269,6 +269,12 @@
       "test": "agent-cli-skeleton::drift::tests::the_skeleton_new_writes_keeps_the_state_handle_and_crates_rules",
       "hash": "b65d97329924ac0c",
       "reason": "No assertion maps: it checks that doctor finds no state, handle or crates drift in what new writes; the binary test only runs rustfmt on the same plans, asserting formatting, in another crate."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::a_file_reaches_handle_the_same_here_through_the_client_and_through_curl",
+      "hash": "66be60323c0a6d5b",
+      "reason": "No assertion maps onto the album bounds test: it checks that one file reaches handle the same locally, through the client and through curl; the other checks the body's bounds on a server alone. A merge would hide which failed."
     }
   ],
   "kept_files": [
