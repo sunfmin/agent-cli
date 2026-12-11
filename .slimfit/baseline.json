@@ -383,6 +383,15 @@
       "test": "agent-cli-runtime::store::a_store_that_cannot_be_opened_is_refused",
       "hash": "32111aa8a9b2e578",
       "reason": "It asserts Store::open refuses a path it cannot open; ready_only asserts /readyz after the store breaks"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::the_skeleton_is_formatted_for_the_shortest_and_the_longest_name",
+      "kind": "slow-test",
+      "hash": "6bf61f186795ed9b",
+      "seconds": 10.93,
+      "suite_seconds": 102.207,
+      "reason": "Its time is real rustfmt over every distinct generated Rust file (2 names x 56 capability sets), already one rustfmt per core; checking each distinct text once measured 6.4s CPU vs 6.2s, as nearly every case's files differ"
     }
   ],
   "kept_files": [
