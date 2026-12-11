@@ -30,13 +30,17 @@ pub fn drifts(tree: &impl Tree) -> Vec<Drift> {
     let named = format!("truefit.toml declares the model `{}`", models.join("`, `"));
     let factorium = tree.read("factorium.toml");
     let factorium = factorium.as_deref();
-    let slow = factorium.and_then(|text| code(text).find_map(|line| value(line, "slow")));
+    let slow =
+        factorium.and_then(|text| code(text).into_iter().find_map(|line| value(line, "slow")));
     let stage = slow
         .and_then(|slow| slow.split_whitespace().find(|word| word.ends_with(".sh")))
         .map_or("gate.sh", |word| word.trim_start_matches("./"));
     let mut drifts = Vec::new();
     let runs = tree.read(stage).unwrap_or_default();
-    if !code(&runs).any(|line| line.contains("truefit model")) {
+    if !code(&runs)
+        .iter()
+        .any(|line| line.contains("truefit model"))
+    {
         drifts.push(Drift::new(
             Rule::Model,
             format!("{named}, and {stage} runs no `truefit model`"),
@@ -44,7 +48,7 @@ pub fn drifts(tree: &impl Tree) -> Vec<Drift> {
             &[stage],
         ));
     }
-    if factorium.is_some_and(|text| !code(text).any(|line| line.contains(RECORD))) {
+    if factorium.is_some_and(|text| !code(text).iter().any(|line| line.contains(RECORD))) {
         drifts.push(Drift::new(
             Rule::Model,
             format!("{named}, and factorium.toml's `[gate] regenerated` lists no `{RECORD}`"),
@@ -56,10 +60,11 @@ pub fn drifts(tree: &impl Tree) -> Vec<Drift> {
 }
 
 /// The lines of `text`, trimmed, that are no comment.
-fn code(text: &str) -> impl Iterator<Item = &str> {
+fn code(text: &str) -> Vec<&str> {
     text.lines()
         .map(str::trim)
         .filter(|line| !line.starts_with('#'))
+        .collect()
 }
 
 /// The string `line` sets `key` to, unquoted.
