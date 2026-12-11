@@ -339,6 +339,15 @@
       "function": "Beat::start (closure)",
       "hash": "0addc6f871abc131",
       "reason": "Beat::start's thread beats a lease only once beat_ms(lease) has passed on a timer, in the runner of a job; a fast test could start it but not assert a beat without waiting on that timer. What a beat decides, the lease held only for the attempt that runs the job, is asserted on Store::beat (jobs::sqlite tests)."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/operator/guard.rs",
+      "start": 501,
+      "end": 508,
+      "function": "Operators::append (closure)",
+      "hash": "5609385e6626faa6",
+      "reason": "Its one effect is the audit_failed line on stderr when the audit store refuses a write; an in-process test cannot read stderr, so a fast test could only run it, not assert the line it prints"
     }
   ],
   "kept_mutants": [
