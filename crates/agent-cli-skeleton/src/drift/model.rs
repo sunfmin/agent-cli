@@ -70,11 +70,11 @@ fn value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 mod tests {
-    use super::drifts;
-    use crate::{File, Written};
+    use super::super::{Drift, Rule, doctor, tasks};
+    use crate::{File, Lacking, Pins, Written};
 
-    fn found(files: &[(&str, &str)]) -> Vec<(String, String, String)> {
-        let files: Vec<File> = files
+    fn files(files: &[(&str, &str)]) -> Vec<File> {
+        files
             .iter()
             .map(|(path, contents)| File {
                 path: String::from(*path),
@@ -82,11 +82,11 @@ mod tests {
                 executable: false,
                 seed: false,
             })
-            .collect();
-        drifts(&Written(&files))
-            .into_iter()
-            .map(|drift| (drift.finding, drift.fix, drift.files.join(",")))
             .collect()
+    }
+
+    fn found(tree: &[(&str, &str)]) -> Vec<Drift> {
+        super::drifts(&Written(&files(tree)))
     }
 
     const MODELS: &str = "[promises]\nsources = []\n\n[[model]]\nname = \"blobs\"\nspec = \"models/Blobs.tla\"\n\n[[model]]\nname = \"delivery\"\n";
@@ -105,15 +105,15 @@ mod tests {
         ]);
         assert_eq!(drifts.len(), 2, "{drifts:?}");
         assert_eq!(
-            drifts[0].0,
+            drifts[0].finding,
             "truefit.toml declares the model `blobs`, `delivery`, and gate.sh runs no `truefit model`"
         );
-        assert_eq!(drifts[0].2, "gate.sh");
+        assert_eq!(drifts[0].files, ["gate.sh"]);
         assert_eq!(
-            drifts[1].0,
+            drifts[1].finding,
             "truefit.toml declares the model `blobs`, `delivery`, and factorium.toml's `[gate] regenerated` lists no `.truefit/models/*.json`"
         );
-        assert_eq!(drifts[1].2, "factorium.toml");
+        assert_eq!(drifts[1].files, ["factorium.toml"]);
 
         // With a promotion stage, its script is where the model runs.
         let slow = "[gate]\nfast = \"./gate.sh\"\nslow = \"./slow.sh\"\nregenerated = [\n  \".slimfit/baseline.json\",\n  \".truefit/models/*.json\",\n]\n";
@@ -124,63 +124,54 @@ mod tests {
             ("factorium.toml", slow),
         ]);
         assert_eq!(drifts.len(), 1, "{drifts:?}");
-        assert!(drifts[0].0.ends_with("and slow.sh runs no `truefit model`"));
-        assert_eq!(drifts[0].2, "slow.sh");
+        assert!(
+            drifts[0]
+                .finding
+                .ends_with("and slow.sh runs no `truefit model`")
+        );
+        assert_eq!(drifts[0].files, ["slow.sh"]);
     }
 
     #[test]
     fn a_model_run_in_its_stage_and_regenerated_is_no_drift() {
-        // lightbox at its next landing: slow.sh runs it, the glob listed.
-        let slow = "[gate]\nfast = \"./gate.sh\"\nslow = \"./slow.sh\"\nregenerated = [\".slimfit/baseline.json\", \".truefit/models/*.json\"]\n";
-        let files = [
-            ("truefit.toml", MODELS),
-            ("gate.sh", "truefit contract\n"),
-            ("slow.sh", "truefit model >/dev/null\n"),
-            ("factorium.toml", slow),
-        ];
-        assert_eq!(found(&files), []);
-        // No `[gate] slow`: gate.sh runs it, as agent-cli's own does.
-        let fast = "[gate]\nfast = \"./gate.sh\"\nregenerated = [\".truefit/models/*.json\"]\n";
-        let files = [
-            ("truefit.toml", MODELS),
-            ("gate.sh", "truefit model\n"),
-            ("factorium.toml", fast),
-        ];
-        assert_eq!(found(&files), []);
-        // No factorium.toml: gate.sh is the stage, no regenerated asked.
-        let files = [("truefit.toml", MODELS), ("gate.sh", "truefit model\n")];
-        assert_eq!(found(&files), []);
-        // No model declared: nothing asked.
-        let files = [
-            ("truefit.toml", "[promises]\n"),
-            ("gate.sh", "truefit contract\n"),
-        ];
-        assert_eq!(found(&files), []);
+        let slow = "[gate]\nslow = \"./slow.sh\"\nregenerated = [\".slimfit/baseline.json\", \".truefit/models/*.json\"]\n";
+        let fast = "[gate]\nregenerated = [\".truefit/models/*.json\"]\n";
+        for tree in [
+            // lightbox at its next landing: slow.sh runs it, the glob listed.
+            vec![
+                ("truefit.toml", MODELS),
+                ("gate.sh", "truefit contract\n"),
+                ("slow.sh", "truefit model >/dev/null\n"),
+                ("factorium.toml", slow),
+            ],
+            // No `[gate] slow`: gate.sh runs it, as agent-cli's own does.
+            vec![
+                ("truefit.toml", MODELS),
+                ("gate.sh", "truefit model\n"),
+                ("factorium.toml", fast),
+            ],
+            // No factorium.toml: gate.sh is the stage, no regenerated asked.
+            vec![("truefit.toml", MODELS), ("gate.sh", "truefit model\n")],
+            // No model declared: nothing asked.
+            vec![
+                ("truefit.toml", "[promises]\n"),
+                ("gate.sh", "truefit contract\n"),
+            ],
+        ] {
+            assert_eq!(found(&tree), [], "{tree:?}");
+        }
     }
 
     #[test]
     fn doctor_answers_the_drift_and_next_a_task_with_its_steps() {
-        use crate::{Lacking, Pins, drift};
-        let files: Vec<File> = [
-            ("truefit.toml", MODELS),
-            ("gate.sh", "slimfit check\ntruefit contract\ndocfit check\n"),
-        ]
-        .iter()
-        .map(|(path, contents)| File {
-            path: String::from(*path),
-            contents: String::from(*contents),
-            executable: false,
-            seed: false,
-        })
-        .collect();
-        let drifts = drift::doctor(&Written(&files), &Pins::current(), &Lacking);
-        let model: Vec<_> = drifts
-            .iter()
-            .filter(|drift| drift.rule == drift::Rule::Model)
-            .cloned()
+        let gate = "slimfit check\ntruefit contract\ndocfit check\n";
+        let tree = files(&[("truefit.toml", MODELS), ("gate.sh", gate)]);
+        let model: Vec<Drift> = doctor(&Written(&tree), &Pins::current(), &Lacking)
+            .into_iter()
+            .filter(|drift| drift.rule == Rule::Model)
             .collect();
-        assert_eq!(model.len(), 1, "{drifts:?}");
-        let tasks = drift::tasks(&model);
+        assert_eq!(model.len(), 1, "{model:?}");
+        let tasks = tasks(&model);
         assert_eq!(tasks[0].kind, "drift-model");
         assert_eq!(tasks[0].files, ["gate.sh"]);
         assert!(
