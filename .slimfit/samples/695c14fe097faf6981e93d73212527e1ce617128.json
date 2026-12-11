@@ -1,0 +1,25 @@
+{
+  "tip": "695c14fe097faf6981e93d73212527e1ce617128",
+  "from": "cb521a8b333919da0818db3db261f0775ab47dbf",
+  "pool": 4,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/model.rs:74:21: replace != with == in value",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/model.rs:73:5: replace value -> Option<&'a str> with Some(\"xyzzy\")",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/model.rs:73:5: replace value -> Option<&'a str> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/model.rs:73:5: replace value -> Option<&'a str> with Some(\"\")",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

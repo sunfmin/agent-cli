@@ -1,0 +1,7 @@
+{
+  "tree": "695c14fe097faf6981e93d73212527e1ce617128+d1fba762150c532c",
+  "picker": "codex:01a2657e-12d0-7b80-a062-0b356df9d9be:default",
+  "author": "claude-code:6455f309-a29c-50c1-8af9-9ffd48b22f79:opus",
+  "none": "The new fixture needs the parsed slow value to find the model check in slow.sh, and all four candidates prevent that lookup.",
+  "added_lines": 8
+}
