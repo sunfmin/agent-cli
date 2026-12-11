@@ -311,6 +311,36 @@
       "test": "agent-cli-runtime::openapi::each_operation_takes_its_command_s_request_and_answers_the_answer_or_a_refusal",
       "hash": "c5458b1edbd7696c",
       "reason": "It asserts each operation's body, responses, summary and unique body refs; the refusal-codes test asserts only codes"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::a_role_too_low_is_refused_naming_the_role_and_every_write_is_one_audit_row",
+      "hash": "c15bc65523680b57",
+      "reason": "It asserts role_needed, no_credential, bad_credential and one audit row per write; the model test asserts only model_not_allowed"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::personal_fields_are_masked_unless_a_role_that_may_reveals_them_and_each_reveal_is_audited",
+      "hash": "059a74f5ab523205",
+      "reason": "It asserts masking, reveal by role, reveal_forbidden and the reveal's audit row; the model test asserts none of it"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::a_client_driven_by_a_model_the_server_does_not_list_is_refused",
+      "hash": "a51d236a5c0dd8c1",
+      "reason": "It asserts model_not_allowed for an unlisted or undeclared model, served and local; the session test asserts nothing of models"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::a_plan_is_confirmable_for_five_minutes_unless_the_tool_says",
+      "hash": "a2335607690f085d",
+      "reason": "It asserts a plan's default lifetime, five minutes; the expired test asserts a 1 ms plan is refused, not the default"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::the_audit_refuses_every_update_and_delete",
+      "hash": "36a9230e91a13ebe",
+      "reason": "It asserts the audit table's trigger refuses UPDATE and DELETE; the file-audit test asserts only a request's summary"
     }
   ],
   "kept_files": [
