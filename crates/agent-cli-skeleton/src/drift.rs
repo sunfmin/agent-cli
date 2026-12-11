@@ -16,6 +16,7 @@ use crate::{
 };
 
 mod changes;
+mod model;
 
 /// Each rule `agent-cli doctor` checks, by the code its findings carry and a
 /// `[[departure]]` names.
@@ -48,6 +49,8 @@ pub enum Rule {
     Handle,
     /// `gate.sh` does not run one of the fits, slimfit, truefit and docfit; in a subdirectory of an existing repository (`in_repo = true` in `agent-cli.toml`), truefit, since slimfit and docfit run from the repository's root.
     Fit,
+    /// `truefit.toml` declares a `[[model]]`, and the stage `agent-cli help gate` names for it runs no `truefit model`: the script `factorium.toml`'s `[gate] slow` names, or `gate.sh` where there is no `[gate] slow`; or `factorium.toml`'s `[gate] regenerated` lists no `.truefit/models/*.json`, the record each run rewrites. With no `factorium.toml`, `gate.sh` is the stage and no `regenerated` is asked for.
+    Model,
     /// No manifest depends on agent-help: the help is not the manual.
     Help,
     /// There is no `README.md`.
@@ -81,7 +84,7 @@ impl Rule {
 }
 
 /// Every rule, in the order `doctor` answers them.
-const RULES: [Rule; 22] = [
+const RULES: [Rule; 23] = [
     Rule::Record,
     Rule::Skeleton,
     Rule::Edited,
@@ -95,6 +98,7 @@ const RULES: [Rule; 22] = [
     Rule::Crates,
     Rule::Handle,
     Rule::Fit,
+    Rule::Model,
     Rule::Help,
     Rule::Readme,
     Rule::Skill,
@@ -199,6 +203,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
             ));
         }
     }
+    drifts.extend(model::drifts(tree));
     if !crates
         .iter()
         .any(|krate| krate.manifest.contains("agent-help"))

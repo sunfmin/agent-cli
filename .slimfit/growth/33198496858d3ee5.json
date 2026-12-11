@@ -1,0 +1,10 @@
+{
+  "tree": "b649f306b6c04734e5ecb3715ff972eeaef668f6+9bb15918387db4f7",
+  "lines": 57,
+  "serves": "agent-cli#215",
+  "considered": "record.rs's agent-cli.toml parser (reads only that file's keys, not [[model]] or [gate]); the fit rule's gate.contains check in drift.rs (reused its shape, not its code, since the stage here is chosen from factorium.toml); a Gate struct and multi-line regenerated parser, cut to line-by-line reads",
+  "reviewer": "codex:01a26529-a9a3-7bf1-aa6c-3c41ae33e33b:default",
+  "author": "claude-code:8da1a292-eba8-551d-8096-6212a91d47a9:opus",
+  "cut": "In crates/agent-cli-skeleton/src/drift/model.rs, share the fixture-to-File conversion between the rule tests and the doctor test, return the existing Drift values from found instead of building tuples with an unused fix field, and use one table-driven test for the four no-drift cases.",
+  "answer": "made all three: one files() helper, found() returns Drift, the four no-drift cases one table; they are test lines, so the change's net source lines stay over the allowance"
+}
