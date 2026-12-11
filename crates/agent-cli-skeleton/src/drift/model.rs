@@ -1,9 +1,6 @@
 //! The rule `model`: a model `truefit.toml` declares is checked by
-//! `truefit model` in the stage `agent-cli help gate` names for it, the
-//! script `factorium.toml`'s `[gate] slow` names where there is one,
-//! `gate.sh` where there is none, and its record is in `[gate] regenerated`.
-//! How a model, a stage and the record are written in those files is known
-//! only here.
+//! `truefit model` in the stage `agent-cli help gate` names, and its record
+//! is in `[gate] regenerated`.
 
 use super::{Drift, Rule};
 use crate::Tree;
@@ -11,146 +8,64 @@ use crate::Tree;
 /// The record `truefit model` rewrites on each run.
 const RECORD: &str = ".truefit/models/*.json";
 
-/// The drift `model` of `tree`: none when its `truefit.toml` declares no
-/// `[[model]]`; else one when the stage's script runs no `truefit model` (on
-/// a line of its own, not a comment), naming the models and the script, and
-/// one when a `factorium.toml` lists no [`RECORD`] in `[gate] regenerated`.
-/// With no `factorium.toml`, as in a subdirectory of a repository whose
-/// root holds it, `gate.sh` is the stage and no `regenerated` is asked for.
+/// The drift `model` of `tree`, none when `truefit.toml` names no
+/// `[[model]]`: one when the stage, the script `factorium.toml`'s `slow`
+/// names (its first word ending in `.sh`), else `gate.sh`, runs no `truefit
+/// model`; one when a `factorium.toml` has no line listing [`RECORD`]. Each
+/// line is read alone, comments aside, its key in any table.
 pub fn drifts(tree: &impl Tree) -> Vec<Drift> {
-    let Some(truefit) = tree.read("truefit.toml") else {
-        return Vec::new();
-    };
-    let models = models(&truefit);
+    let truefit = tree.read("truefit.toml").unwrap_or_default();
+    let mut models = Vec::new();
+    let mut in_model = false;
+    for line in code(&truefit) {
+        if line.starts_with('[') {
+            in_model = line == "[[model]]";
+        } else if let Some(name) = value(line, "name").filter(|_| in_model) {
+            models.push(name);
+        }
+    }
     if models.is_empty() {
         return Vec::new();
     }
+    let named = format!("truefit.toml declares the model `{}`", models.join("`, `"));
     let factorium = tree.read("factorium.toml");
-    let gate = factorium.as_deref().map(gate).unwrap_or_default();
-    let slow = gate.slow.as_deref().map(script);
-    let stage = slow.clone().unwrap_or_else(|| String::from("gate.sh"));
-    let named = models.join("`, `");
+    let factorium = factorium.as_deref();
+    let slow = factorium.and_then(|text| code(text).find_map(|line| value(line, "slow")));
+    let stage = slow
+        .and_then(|slow| slow.split_whitespace().find(|word| word.ends_with(".sh")))
+        .map_or("gate.sh", |word| word.trim_start_matches("./"));
     let mut drifts = Vec::new();
-    if !tree.read(&stage).as_deref().is_some_and(runs_model) {
-        let (finding, fix) = match slow {
-            Some(_) => (
-                format!(
-                    "truefit.toml declares the model `{named}`, and {stage}, the promotion stage `[gate] slow` names, runs no `truefit model`"
-                ),
-                format!(
-                    "run `truefit model` in {stage}, not in gate.sh, as `agent-cli help gate` says"
-                ),
-            ),
-            None => (
-                format!(
-                    "truefit.toml declares the model `{named}`, and gate.sh runs no `truefit model`, nor does factorium.toml name a `[gate] slow` that does"
-                ),
-                String::from(
-                    "run `truefit model` in gate.sh, or in the script a `[gate] slow` names where the host has a promotion stage, as `agent-cli help gate` says",
-                ),
-            ),
-        };
-        drifts.push(Drift::new(Rule::Model, finding, fix, &[stage.as_str()]));
-    }
-    if factorium.is_some() && !gate.regenerated.contains(RECORD) {
+    let runs = tree.read(stage).unwrap_or_default();
+    if !code(&runs).any(|line| line.contains("truefit model")) {
         drifts.push(Drift::new(
             Rule::Model,
-            format!(
-                "truefit.toml declares the model `{named}`, and factorium.toml's `[gate] regenerated` lists no `{RECORD}`"
-            ),
-            format!(
-                "add \"{RECORD}\" to `[gate] regenerated` in factorium.toml, as `agent-cli help gate` says"
-            ),
+            format!("{named}, and {stage} runs no `truefit model`"),
+            format!("run `truefit model` in {stage}: the script `[gate] slow` names where there is one, else gate.sh, as `agent-cli help gate` says"),
+            &[stage],
+        ));
+    }
+    if factorium.is_some_and(|text| !code(text).any(|line| line.contains(RECORD))) {
+        drifts.push(Drift::new(
+            Rule::Model,
+            format!("{named}, and factorium.toml's `[gate] regenerated` lists no `{RECORD}`"),
+            format!("add \"{RECORD}\" to `[gate] regenerated` in factorium.toml, as `agent-cli help gate` says"),
             &["factorium.toml"],
         ));
     }
     drifts
 }
 
-/// The name of each `[[model]]` of `truefit` (`<unnamed>` for one with
-/// none), in order.
-fn models(truefit: &str) -> Vec<String> {
-    let mut models: Vec<String> = Vec::new();
-    let mut in_model = false;
-    for line in truefit.lines() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            in_model = line == "[[model]]";
-            if in_model {
-                models.push(String::from("<unnamed>"));
-            }
-            continue;
-        }
-        if in_model
-            && let Some(value) = value(line, "name")
-            && let Some(last) = models.last_mut()
-        {
-            *last = String::from(value.trim_matches('"'));
-        }
-    }
-    models
+/// The lines of `text`, trimmed, that are no comment.
+fn code(text: &str) -> impl Iterator<Item = &str> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with('#'))
 }
 
-/// What `factorium.toml`'s `[gate]` says of the model.
-#[derive(Default)]
-struct Gate {
-    /// The command `slow` names.
-    slow: Option<String>,
-    /// The text of `regenerated`'s list, across its lines.
-    regenerated: String,
-}
-
-/// `factorium`'s `[gate]`.
-fn gate(factorium: &str) -> Gate {
-    let mut gate = Gate::default();
-    let mut in_gate = false;
-    // Within `regenerated`'s list, until the line that closes it.
-    let mut listing = false;
-    for line in factorium.lines() {
-        let line = line.trim();
-        if listing {
-            gate.regenerated.push_str(line);
-            listing = !line.contains(']');
-            continue;
-        }
-        if line.starts_with('[') {
-            in_gate = line == "[gate]";
-            continue;
-        }
-        if !in_gate {
-            continue;
-        }
-        if let Some(slow) = value(line, "slow") {
-            gate.slow = Some(String::from(slow.trim_matches('"')));
-        } else if let Some(list) = value(line, "regenerated") {
-            gate.regenerated.push_str(list);
-            listing = !list.contains(']');
-        }
-    }
-    gate
-}
-
-/// The value of `line` when it sets `key`.
+/// The string `line` sets `key` to, unquoted.
 fn value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     let (named, value) = line.split_once('=')?;
-    (named.trim() == key).then_some(value.trim())
-}
-
-/// The script the command `slow` runs, as a path in the repository: its
-/// first word ending in `.sh`, else its first word.
-fn script(slow: &str) -> String {
-    let mut words = slow.split_whitespace();
-    let first = words.clone().next().unwrap_or(slow);
-    let word = words.find(|word| word.ends_with(".sh")).unwrap_or(first);
-    String::from(word.strip_prefix("./").unwrap_or(word))
-}
-
-/// Whether `script` runs `truefit model` on a line that is no comment.
-fn runs_model(script: &str) -> bool {
-    script.lines().any(|line| {
-        let line = line.trim_start();
-        !line.starts_with('#') && line.contains("truefit model")
-    })
+    (named.trim() == key).then_some(value.trim().trim_matches('"'))
 }
 
 #[cfg(test)]
@@ -191,7 +106,7 @@ mod tests {
         assert_eq!(drifts.len(), 2, "{drifts:?}");
         assert_eq!(
             drifts[0].0,
-            "truefit.toml declares the model `blobs`, `delivery`, and gate.sh runs no `truefit model`, nor does factorium.toml name a `[gate] slow` that does"
+            "truefit.toml declares the model `blobs`, `delivery`, and gate.sh runs no `truefit model`"
         );
         assert_eq!(drifts[0].2, "gate.sh");
         assert_eq!(
@@ -209,8 +124,7 @@ mod tests {
             ("factorium.toml", slow),
         ]);
         assert_eq!(drifts.len(), 1, "{drifts:?}");
-        assert!(drifts[0].0.contains("slow.sh, the promotion stage"));
-        assert!(drifts[0].1.contains("not in gate.sh"));
+        assert!(drifts[0].0.ends_with("and slow.sh runs no `truefit model`"));
         assert_eq!(drifts[0].2, "slow.sh");
     }
 
