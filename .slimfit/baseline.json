@@ -359,6 +359,30 @@
       "test": "agent-cli-skeleton::tests::the_version_file_names_this_skeleton",
       "hash": "2db74e957d7428cf",
       "reason": "It asserts VERSION_FILE's path and that skeleton_of reads this file's VERSION; the upgrade test asserts a seed's diff"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::store::a_store_not_yet_made_opened_from_many_threads_at_once_is_made_once",
+      "hash": "8d30afb94afc7244",
+      "reason": "It asserts a store opened from many threads at once is migrated once; the export test opens it once"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::store::a_step_that_fails_leaves_the_store_at_the_step_before",
+      "hash": "b7ed7055d7a00473",
+      "reason": "It asserts SQLite rolls a failed step back; the Postgres export test asserts nothing of steps, on another store"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::store::export_writes_each_kind_of_value_as_json",
+      "hash": "31046cb03431e26d",
+      "reason": "SQLite's export spec, version 1 included, run without a cluster; the Postgres test compares to it but needs a cluster and asserts no version"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::store::a_store_that_cannot_be_opened_is_refused",
+      "hash": "32111aa8a9b2e578",
+      "reason": "It asserts Store::open refuses a path it cannot open; ready_only asserts /readyz after the store breaks"
     }
   ],
   "kept_files": [
