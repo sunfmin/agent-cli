@@ -269,6 +269,129 @@
       "test": "agent-cli-runtime::tool::a_file_reaches_handle_the_same_here_through_the_client_and_through_curl",
       "hash": "66be60323c0a6d5b",
       "reason": "No assertion maps onto the album bounds test: it checks that one file reaches handle the same locally, through the client and through curl; the other checks the body's bounds on a server alone. A merge would hide which failed."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::the_skeleton_is_formatted_for_the_shortest_and_the_longest_name",
+      "hash": "6bf61f186795ed9b",
+      "reason": "It asserts the skeleton's Rust is rustfmt-clean for every name length and capability set; the served-gate test asserts only where the gate runs its binary, none of that"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::notes_openapi_is_an_openapi_3_1_document_and_a_broken_one_is_not",
+      "hash": "92978999d1a76fc1",
+      "reason": "It validates notes' document against OAS 3.1 and a broken one fails; the multipart test validates nothing"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::no_property_or_item_is_a_boolean_schema_a_client_generator_refuses",
+      "hash": "83bd937aa006cf03",
+      "reason": "It asserts no boolean schema and {} for any-value fields of an exported answer; the multipart test asserts none of it"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::a_write_s_undo_is_an_array_or_null_with_no_null_branch_a_client_generator_drops",
+      "hash": "065db314123e1646",
+      "reason": "It asserts undo's schema admits an array or null and nothing else, with no null branch; the multipart test asserts none of it"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::openapi_has_each_path_help_api_lists_and_no_other",
+      "hash": "fac29dfb3455550b",
+      "reason": "It asserts the document's paths are exactly help api's list, with their operationIds; the refusal-codes test asserts only codes"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::a_command_with_a_file_parameter_takes_multipart_the_request_and_the_file",
+      "hash": "cca2e04b651730af",
+      "reason": "It asserts a file command's multipart body, required parts and encoding; the operation test asserts only JSON bodies"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::each_operation_takes_its_command_s_request_and_answers_the_answer_or_a_refusal",
+      "hash": "c5458b1edbd7696c",
+      "reason": "It asserts each operation's body, responses, summary and unique body refs; the refusal-codes test asserts only codes"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::a_role_too_low_is_refused_naming_the_role_and_every_write_is_one_audit_row",
+      "hash": "c15bc65523680b57",
+      "reason": "It asserts role_needed, no_credential, bad_credential and one audit row per write; the model test asserts only model_not_allowed"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::personal_fields_are_masked_unless_a_role_that_may_reveals_them_and_each_reveal_is_audited",
+      "hash": "059a74f5ab523205",
+      "reason": "It asserts masking, reveal by role, reveal_forbidden and the reveal's audit row; the model test asserts none of it"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::a_client_driven_by_a_model_the_server_does_not_list_is_refused",
+      "hash": "a51d236a5c0dd8c1",
+      "reason": "It asserts model_not_allowed for an unlisted or undeclared model, served and local; the session test asserts nothing of models"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::a_plan_is_confirmable_for_five_minutes_unless_the_tool_says",
+      "hash": "a2335607690f085d",
+      "reason": "It asserts a plan's default lifetime, five minutes; the expired test asserts a 1 ms plan is refused, not the default"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::the_audit_refuses_every_update_and_delete",
+      "hash": "36a9230e91a13ebe",
+      "reason": "It asserts the audit table's trigger refuses UPDATE and DELETE; the file-audit test asserts only a request's summary"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::tests::only_a_tool_with_serve_or_a_store_has_schemars",
+      "hash": "9c8fece806d8b88a",
+      "reason": "It asserts schemars appears only with serve or a store; the diff test asserts only that diffs apply"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::tests::session_and_operators_bring_serve_and_a_store",
+      "hash": "b89eac3e7f5de79c",
+      "reason": "It asserts the capabilities session, operators and support bring, in order; the schemars test asserts none"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::tests::the_version_file_names_this_skeleton",
+      "hash": "2db74e957d7428cf",
+      "reason": "It asserts VERSION_FILE's path and that skeleton_of reads this file's VERSION; the upgrade test asserts a seed's diff"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::store::a_store_not_yet_made_opened_from_many_threads_at_once_is_made_once",
+      "hash": "8d30afb94afc7244",
+      "reason": "It asserts a store opened from many threads at once is migrated once; the export test opens it once"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::store::a_step_that_fails_leaves_the_store_at_the_step_before",
+      "hash": "b7ed7055d7a00473",
+      "reason": "It asserts SQLite rolls a failed step back; the Postgres export test asserts nothing of steps, on another store"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::store::export_writes_each_kind_of_value_as_json",
+      "hash": "31046cb03431e26d",
+      "reason": "SQLite's export spec, version 1 included, run without a cluster; the Postgres test compares to it but needs a cluster and asserts no version"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::store::a_store_that_cannot_be_opened_is_refused",
+      "hash": "32111aa8a9b2e578",
+      "reason": "It asserts Store::open refuses a path it cannot open; ready_only asserts /readyz after the store breaks"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::the_skeleton_is_formatted_for_the_shortest_and_the_longest_name",
+      "kind": "slow-test",
+      "hash": "6bf61f186795ed9b",
+      "seconds": 10.93,
+      "suite_seconds": 102.207,
+      "reason": "Its time is real rustfmt over every distinct generated Rust file (2 names x 56 capability sets), already one rustfmt per core; checking each distinct text once measured 6.4s CPU vs 6.2s, as nearly every case's files differ"
     }
   ],
   "kept_files": [
@@ -319,6 +442,30 @@
       "commits_90d": 37,
       "commits_total": 37,
       "reason": "Deep: one pub fn, align (upgrade and add), hides surveying every skeleton file by content against older templates, pins and the root's inherited dependencies; tool, described and survey are shared with doctor in drift.rs, the one reading of a tool's files. The churn is skeleton rules added, each meant to live here."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/templates/binary/src/lib.rs",
+      "prod_lines": 433,
+      "commits_90d": 22,
+      "commits_total": 22,
+      "reason": "The generated tool's binary crate, laid out as the agent-cli skill fixes it (parse, carry to handle, print); its size and churn are capability sections, and reshaping it changes every tool's upgrade diff"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/templates/service/src/lib.rs",
+      "prod_lines": 464,
+      "commits_90d": 18,
+      "commits_total": 18,
+      "reason": "The generated tool's effect crate: one handle behind which each capability's section sits; its size and churn are those sections, and reshaping it changes every tool's upgrade diff"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-help/src/manual.rs",
+      "prod_lines": 553,
+      "commits_90d": 12,
+      "commits_total": 12,
+      "reason": "Help is deep already: 9 small methods over the manual's rendering; faults and Markdown were split out in agent-cli#18, and what is left is one concept"
     }
   ],
   "kept_spans": [
@@ -339,6 +486,24 @@
       "function": "Beat::start (closure)",
       "hash": "0addc6f871abc131",
       "reason": "Beat::start's thread beats a lease only once beat_ms(lease) has passed on a timer, in the runner of a job; a fast test could start it but not assert a beat without waiting on that timer. What a beat decides, the lease held only for the attempt that runs the job, is asserted on Store::beat (jobs::sqlite tests)."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/operator/guard.rs",
+      "start": 501,
+      "end": 508,
+      "function": "Operators::append (closure)",
+      "hash": "5609385e6626faa6",
+      "reason": "Its one effect is the audit_failed line on stderr when the audit store refuses a write; an in-process test cannot read stderr, so a fast test could only run it, not assert the line it prints"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/jobs/postgres.rs",
+      "start": 190,
+      "end": 195,
+      "function": "Store::before_step (closure)",
+      "hash": "473ded02cb2206eb",
+      "reason": "Runs only against a real Postgres, which no fast test reaches; what it decides, a once step lost mid-run fails resumed with lost_unrepeatable, is asserted on Postgres by tool::a_job_lost_in_a_step_that_cannot_be_repeated_fails_there::postgres through the spawned notes binary, which coverage does not record"
     }
   ],
   "kept_mutants": [

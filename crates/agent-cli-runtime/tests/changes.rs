@@ -14,7 +14,7 @@ use std::{
 };
 
 use agent_cli_runtime::{
-    Refused,
+    Outcome, Refused,
     changes::{Change, Changes, ChangesCommand, Edit, Log, Page},
     db, pg,
     stream::Events,
@@ -102,6 +102,26 @@ fn scratch(name: &str) -> PathBuf {
     ));
     let _ = std::fs::remove_dir_all(&dir);
     dir.join("notes.db")
+}
+
+#[test]
+fn a_page_of_changes_exits_0_and_answers_http_200_empty_or_not() {
+    let change = Change {
+        cursor: "1".into(),
+        at: 0,
+        kind: "note".into(),
+        id: "1".into(),
+        from: None,
+        to: Some(json!({"id": 1})),
+    };
+    for changes in [vec![], vec![change]] {
+        let page = Page {
+            changes,
+            cursor: "1".into(),
+        };
+        assert_eq!(page.exit_code(), 0, "{page:?}");
+        assert_eq!(page.http_status(), 200, "{page:?}");
+    }
 }
 
 #[test]
