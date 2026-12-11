@@ -67,10 +67,18 @@ fn code(text: &str) -> Vec<&str> {
         .collect()
 }
 
-/// The string `line` sets `key` to, unquoted.
+/// The string `line` sets `key` to: a quoted one up to its closing quote,
+/// else the rest up to an inline `#` comment.
 fn value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     let (named, value) = line.split_once('=')?;
-    (named.trim() == key).then_some(value.trim().trim_matches('"'))
+    if named.trim() != key {
+        return None;
+    }
+    let value = value.trim_start();
+    Some(match value.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next().unwrap_or_default(),
+        None => value.split('#').next().unwrap_or_default().trim_end(),
+    })
 }
 
 #[cfg(test)]
@@ -157,6 +165,16 @@ mod tests {
             ],
             // No factorium.toml: gate.sh is the stage, no regenerated asked.
             vec![("truefit.toml", MODELS), ("gate.sh", "truefit model\n")],
+            // factorium at cb521a8: a trailing comment naming another script.
+            vec![
+                ("truefit.toml", MODELS),
+                ("gate.sh", "truefit contract\n"),
+                ("slow.sh", "truefit model\n"),
+                (
+                    "factorium.toml",
+                    "[gate]\nslow = \"./slow.sh\"  # only what gate.sh lacks\nregenerated = [\".truefit/models/*.json\"]\n",
+                ),
+            ],
             // No model declared: nothing asked.
             vec![
                 ("truefit.toml", "[promises]\n"),
