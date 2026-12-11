@@ -269,6 +269,12 @@
       "test": "agent-cli-runtime::tool::a_file_reaches_handle_the_same_here_through_the_client_and_through_curl",
       "hash": "66be60323c0a6d5b",
       "reason": "No assertion maps onto the album bounds test: it checks that one file reaches handle the same locally, through the client and through curl; the other checks the body's bounds on a server alone. A merge would hide which failed."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::the_skeleton_is_formatted_for_the_shortest_and_the_longest_name",
+      "hash": "6bf61f186795ed9b",
+      "reason": "It asserts the skeleton's Rust is rustfmt-clean for every name length and capability set; the served-gate test asserts only where the gate runs its binary, none of that"
     }
   ],
   "kept_files": [
