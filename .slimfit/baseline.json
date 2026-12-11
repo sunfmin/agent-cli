@@ -458,6 +458,14 @@
       "commits_90d": 18,
       "commits_total": 18,
       "reason": "The generated tool's effect crate: one handle behind which each capability's section sits; its size and churn are those sections, and reshaping it changes every tool's upgrade diff"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-help/src/manual.rs",
+      "prod_lines": 553,
+      "commits_90d": 12,
+      "commits_total": 12,
+      "reason": "Help is deep already: 9 small methods over the manual's rendering; faults and Markdown were split out in agent-cli#18, and what is left is one concept"
     }
   ],
   "kept_spans": [
