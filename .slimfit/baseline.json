@@ -275,6 +275,42 @@
       "test": "agent-cli::binary::the_skeleton_is_formatted_for_the_shortest_and_the_longest_name",
       "hash": "6bf61f186795ed9b",
       "reason": "It asserts the skeleton's Rust is rustfmt-clean for every name length and capability set; the served-gate test asserts only where the gate runs its binary, none of that"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::notes_openapi_is_an_openapi_3_1_document_and_a_broken_one_is_not",
+      "hash": "92978999d1a76fc1",
+      "reason": "It validates notes' document against OAS 3.1 and a broken one fails; the multipart test validates nothing"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::no_property_or_item_is_a_boolean_schema_a_client_generator_refuses",
+      "hash": "83bd937aa006cf03",
+      "reason": "It asserts no boolean schema and {} for any-value fields of an exported answer; the multipart test asserts none of it"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::a_write_s_undo_is_an_array_or_null_with_no_null_branch_a_client_generator_drops",
+      "hash": "065db314123e1646",
+      "reason": "It asserts undo's schema admits an array or null and nothing else, with no null branch; the multipart test asserts none of it"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::openapi_has_each_path_help_api_lists_and_no_other",
+      "hash": "fac29dfb3455550b",
+      "reason": "It asserts the document's paths are exactly help api's list, with their operationIds; the refusal-codes test asserts only codes"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::a_command_with_a_file_parameter_takes_multipart_the_request_and_the_file",
+      "hash": "cca2e04b651730af",
+      "reason": "It asserts a file command's multipart body, required parts and encoding; the operation test asserts only JSON bodies"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::each_operation_takes_its_command_s_request_and_answers_the_answer_or_a_refusal",
+      "hash": "c5458b1edbd7696c",
+      "reason": "It asserts each operation's body, responses, summary and unique body refs; the refusal-codes test asserts only codes"
     }
   ],
   "kept_files": [
