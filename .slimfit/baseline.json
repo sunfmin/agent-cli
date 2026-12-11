@@ -442,6 +442,14 @@
       "commits_90d": 37,
       "commits_total": 37,
       "reason": "Deep: one pub fn, align (upgrade and add), hides surveying every skeleton file by content against older templates, pins and the root's inherited dependencies; tool, described and survey are shared with doctor in drift.rs, the one reading of a tool's files. The churn is skeleton rules added, each meant to live here."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/templates/binary/src/lib.rs",
+      "prod_lines": 433,
+      "commits_90d": 22,
+      "commits_total": 22,
+      "reason": "The generated tool's binary crate, laid out as the agent-cli skill fixes it (parse, carry to handle, print); its size and churn are capability sections, and reshaping it changes every tool's upgrade diff"
     }
   ],
   "kept_spans": [
