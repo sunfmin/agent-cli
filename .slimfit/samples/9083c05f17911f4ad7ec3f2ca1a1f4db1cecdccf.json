@@ -1,0 +1,33 @@
+{
+  "tip": "9083c05f17911f4ad7ec3f2ca1a1f4db1cecdccf",
+  "from": "9459dd3c3e2d819fa9c9b632b946b0f327f661bf",
+  "pool": 15,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/model.rs:64:5: replace code -> Vec<&str> with vec![\"\"]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/model.rs:72:5: replace value -> Option<&'a str> with Some(\"xyzzy\")",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/model.rs:64:5: replace code -> Vec<&str> with vec![]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/model.rs:73:19: replace == with != in value",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:147:5: replace doctor -> Vec<Drift> with vec![Default::default()]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/model.rs:17:5: replace drifts -> Vec<Drift> with vec![]",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
