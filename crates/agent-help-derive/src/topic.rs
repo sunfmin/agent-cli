@@ -99,6 +99,38 @@ mod tests {
     }
 
     #[test]
+    fn a_topic_is_its_name_its_doc_comment_and_a_reference_into_its_binary() {
+        let expansion = expand(&parse_quote! {
+            /// How to sign in.
+            #[topic(name = "sign-in")]
+            struct SignIn;
+        })
+        .expect("the derive refused it")
+        .to_string();
+        assert!(
+            expansion.starts_with("impl :: agent_help :: Topic for SignIn {"),
+            "{expansion}"
+        );
+        assert!(
+            expansion.contains("const NAME : & 'static str = \"sign-in\" ;"),
+            "{expansion}"
+        );
+        assert!(
+            expansion.contains(
+                "const MARKDOWN : & 'static str = :: core :: concat ! (\"How to sign in.\" ,) ;"
+            ),
+            "{expansion}"
+        );
+        assert!(
+            expansion.contains(
+                "const REFERENCE : :: agent_help :: TopicRef = :: agent_help :: TopicRef :: \
+                 __new (crate :: __AGENT_HELP_BINARY , Self :: NAME) ;"
+            ),
+            "{expansion}"
+        );
+    }
+
+    #[test]
     fn a_topic_without_a_doc_comment_is_refused_naming_it() {
         let error = error_of(parse_quote! {
             #[topic(name = "sign-in")]
