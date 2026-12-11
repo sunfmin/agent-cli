@@ -348,6 +348,15 @@
       "function": "Operators::append (closure)",
       "hash": "5609385e6626faa6",
       "reason": "Its one effect is the audit_failed line on stderr when the audit store refuses a write; an in-process test cannot read stderr, so a fast test could only run it, not assert the line it prints"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/jobs/postgres.rs",
+      "start": 190,
+      "end": 195,
+      "function": "Store::before_step (closure)",
+      "hash": "473ded02cb2206eb",
+      "reason": "Runs only against a real Postgres, which no fast test reaches; what it decides, a once step lost mid-run fails resumed with lost_unrepeatable, is asserted on Postgres by tool::a_job_lost_in_a_step_that_cannot_be_repeated_fails_there::postgres through the spawned notes binary, which coverage does not record"
     }
   ],
   "kept_mutants": [
