@@ -450,6 +450,14 @@
       "commits_90d": 22,
       "commits_total": 22,
       "reason": "The generated tool's binary crate, laid out as the agent-cli skill fixes it (parse, carry to handle, print); its size and churn are capability sections, and reshaping it changes every tool's upgrade diff"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/templates/service/src/lib.rs",
+      "prod_lines": 464,
+      "commits_90d": 18,
+      "commits_total": 18,
+      "reason": "The generated tool's effect crate: one handle behind which each capability's section sits; its size and churn are those sections, and reshaping it changes every tool's upgrade diff"
     }
   ],
   "kept_spans": [
