@@ -185,4 +185,36 @@ mod tests {
             tasks[0].steps
         );
     }
+
+    #[test]
+    fn a_new_tool_declaring_a_model_runs_it_in_the_skeleton_s_gate_sh() {
+        // hoist at v0.1.80: a model declared, no `[gate] slow`, gate.sh the
+        // skeleton's: a line added to gate.sh would be `edited`.
+        let made = crate::plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            crate::Target::Missing,
+            &crate::Home::Own,
+            &Pins::current(),
+        )
+        .unwrap();
+        let mut tree = made.files;
+        for file in &mut tree {
+            if file.path == "truefit.toml" {
+                file.contents.push_str(MODELS);
+            } else if file.path == "factorium.toml" {
+                file.contents = file.contents.replace(
+                    "regenerated = [",
+                    "regenerated = [\".truefit/models/*.json\", ",
+                );
+            }
+        }
+        let drifts: Vec<Drift> = doctor(&Written(&tree), &Pins::current(), &Lacking)
+            .into_iter()
+            .filter(|drift| matches!(drift.rule, Rule::Model | Rule::Edited))
+            .collect();
+        assert_eq!(drifts, [], "{drifts:?}");
+    }
 }

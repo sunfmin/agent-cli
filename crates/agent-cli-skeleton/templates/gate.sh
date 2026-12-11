@@ -51,6 +51,15 @@ docfit check
 # held here.
 truefit contract
 
+# Each model truefit.toml declares, and the traces that back it, checked
+# here where no promotion stage checks them: no factorium.toml, or one whose
+# `[gate] slow` names no script (`agent-cli help gate`). Both are read as it
+# runs; the record it rewrites is regenerated.
+if grep -q '^[[:space:]]*\[\[model\]\]' truefit.toml &&
+    ! grep -q '^[[:space:]]*slow[[:space:]]*=.*\.sh' factorium.toml 2>/dev/null; then
+    truefit model >/dev/null
+fi
+
 # {{^in_repo}}
 # The tests, the real binary's among them, run by slimfit in place of
 # `cargo nextest run`: it holds the change to its baseline (`slimfit help
