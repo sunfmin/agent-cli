@@ -447,24 +447,22 @@ fn changes_follow_prints_a_write_within_a_poll_and_its_reader_ends_it() {
     let (added, code) = run(binary(&store, &["add", &text]));
     assert_eq!(code, 0, "{added}");
     let written = std::time::Instant::now();
-    let id = added["id"].to_string();
-    let event = loop {
+    // The change is this entry's by its id and its text: a served store
+    // every test shares hands a removed entry's id to the next test's add.
+    let entry = serde_json::json!({ "id": added["id"], "text": text });
+    loop {
         let line = received
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("a change within 10 s");
-        if line["event"]["id"] == id.as_str() {
-            break line;
+        if line["event"]["to"] == entry {
+            break;
         }
-    };
+    }
     // Read every 20 ms: a second is many polls, and a server's round trip.
     assert!(
         written.elapsed() < std::time::Duration::from_secs(1),
         "{:?}",
         written.elapsed()
-    );
-    assert_eq!(
-        event["event"]["to"],
-        serde_json::json!({ "id": added["id"], "text": text })
     );
     // Its reader closes it, as `| head -1` does: it stops at the change
     // it cannot print, quietly. The reader's thread closes its end once it
