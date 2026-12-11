@@ -13,7 +13,7 @@ fast = "./gate.sh"
 fast_limit = 600
 # Records a command rewrites whole: on a merge conflict take either side and
 # run it again.
-regenerated = [".slimfit/baseline.json", ".docfit/baseline.json"]
+regenerated = [".slimfit/baseline.json", ".docfit/baseline.json", ".truefit/models/*.json"]
 
 # A release: Linux and Windows built here and put on the tap's release, the
 # universal macOS build, then the tap's run, which signs and notarizes it

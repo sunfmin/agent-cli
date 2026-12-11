@@ -55,6 +55,10 @@ docfit check
 # contract"); none is declared yet, so the first one declared is held here.
 truefit contract
 
+# Each model of the design passes TLC within its limit, with its committed
+# traces (`truefit --help`, "truefit model"); its record is regenerated.
+truefit model >/dev/null
+
 # The tests, run by slimfit in place of the repo's own test command: it runs
 # them with nextest and holds the change to its baseline (`slimfit help
 # factorium`).
