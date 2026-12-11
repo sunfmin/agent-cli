@@ -1,0 +1,7 @@
+{
+  "tree": "9083c05f17911f4ad7ec3f2ca1a1f4db1cecdccf+d1fba762150c532c",
+  "picker": "codex:01a26536-646c-78d0-b659-10db1f18e831:default",
+  "author": "claude-code:557eb2c0-cb75-53d3-bbcf-a73f16321fd4:opus",
+  "none": "The buildable mutants would change the asserted model names, stage findings, regeneration findings, or doctor output.",
+  "added_lines": 63
+}
