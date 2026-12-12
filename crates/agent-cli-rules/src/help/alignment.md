@@ -13,4 +13,5 @@
   - `release`: `true`, all five platforms; `"macos"`, the macOS universal binary alone; `false`, no release ([release](help:release)).
   - `in_repo = true`: the tool is a subdirectory of another repository, as `new --in-repo` wrote it.
   - `[[departure]]`, any number: `rule`, a code of `agent-cli doctor --help`, and `adr`, the path of the decision record that decides it, as above.
+  - `[[taken]]`, any number: `file`, the path of a file of the tool's own, and `skeleton`, the skeleton whose change it took in its own words, which `upgrade`'s `"diff"` shows and the file does not hold as written (`agent-cli upgrade --help`). `upgrade` counts that change taken, as when the file holds it as written; a `doctor` finding, `taken`, names one whose file is not there or whose skeleton is missing or newer than this agent-cli's.
 - The root manifest is the tool's `Cargo.toml`, and a source uses a dependency by `<dep>::` or `use <dep>`. The pins `upgrade` writes are agent-help's and agent-cli-runtime's.

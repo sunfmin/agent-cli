@@ -364,6 +364,9 @@ pub fn align(
     // changes there against the older one: the record keeps the older
     // skeleton then, the diff's base on the next run.
     let mut held = false;
+    // Whether a file of the tool's own took what this skeleton changes
+    // there: a change the raise made to the tool, as a file it writes is.
+    let mut took = false;
     let mut surveyed = survey(tree, &tool, &now, pins, history);
     let mut workspace = drift::workspace(tree, &surveyed);
     workspace.extend(drift::dropped(tree, &tool, &surveyed));
@@ -422,12 +425,24 @@ pub fn align(
                 if diff.is_none() && (file.seed || !(older && then.is_none())) {
                     continue;
                 }
-                // One that holds what the diff changes took it: no finding.
-                if let (Some(_), Some(then), Some(written)) = (&diff, &then, written) {
+                // One that holds what the diff changes took it, and so did
+                // one recorded as taking this skeleton's change in its own
+                // words: no finding. A capability's change is never recorded.
+                let recorded = add.is_none()
+                    && tool.record.taken.iter().any(|taken| {
+                        taken.file == file.path && taken.skeleton.is_some_and(|at| at >= VERSION)
+                    });
+                let holds = |then: &String, written: &File| {
                     let text = tree.read(&file.path).unwrap_or_default();
-                    if diff::taken(then, &written.contents, &text) {
-                        continue;
-                    }
+                    diff::taken(then, &written.contents, &text)
+                };
+                if recorded
+                    || matches!((&diff, &then, written), (Some(_), Some(then), Some(written)) if holds(then, written))
+                {
+                    took = true;
+                    continue;
+                }
+                if diff.is_some() && then.is_some() && written.is_some() {
                     held = true;
                 }
                 let chosen = match new_names.as_slice() {
@@ -443,6 +458,10 @@ pub fn align(
                     file.path,
                 );
                 let apply = "from the repository's root: `git apply`, or by hand where the file no longer matches its context";
+                let own_words = format!(
+                    "; where the file took it in its own words, record that in agent-cli.toml: `[[taken]]` with `file = \"{}\"` and `skeleton = {VERSION}`",
+                    file.path
+                );
                 let mut fix = match (&diff, &then, add) {
                     (Some(_), Some(_), _) => format!(
                         "apply `diff`, what skeleton {VERSION} writes there against what skeleton {skeleton} wrote, {apply}"
@@ -462,6 +481,9 @@ pub fn align(
                 if file.path.ends_with("/Cargo.toml") && diff.as_ref().is_some_and(takes) {
                     fix.push_str("; then run `agent-cli upgrade`: a Cargo.toml still the skeleton's gives only the dependencies a member takes");
                 }
+                if add.is_none() {
+                    fix.push_str(&own_words);
+                }
                 plan.findings.push(Finding { finding, fix, diff });
             }
         }
@@ -478,9 +500,11 @@ pub fn align(
     }
     // The record moves to this skeleton only with a file it writes: a raise
     // that writes nothing different for the tool leaves the tool as it is.
-    // Nor while a file of the tool's own lacks what this skeleton changes
-    // there: read from the record, the older skeleton stays that diff's base.
-    let recorded = if plan.files.is_empty() || held {
+    // A file of the tool's own that took what it changes there is such a
+    // file. Nor while a file of the tool's own lacks what this skeleton
+    // changes there: read from the record, the older skeleton stays that
+    // diff's base.
+    let recorded = if (plan.files.is_empty() && !took) || held {
         skeleton
     } else {
         VERSION
@@ -1193,7 +1217,8 @@ mod tests {
     /// finding stands, so run again on what it wrote, the pin moved, it
     /// still names the workflow with the same diff. Once the workflow holds
     /// what the diff adds, an edit of the tool's own beside it, the seed is
-    /// no finding and nothing is written.
+    /// no finding and the record moves to this skeleton; then nothing is
+    /// written.
     #[test]
     fn a_seed_s_finding_stands_after_upgrade_and_the_pin_move_until_it_takes_the_diff() {
         let pins = Pins::current();
@@ -1299,8 +1324,116 @@ mod tests {
             }
         }
         let (written, own) = workflow_finding(&files);
-        assert_eq!(written, [] as [File; 0]);
         assert_eq!(own, []);
+        // The tool took the raise: the record moves to it, then nothing.
+        let paths: Vec<&str> = written.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["agent-cli.toml"]);
+        let moved = format!("skeleton = {}\n", crate::VERSION);
+        assert!(written[0].contents.contains(&moved), "{written:?}");
+        files.retain(|f| f.path != "agent-cli.toml");
+        files.extend(written);
+        assert_eq!(workflow_finding(&files), (Vec::new(), Vec::new()));
+    }
+
+    /// A tool at an older skeleton whose CI workflow, a seed, took what this
+    /// skeleton changes there in its own words, a line worded otherwise:
+    /// `upgrade` names it, its fix naming `[[taken]]`, and keeps the record
+    /// at the older skeleton; a `[[taken]]` of another file, or of the older
+    /// skeleton's change, takes nothing. Recorded as this skeleton's change
+    /// taken, the workflow is no finding, the record moves to this skeleton
+    /// keeping the `[[taken]]`, and run again it writes and finds nothing.
+    #[test]
+    fn a_seed_that_took_the_diff_in_its_own_words_is_no_finding_once_recorded_taken() {
+        let pins = Pins::current();
+        let made = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &pins,
+        )
+        .unwrap();
+        let history = Thirteen(pins.agent_cli.clone());
+        let (now, before) = (crate::VERSION, crate::VERSION - 1);
+        let own_words = |text: &str| {
+            text.replace(
+                "      - name: The release's compilers\n",
+                "      - name: Compilers, for the release\n",
+            )
+        };
+        let mut files: Vec<File> = made
+            .files
+            .into_iter()
+            .map(|file| {
+                let contents = match file.path.as_str() {
+                    "agent-cli.toml" => file.contents.replace(
+                        &format!("skeleton = {now}\n"),
+                        &format!("skeleton = {before}\n"),
+                    ),
+                    crate::WORKFLOW => {
+                        let worded = own_words(&file.contents);
+                        assert_ne!(worded, file.contents);
+                        worded
+                    }
+                    _ => file.contents,
+                };
+                File { contents, ..file }
+            })
+            .collect();
+        let record = |files: &mut [File], taken: &str| {
+            let at = files
+                .iter_mut()
+                .find(|f| f.path == "agent-cli.toml")
+                .unwrap();
+            let kept = at.contents.split("[[taken]]").next().unwrap().to_owned();
+            at.contents = format!("{kept}{taken}");
+        };
+        let upgrade = |files: &[File]| {
+            let upgraded = align(&Written(files), None, &pins, &history).unwrap();
+            let own: Vec<_> = upgraded
+                .findings
+                .into_iter()
+                .filter(|f| f.finding.contains("is the tool's own"))
+                .collect();
+            (upgraded.files, own)
+        };
+        let (written, own) = upgrade(&files);
+        assert_eq!(written, [] as [File; 0]);
+        assert_eq!(own.len(), 1, "{own:?}");
+        assert!(own[0].finding.starts_with(".github/workflows/gate.yml "));
+        let entry = format!(
+            "`[[taken]]` with `file = \"{}\"` and `skeleton = {now}`",
+            crate::WORKFLOW
+        );
+        assert!(own[0].fix.contains(&entry), "{}", own[0].fix);
+        for other in [
+            format!(
+                "[[taken]]\nfile = \"{}\"\nskeleton = {before}\n",
+                crate::WORKFLOW
+            ),
+            format!("[[taken]]\nfile = \"README.md\"\nskeleton = {now}\n"),
+        ] {
+            record(&mut files, &other);
+            let (written, own) = upgrade(&files);
+            assert_eq!((written.len(), own.len()), (0, 1), "{other}: {own:?}");
+        }
+        let taken = format!(
+            "[[taken]]\nfile = \"{}\"\nskeleton = {now}\n",
+            crate::WORKFLOW
+        );
+        record(&mut files, &taken);
+        let (written, own) = upgrade(&files);
+        assert_eq!(own, []);
+        let paths: Vec<&str> = written.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["agent-cli.toml"]);
+        let moved = &written[0].contents;
+        assert!(moved.contains(&format!("skeleton = {now}\n")), "{moved}");
+        assert!(moved.ends_with(&taken), "{moved}");
+        files.retain(|f| f.path != "agent-cli.toml");
+        files.extend(written);
+        assert_eq!(upgrade(&files), (Vec::new(), Vec::new()));
     }
 
     /// A tool made at `pins`, its root Cargo.toml under a header whose hash

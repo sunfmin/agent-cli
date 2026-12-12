@@ -1,7 +1,8 @@
 //! A tool's `agent-cli.toml`, the record of what it chose: its name, the
 //! skeleton it was made from, its capabilities, what it is released for and
-//! whether it lives in a subdirectory of an existing repository, and
-//! each rule it departs from with the decision that says why. A tool made by
+//! whether it lives in a subdirectory of an existing repository,
+//! each rule it departs from with the decision that says why, and each
+//! file of its own that took a skeleton's change in its own words. A tool made by
 //! hand has no `skeleton`. Only the form agent-cli writes is read: each value
 //! on its key's line, a string, a number, `true` or `false`, or a list of
 //! strings.
@@ -21,6 +22,7 @@ pub struct Record {
     /// configuration, factorium.toml and rolesmith.toml.
     pub in_repo: bool,
     pub departures: Vec<Departure>,
+    pub taken: Vec<Taken>,
 }
 
 /// What a tool is released for, as `release` says.
@@ -44,35 +46,68 @@ pub struct Departure {
     pub adr: String,
 }
 
+/// A file of the tool's own that took a skeleton's change in its own
+/// words, as a `[[taken]]` records it: `upgrade` counts that skeleton's diff
+/// there taken, as it counts one the file holds as written.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Taken {
+    /// The file's path in the repository.
+    pub file: String,
+    /// The skeleton whose change it took.
+    pub skeleton: Option<u32>,
+}
+
+/// The table being read, until the next one.
+enum Table {
+    Top,
+    Departure(Departure),
+    Taken(Taken),
+    Other,
+}
+
+impl Table {
+    /// Keeps in `record` what this table recorded.
+    fn close(self, record: &mut Record) {
+        match self {
+            Table::Departure(departure) => record.departures.push(departure),
+            Table::Taken(taken) => record.taken.push(taken),
+            Table::Top | Table::Other => {}
+        }
+    }
+}
+
 /// What `text` records.
 pub fn parse(text: &str) -> Record {
     let mut record = Record::default();
-    // The `[[departure]]` being read, until the next table.
-    let mut departure: Option<Departure> = None;
-    let mut in_table = false;
+    let mut table = Table::Top;
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with('[') {
-            if let Some(done) = departure.take() {
-                record.departures.push(done);
-            }
-            in_table = true;
-            if line == "[[departure]]" {
-                departure = Some(Departure::default());
-            }
+            let next = match line {
+                "[[departure]]" => Table::Departure(Departure::default()),
+                "[[taken]]" => Table::Taken(Taken::default()),
+                _ => Table::Other,
+            };
+            std::mem::replace(&mut table, next).close(&mut record);
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
         let (key, value) = (key.trim(), value.trim());
-        if let Some(departure) = departure.as_mut() {
+        if let Table::Departure(departure) = &mut table {
             match key {
                 "rule" => departure.rule = string(value),
                 "adr" => departure.adr = string(value),
                 _ => {}
             }
-        } else if !in_table {
+        } else if let Table::Taken(taken) = &mut table {
+            match key {
+                "file" => taken.file = string(value),
+                "skeleton" => taken.skeleton = value.parse().ok(),
+                _ => {}
+            }
+        } else if let Table::Top = table {
             match key {
                 "name" => record.name = Some(string(value)),
                 "skeleton" => record.skeleton = value.parse().ok(),
@@ -89,9 +124,7 @@ pub fn parse(text: &str) -> Record {
             }
         }
     }
-    if let Some(done) = departure {
-        record.departures.push(done);
-    }
+    table.close(&mut record);
     record
 }
 
@@ -165,11 +198,11 @@ fn key(line: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Departure, Record, Release, parse, rewrite};
+    use super::{Departure, Record, Release, Taken, parse, rewrite};
 
     #[test]
     fn it_reads_what_agent_cli_writes_and_each_departure() {
-        let text = "# what\nname = \"plans\"\nskeleton = 2\nwith = [\"db\", \"jobs\"]\nrelease = false\n\n[[departure]]\nrule = \"flux\"\nadr = \"docs/adr/0001-x.md\"\n\n[[departure]]\nrule = \"fit\"\n";
+        let text = "# what\nname = \"plans\"\nskeleton = 2\nwith = [\"db\", \"jobs\"]\nrelease = false\n\n[[departure]]\nrule = \"flux\"\nadr = \"docs/adr/0001-x.md\"\n\n[[departure]]\nrule = \"fit\"\n\n[[taken]]\nfile = \"truefit.toml\"\nskeleton = 23\n\n[[taken]]\nfile = \"gate.sh\"\n";
         assert_eq!(
             parse(text),
             Record {
@@ -186,6 +219,16 @@ mod tests {
                     Departure {
                         rule: "fit".into(),
                         adr: String::new()
+                    },
+                ],
+                taken: vec![
+                    Taken {
+                        file: "truefit.toml".into(),
+                        skeleton: Some(23)
+                    },
+                    Taken {
+                        file: "gate.sh".into(),
+                        skeleton: None
                     },
                 ],
             }

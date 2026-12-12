@@ -69,6 +69,8 @@ pub enum Rule {
     RemoteShell,
     /// A `[[departure]]` names no rule of this table, or its `adr` is no file of the repository: it declares nothing.
     Departure,
+    /// A `[[taken]]` names no file of the repository, or no `skeleton`, or one newer than this agent-cli writes: it records nothing.
+    Taken,
 }
 
 impl Rule {
@@ -84,7 +86,7 @@ impl Rule {
 }
 
 /// Every rule, in the order `doctor` answers them.
-const RULES: [Rule; 23] = [
+const RULES: [Rule; 24] = [
     Rule::Record,
     Rule::Skeleton,
     Rule::Edited,
@@ -108,6 +110,7 @@ const RULES: [Rule; 23] = [
     Rule::Compose,
     Rule::RemoteShell,
     Rule::Departure,
+    Rule::Taken,
 ];
 
 /// The fits every gate runs.
@@ -164,6 +167,7 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
         ));
     }
     let departed = departures(tree, &record, &mut drifts);
+    drifts.extend(taken(tree, &record));
     let generated = skeleton(tree, &record, pins, history, &mut drifts);
     drifts.extend(self::pins(&crates, &generated, pins));
     let gate = tree.read("gate.sh");
@@ -1084,7 +1088,8 @@ fn runs(line: &str) -> Option<&'static str> {
 fn departures(tree: &impl Tree, record: &Record, drifts: &mut Vec<Drift>) -> Vec<Rule> {
     let mut departed = Vec::new();
     for departure in &record.departures {
-        let rule = Rule::named(&departure.rule).filter(|rule| *rule != Rule::Departure);
+        let rule = Rule::named(&departure.rule)
+            .filter(|rule| !matches!(rule, Rule::Departure | Rule::Taken));
         let adr = !departure.adr.is_empty() && tree.read(&departure.adr).is_some();
         match rule {
             Some(rule) if adr => departed.push(rule),
@@ -1110,6 +1115,43 @@ fn departures(tree: &impl Tree, record: &Record, drifts: &mut Vec<Drift>) -> Vec
         }
     }
     departed
+}
+
+/// A drift for each `[[taken]]` of `record` that records nothing: one
+/// naming no file of `tree`, no skeleton, or one newer than this one.
+fn taken(tree: &impl Tree, record: &Record) -> Vec<Drift> {
+    let mut drifts = Vec::new();
+    for taken in &record.taken {
+        let file = &taken.file;
+        let (finding, fix) = if tree.read(file).is_none() {
+            (
+                format!("a `[[taken]]` names `{file}`, which is no file here"),
+                String::from(
+                    "set its `file` to the path of the file of the tool's own that took the skeleton's change, or delete it",
+                ),
+            )
+        } else {
+            match taken.skeleton {
+                Some(skeleton) if skeleton <= VERSION => continue,
+                Some(skeleton) => (
+                    format!(
+                        "the `[[taken]]` of `{file}` names skeleton {skeleton}, and this agent-cli writes {VERSION}"
+                    ),
+                    String::from(
+                        "install the newest agent-cli, `sunfmin/tap/agent-cli`, or set its `skeleton` to the one whose change the file took",
+                    ),
+                ),
+                None => (
+                    format!("the `[[taken]]` of `{file}` names no `skeleton`"),
+                    format!(
+                        "set its `skeleton` to the one whose change the file took, {VERSION} for what `agent-cli upgrade`'s `diff` shows"
+                    ),
+                ),
+            }
+        };
+        drifts.push(Drift::new(Rule::Taken, finding, fix, &[record::PATH]));
+    }
+    drifts
 }
 
 /// The drift of the files of the skeleton of a tool `agent-cli new` made;
@@ -1785,6 +1827,61 @@ mod tests {
             ),
             ["flux", "fit", "fit", "help", "skill", "departure"]
         );
+    }
+
+    /// A `[[taken]]` naming a file of the repository and a skeleton up to
+    /// this one is no drift; one naming no file, no skeleton or a newer one
+    /// is, naming the record; a `[[departure]]` of `taken` silences none.
+    #[test]
+    fn a_taken_record_names_a_file_here_and_a_skeleton_up_to_this_one() {
+        let recording = |record: &str| {
+            let mut files = HAND_MADE.to_vec();
+            files.push(("agent-cli.toml", record));
+            let drifts = doctor(&Written(&tree(&files)), &Pins::current(), &Lacking);
+            drifts
+                .into_iter()
+                .filter(|d| d.rule == Rule::Taken)
+                .map(|d| (d.finding, d.files))
+                .collect::<Vec<_>>()
+        };
+        let taken = |file: &str, skeleton: &str| {
+            format!("release = false\n[[taken]]\nfile = \"{file}\"\n{skeleton}")
+        };
+        let now = crate::VERSION;
+        assert_eq!(
+            recording(&taken("gate.sh", &format!("skeleton = {now}\n"))),
+            []
+        );
+        let record = vec![String::from(crate::record::PATH)];
+        assert_eq!(
+            recording(&taken("nope.sh", &format!("skeleton = {now}\n"))),
+            [(
+                String::from("a `[[taken]]` names `nope.sh`, which is no file here"),
+                record.clone()
+            )]
+        );
+        assert_eq!(
+            recording(&taken("gate.sh", "")),
+            [(
+                String::from("the `[[taken]]` of `gate.sh` names no `skeleton`"),
+                record.clone()
+            )]
+        );
+        let newer = now + 1;
+        assert_eq!(
+            recording(&taken("gate.sh", &format!("skeleton = {newer}\n"))),
+            [(
+                format!(
+                    "the `[[taken]]` of `gate.sh` names skeleton {newer}, and this agent-cli writes {now}"
+                ),
+                record
+            )]
+        );
+        let departed = format!(
+            "{}[[departure]]\nrule = \"taken\"\nadr = \"gate.sh\"\n",
+            taken("nope.sh", "")
+        );
+        assert_eq!(recording(&departed).len(), 1);
     }
 
     /// The crates of a tool whose binary crate also holds its effect code,
