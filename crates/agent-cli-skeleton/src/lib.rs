@@ -42,13 +42,14 @@ pub const TRUEFIT: &str = "0.1.44";
 /// follows, and the one a gate made by hand pastes before its own
 /// (`agent-cli help gate`).
 pub fn truefit_guard() -> String {
-    include_str!("../templates/gate.sh")
-        .lines()
-        .skip_while(|line| !line.starts_with("truefit_said="))
-        .take_while(|line| *line != "truefit check")
-        .collect::<Vec<_>>()
-        .join("\n")
-        .replace("{{truefit}}", TRUEFIT)
+    let gate = include_str!("../templates/gate.sh");
+    let Some((_, from)) = gate.split_once("\ntruefit_said=") else {
+        return String::new();
+    };
+    let Some((guard, _)) = from.split_once("\ntruefit check\n") else {
+        return String::new();
+    };
+    format!("truefit_said={guard}").replace("{{truefit}}", TRUEFIT)
 }
 
 /// The longest name a tool may have.
