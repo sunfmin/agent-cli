@@ -472,6 +472,14 @@
       "commits_90d": 12,
       "commits_total": 12,
       "reason": "Help is deep already: 9 small methods over the manual's rendering; faults and Markdown were split out in agent-cli#18, and what is left is one concept"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/templates/core/src/lib.rs",
+      "prod_lines": 359,
+      "commits_90d": 18,
+      "commits_total": 18,
+      "reason": "The tool's pure core as the skeleton writes it: Request, Answer, Refusal and the exit code and status derived once. Its churn is each capability adding its own section (a variant, a From, a use), which is where a capability must show in the tool's types; the runtime holds each capability's behaviour behind its command and Reply, so nothing here passes through."
     }
   ],
   "kept_spans": [
