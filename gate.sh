@@ -55,9 +55,11 @@ packaging/release.sh check >/dev/null
 # it points at there (`docfit check --help`).
 docfit check
 
-# Each declared stand-in answers its cases (`truefit --help`, "truefit
-# contract"); none is declared yet, so the first one declared is held here.
-truefit contract
+# Every tie truefit judges without the real system, in one run (`truefit
+# check --help`): each stand-in under tests/standins/ (crates' too) declared
+# and answering its cases, each promise of the ADRs checked by its test. Real
+# runs are `truefit next --all`'s, at idle, never this gate's.
+truefit check
 
 # Each model of the design passes TLC within its limit, with its committed
 # traces (`truefit --help`, "truefit model"); its record is regenerated.

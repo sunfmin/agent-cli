@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "The gate first refuses a `truefit --version` older than `agent_cli_skeleton::TRUEFIT`, the first release with `check`, naming the upgrade: an older truefit is never run in an older step's place.",
+  "source": "docs/adr/0038-the-gate-runs-truefit-check-and-refuses-an-older-truefit.md:7"
+}

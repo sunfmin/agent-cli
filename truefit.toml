@@ -2,8 +2,10 @@
 # that keeps it (`truefit --help`, "truefit promise").
 [promises]
 sources = ["CLAUDE.md", "docs/adr/*.md"]
-# nextest prints `<binary> <test>`; truefit matches a name after `::`.
-tests = "cargo nextest list --workspace --message-format oneline | sed 's/ /::/'"
+# nextest prints `<binary> <test>`; truefit matches a name after `::`. The
+# list is taken whole before sed reads it, so a suite that does not build
+# fails this command, never an empty list behind sed's exit 0.
+tests = "list=$(cargo nextest list --workspace --message-format oneline) && printf '%s\\n' \"$list\" | sed 's/ /::/'"
 
 [[promise]]
 name = "missing-help-does-not-compile"
@@ -401,12 +403,11 @@ source = "docs/adr/0034-doctor-reads-a-tool-made-by-hand-s-headed-files-against-
 check = ["test a_tool_made_by_hand_keeps_its_headed_files_at_its_pin"]
 
 # The programs `agent-cli new` runs in the tool it wrote, each by a stand-in
-# in its tests (crates/agent-cli/tests/standins/, first on their PATH): each
+# in its tests (crates/agent-cli/tests/standins/, a place truefit looks in
+# unasked, so no `[contract] standins` names it; first on their PATH): each
 # case is a call new makes, or the failure it turns into a finding, compared
 # by what new reads of it. `truefit contract --real` runs them against the
 # real programs, never in the gate.
-[contract]
-standins = ["crates/agent-cli/tests/standins/*"]
 
 [[standin]]
 name = "brew"
@@ -580,3 +581,15 @@ lapsed = "r.state.lapsed"
 holder = "r.state.holder"
 phase = "r.state.phase"
 stranded = "[k \\in DOMAIN r.state.stranded |-> {r.state.stranded[k][i] : i \\in DOMAIN r.state.stranded[k]}]"
+
+[[promise]]
+name = "the-gate-runs-truefit-check-alone"
+says = "the skeleton's `gate.sh` runs `truefit check` (`truefit check --help`), in place of `truefit contract` and never beside `truefit promise`"
+source = "docs/adr/0038-the-gate-runs-truefit-check-and-refuses-an-older-truefit.md:5"
+check = ["test gate_sh_runs_truefit_check_and_refuses_an_older_truefit_naming_the_upgrade, new_in_repo_writes_only_the_subdirectory_and_answers_what_the_root_needs"]
+
+[[promise]]
+name = "an-older-truefit-is-refused-naming-the-upgrade"
+says = "The gate first refuses a `truefit --version` older than `agent_cli_skeleton::TRUEFIT`, the first release with `check`, naming the upgrade"
+source = "docs/adr/0038-the-gate-runs-truefit-check-and-refuses-an-older-truefit.md:7"
+check = ["test gate_sh_runs_truefit_check_and_refuses_an_older_truefit_naming_the_upgrade"]

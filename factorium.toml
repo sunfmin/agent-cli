@@ -2,15 +2,15 @@
 [gate]
 fast = "./gate.sh"
 # About twice what `./gate.sh` took cold, measured under `factorium worker
-# exclusive` at a load average of 150% to 230% of the 18 cores (factorium's
-# `load`; 27 to 41 in `uptime`): 301s with target/sample and the samples' Flux
-# build directories empty, 180s with them warm, 478s with no target/ at all. The
-# repo's own steps are about 15s of each run; the rest is the samples' gates,
-# the Postgres one about 90s cold and 60s warm. The slowest green gate of the 26
-# landings up to 2026-12-08 took 349s. An earlier gate, with fewer and smaller
-# samples, took 173s cold and 78s warm at much the same load, 170% to 290% (31
-# to 51 in `uptime`).
-fast_limit = 600
+# exclusive`: 685s with no target/ (the samples' Flux build directories
+# warm) at factorium's `load` 535 falling to 73 of the 18 cores, on the
+# branch where gate.sh moved to `truefit check`, whose test list is a debug
+# build of its own beside slimfit's (53s of it alone, cold, at load 63 to
+# 75). A landing of that branch timed out at 611s, load 70 rising to 552;
+# the gate of an earlier landing took 447s at load 86. The repo's own steps
+# are about a minute of each run; the rest is the samples' gates. An earlier
+# measure, 478s with no target/ at load 150 to 230, set 600.
+fast_limit = 1400
 # Records a command rewrites whole: on a merge conflict take either side and
 # run it again.
 regenerated = [".slimfit/baseline.json", ".docfit/baseline.json", ".truefit/models/*.json"]
