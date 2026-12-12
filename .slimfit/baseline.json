@@ -386,6 +386,12 @@
       "seconds": 10.93,
       "suite_seconds": 102.207,
       "reason": "Its time is real rustfmt over every distinct generated Rust file (2 names x 56 capability sets), already one rustfmt per core; checking each distinct text once measured 6.4s CPU vs 6.2s, as nearly every case's files differ"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_release_sh_lacking_a_mode_or_a_gate_lacking_its_check_is_drift_unless_departed",
+      "hash": "925095ad91ecb0ee",
+      "reason": "It checks release.sh's mode arms (none, check missing, comments and echoed words are no arm), the gate's check (a comment naming it, other modes starting with check, each ending) and the departure; the macOS-alone test checks only release = \"macos\" asking no check. Both are pure calls on fixtures of their own: no setup to pay once."
     }
   ],
   "kept_files": [
