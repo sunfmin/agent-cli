@@ -719,6 +719,47 @@ fn two_servers_run_each_job_once(db: &Db) {
     assert_eq!(ran.len(), 2 * AT_ONCE, "{ran:?}");
 }
 
+/// The jobs [`jobs_importing_one_note_at_once_add_it_once`] holds, and its steps, each a race.
+const RACING: usize = 24;
+const RACES: u32 = 5;
+
+/// Jobs that import the same notes at the same moment, each held in each
+/// step until all are and then let go together: each note is added once,
+/// and every job answers their ids.
+fn jobs_importing_one_note_at_once_add_it_once(db: &Db) {
+    let via = Via::Served(served(db, &["--jobs", &RACING.to_string()]));
+    let steps: Vec<u32> = (0..RACES).collect();
+    let hold = Hold::steps(&steps);
+    let count = RACES.to_string();
+    let jobs: Vec<String> = (0..RACING)
+        .map(|_| {
+            let (queued, _) = via.run(&["note", "import", &count, "--hold", hold.arg()]);
+            queued["job"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    for step in &steps {
+        // A job records its step before it holds there.
+        let held = RACING * (*step as usize + 1);
+        let start = Instant::now();
+        while ran(&via).len() < held {
+            assert!(start.elapsed() < UNTIL, "not every job held in step {step}");
+            thread::sleep(Duration::from_millis(20));
+        }
+        hold.release(*step);
+    }
+    let (ids, notes): (Vec<u32>, Vec<String>) = steps
+        .iter()
+        .map(|step| (step + 1, format!("imported {step}")))
+        .unzip();
+    for job in &jobs {
+        assert_eq!(
+            via.run(&["job", "wait", job]),
+            (json!({ "imported": ids }), 0)
+        );
+    }
+    assert_eq!(via.run(&["note", "list"]).0, json!({ "notes": notes }));
+}
+
 /// A runner of one server killed mid-job: once its lease passes, the next
 /// runner of the other server to take a job takes it too, and runs it on
 /// from its checkpoint, step 0 not run again.
@@ -765,6 +806,7 @@ on_each_store! {
     a_job_cancelled_answers_job_cancelled: "cancel",
     a_job_followed_prints_its_events_then_its_answer: "follow",
     two_servers_run_each_job_once: "twice",
+    jobs_importing_one_note_at_once_add_it_once: "race",
     #[cfg(unix)]
     another_server_s_runner_takes_a_killed_runner_s_job: "taken",
 }

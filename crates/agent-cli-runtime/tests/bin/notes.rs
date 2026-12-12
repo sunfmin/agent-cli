@@ -339,22 +339,29 @@ impl Notes {
                     )
                     .map_err(failed)
             }
+            // Two at once would both find no note and add it: a lock that
+            // conflicts with itself makes the second see the first's.
             Notes::Postgres(store) => {
-                let client = store.client();
-                client
+                let mut transaction = store.client().transaction().map_err(failed)?;
+                transaction
+                    .batch_execute("LOCK TABLE note IN SHARE ROW EXCLUSIVE MODE")
+                    .map_err(failed)?;
+                transaction
                     .execute(
                         "INSERT INTO note (text) SELECT $1 \
                          WHERE NOT EXISTS (SELECT FROM note WHERE text = $1)",
                         &[&text],
                     )
                     .map_err(failed)?;
-                client
+                let id = transaction
                     .query_one(
                         "SELECT id FROM note WHERE text = $1 ORDER BY id LIMIT 1",
                         &[&text],
                     )
                     .map(|row| row.get(0))
-                    .map_err(failed)
+                    .map_err(failed)?;
+                transaction.commit().map_err(failed)?;
+                Ok(id)
             }
         }
     }
