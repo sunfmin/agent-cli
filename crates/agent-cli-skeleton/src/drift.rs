@@ -2457,6 +2457,39 @@ mod tests {
         }
     }
 
+    /// A gate.sh the tool owns is asked for `truefit check` though the
+    /// skeleton's other files stay generated: only a gate.sh still the
+    /// skeleton's is left to `upgrade`.
+    #[test]
+    fn a_tool_s_own_gate_beside_generated_files_is_asked_for_truefit_check() {
+        let made = crate::plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            crate::Target::Missing,
+            &crate::Home::Own,
+            &Pins::current(),
+        )
+        .unwrap();
+        let mut files = made.files;
+        for file in &mut files {
+            if file.path == "gate.sh" {
+                let (_, body) = generated::state(&file.contents);
+                file.contents = body.replace("truefit check", "truefit contract");
+            }
+        }
+        let fits: Vec<String> = doctor(&Written(&files), &Pins::current(), &Lacking)
+            .into_iter()
+            .filter(|drift| drift.rule == Rule::Fit)
+            .map(|drift| drift.finding)
+            .collect();
+        assert_eq!(
+            fits,
+            ["gate.sh runs truefit, but not `truefit check`, its one step in a gate"]
+        );
+    }
+
     /// A tool that chose no `postgres` but whose manifest takes
     /// agent-cli-runtime's `cluster` runs `tests/postgres.sh` in its tests:
     /// the skeleton's, so a hand copy, unheaded, that is not what the pinned

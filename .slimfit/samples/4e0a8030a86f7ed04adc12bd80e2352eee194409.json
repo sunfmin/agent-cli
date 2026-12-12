@@ -1,0 +1,41 @@
+{
+  "tip": "4e0a8030a86f7ed04adc12bd80e2352eee194409",
+  "from": "f6abeaa7630dd9e2baf87c28579136f9b8bed993",
+  "pool": 17,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:266:36: replace && with || in unfit",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:266:54: delete ! in unfit",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:266:39: delete ! in unfit",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:672:5: replace values -> [(&'static str, String); 10] with [(\"xyzzy\", \"xyzzy\".into()); 10]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli/src/lib.rs:179:5: replace help -> Help with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:253:5: replace unfit -> Vec<Drift> with vec![Default::default()]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:147:5: replace doctor -> Vec<Drift> with vec![]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:266:51: replace && with || in unfit",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
