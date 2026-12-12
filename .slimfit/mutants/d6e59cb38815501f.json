@@ -1,0 +1,7 @@
+{
+  "tree": "e1e5e6984f8f06129129c486a9d212176a83a9c2+d1fba762150c532c",
+  "picker": "codex:01a26ae1-deef-76c0-9531-ff32a80e9ee2:default",
+  "author": "claude-code:c5170b25-2225-55ed-ba18-4fd6d38b68b7:opus",
+  "none": "The tests assert the exact stale-floor finding and cover an equal floor, a newer floor, and an absent guard. The remaining boolean mutations would break the Rust let-chain.",
+  "added_lines": 24
+}

@@ -1,0 +1,37 @@
+{
+  "tip": "e1e5e6984f8f06129129c486a9d212176a83a9c2",
+  "from": "342f3b657536fce9a0fb420d6934bbcd269b7a70",
+  "pool": 15,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:299:5: replace guarded -> Option<&str> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:279:31: replace < with > in unfit",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:254:5: replace unfit -> Vec<Drift> with vec![Default::default()]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:279:31: replace < with <= in unfit",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:277:13: replace && with || in unfit",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:307:5: replace version -> [u32; 3] with [0; 3]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:279:31: replace < with == in unfit",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

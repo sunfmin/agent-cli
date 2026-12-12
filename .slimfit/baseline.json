@@ -1,552 +1,558 @@
 {
-  "suites": {
-    "rust": {
-      "prod_lines": 15572,
-      "test_lines": 18082,
-      "tests": 408,
-      "failures": 0,
-      "test_seconds": 1.341,
-      "covered_lines": 9562,
-      "uncovered_lines": 27
-    }
-  },
-  "loosened": [],
   "kept": [
     {
-      "suite": "rust",
-      "test": "agent-cli::binary::version_answers_the_stamped_version",
       "hash": "3e5d1fcfd92a9171",
-      "reason": "No assertion of it maps to help_answers_the_index_naming_every_topic: it checks --version and -V, which that test never runs. A merge saves no setup (each assertion is its own run of the binary) and would hide whether help or version broke."
+      "reason": "No assertion of it maps to help_answers_the_index_naming_every_topic: it checks --version and -V, which that test never runs. A merge saves no setup (each assertion is its own run of the binary) and would hide whether help or version broke.",
+      "suite": "rust",
+      "test": "agent-cli::binary::version_answers_the_stamped_version"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli::binary::add_answers_a_diff_for_each_file_the_tool_owns",
       "hash": "2b0f3f95ac183d8c",
-      "reason": "It checks the diff beside each finding: the same with --dry-run, and applied, what new --with writes. add_writes_what_new_with_writes_and_never_the_tool_s_own checks no diff. The setups conflict: this one adds serve to a tool with db whose files are as new wrote them but the header, that one adds jobs to a bare tool, bringing db, with a file edited; add takes one capability."
+      "reason": "It checks the diff beside each finding: the same with --dry-run, and applied, what new --with writes. add_writes_what_new_with_writes_and_never_the_tool_s_own checks no diff. The setups conflict: this one adds serve to a tool with db whose files are as new wrote them but the header, that one adds jobs to a bare tool, bringing db, with a file edited; add takes one capability.",
+      "suite": "rust",
+      "test": "agent-cli::binary::add_answers_a_diff_for_each_file_the_tool_owns"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli::binary::add_support_to_session_and_operators_writes_what_new_with_support_writes",
       "hash": "4f80414bdffc3e3c",
-      "reason": "It checks that add support to a tool with session and operators writes the tree new --with support writes; the postgres tests compare no tree and choose none of these capabilities. No tool is shared, so a merge saves no run and would hide which capability's add broke."
+      "reason": "It checks that add support to a tool with session and operators writes the tree new --with support writes; the postgres tests compare no tree and choose none of these capabilities. No tool is shared, so a merge saves no run and would hide which capability's add broke.",
+      "suite": "rust",
+      "test": "agent-cli::binary::add_support_to_session_and_operators_writes_what_new_with_support_writes"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli::binary::help_serve_names_the_skeleton_s_features_for_a_tool_made_by_hand",
       "hash": "96f60b92f691ef18",
-      "reason": "It holds help serve to the skeleton's templates: the features, the refusal to build with no transport and the local call. the_skill_is_what_the_binary_writes compares help all with the committed skill, which agrees with itself when the templates move. A merge saves one 10 ms run and would hide which of the two drifted."
+      "reason": "It holds help serve to the skeleton's templates: the features, the refusal to build with no transport and the local call. the_skill_is_what_the_binary_writes compares help all with the committed skill, which agrees with itself when the templates move. A merge saves one 10 ms run and would hide which of the two drifted.",
+      "suite": "rust",
+      "test": "agent-cli::binary::help_serve_names_the_skeleton_s_features_for_a_tool_made_by_hand"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli::binary::an_unknown_argument_is_one_json_error",
       "hash": "751d860631c8face",
-      "reason": "It checks that an argument the parser does not know is one JSON error naming it, with exit 1; a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40 passes only arguments the parser takes and checks only whether a name is refused. No setup is shared: each case is its own run of the binary."
+      "reason": "It checks that an argument the parser does not know is one JSON error naming it, with exit 1; a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40 passes only arguments the parser takes and checks only whether a name is refused. No setup is shared: each case is its own run of the binary.",
+      "suite": "rust",
+      "test": "agent-cli::binary::an_unknown_argument_is_one_json_error"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::tool::a_large_stdin_streams_through_in_bounded_memory",
       "hash": "3a3af12a7c036b8a",
-      "reason": "asserts the peak memory of the stream's processes stays under 32 MiB with 128 MiB through, here and served; its other asserts only the bytes printed"
+      "reason": "asserts the peak memory of the stream's processes stays under 32 MiB with 128 MiB through, here and served; its other asserts only the bytes printed",
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::a_large_stdin_streams_through_in_bounded_memory"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::tool::a_job_queued_answers_queued_however_soon_it_ends",
       "hash": "942b75cd8931d289",
-      "reason": "asserts over 30 rounds a job submitted answers queued with no started time, however soon the runner ends it, a race its other never runs"
+      "reason": "asserts over 30 rounds a job submitted answers queued with no started time, however soon the runner ends it, a race its other never runs",
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::a_job_queued_answers_queued_however_soon_it_ends"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::tool::a_file_over_the_limit_is_refused_here_and_through_the_client",
       "hash": "91d72428ff20ac33",
-      "reason": "asserts too_large here and through the client alike, and a file at the limit taken; its other sends a file within it, never refused"
+      "reason": "asserts too_large here and through the client alike, and a file at the limit taken; its other sends a file within it, never refused",
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::a_file_over_the_limit_is_refused_here_and_through_the_client"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::tool::a_body_s_files_are_bounded_together_apart_from_each_file_s_limit",
       "hash": "0f90b0e36fa6e0db",
-      "reason": "asserts the bound on a body's files together, apart from each one's; its other sends one file within its limit"
+      "reason": "asserts the bound on a body's files together, apart from each one's; its other sends one file within its limit",
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::a_body_s_files_are_bounded_together_apart_from_each_file_s_limit"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::tool::a_stream_answers_its_client_while_the_client_still_sends",
       "hash": "5978b6acff6fee3c",
-      "reason": "asserts over 20 rounds the client reads the whole answer while it still sends unread stdin, a reset race its other never runs"
+      "reason": "asserts over 20 rounds the client reads the whole answer while it still sends unread stdin, a reset race its other never runs",
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::a_stream_answers_its_client_while_the_client_still_sends"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::tool::a_reader_closing_early_ends_quietly",
       "hash": "1005a7b6d1a9c8a7",
-      "reason": "asserts a stream whose reader closed stdout ends with exit 2 and nothing on stderr, and the server goes on; its other has a stdin that never ends and a reader that reads all"
+      "reason": "asserts a stream whose reader closed stdout ends with exit 2 and nothing on stderr, and the server goes on; its other has a stdin that never ends and a reader that reads all",
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::a_reader_closing_early_ends_quietly"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::tool::sent_sigterm_a_server_ends_within_its_drain_bound_a_request_that_does_not",
       "hash": "06a2be300c548e09",
-      "reason": "asserts the server ends within its drain bound, not before 300 ms, and the request is answered unreachable; its other asserts a request that ends in time is answered"
+      "reason": "asserts the server ends within its drain bound, not before 300 ms, and the request is answered unreachable; its other asserts a request that ends in time is answered",
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::sent_sigterm_a_server_ends_within_its_drain_bound_a_request_that_does_not"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::tool::sent_sigterm_a_server_answers_what_it_is_answering_refuses_the_next_and_ends",
       "hash": "8d7a44b3e4d03b63",
-      "reason": "asserts a server sent SIGTERM refuses new connections, answers the request it holds, then exits 0; its other never signals a server"
+      "reason": "asserts a server sent SIGTERM refuses new connections, answers the request it holds, then exits 0; its other never signals a server",
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::sent_sigterm_a_server_answers_what_it_is_answering_refuses_the_next_and_ends"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::tool::help_api_lists_a_path_per_command_from_clap_s_tree",
       "hash": "aec240176530fc5a",
-      "reason": "asserts help api's whole text, each path's line and stream mark; its other asserts only the set of paths the OpenAPI document has"
+      "reason": "asserts help api's whole text, each path's line and stream mark; its other asserts only the set of paths the OpenAPI document has",
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::help_api_lists_a_path_per_command_from_clap_s_tree"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::postgres::a_write_killed_in_its_transaction_leaves_nothing_and_one_that_committed_all",
       "hash": "218582411bd4f2ce",
-      "reason": "asserts a write killed mid-transaction leaves no row and a whole one all 100; its other asserts a server's readiness follows its store"
+      "reason": "asserts a write killed mid-transaction leaves no row and a whole one all 100; its other asserts a server's readiness follows its store",
+      "suite": "rust",
+      "test": "agent-cli-runtime::postgres::a_write_killed_in_its_transaction_leaves_nothing_and_one_that_committed_all"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::postgres::the_first_open_makes_and_migrates_the_store_and_the_next_writes_nothing",
       "hash": "304280fa050fd082",
-      "reason": "asserts the whole export of a fresh store, every runtime table and version row, and that a second open writes nothing; its other asserts many processes migrate once, on other steps, which folding in would change"
+      "reason": "asserts the whole export of a fresh store, every runtime table and version row, and that a second open writes nothing; its other asserts many processes migrate once, on other steps, which folding in would change",
+      "suite": "rust",
+      "test": "agent-cli-runtime::postgres::the_first_open_makes_and_migrates_the_store_and_the_next_writes_nothing"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::align::tests::a_manifest_with_a_pin_set_by_hand_stays_the_skeleton_s",
       "hash": "30973d5fa019ea85",
-      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_manifest_with_a_pin_set_by_hand_stays_the_skeleton_s"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::align::tests::the_skeleton_s_root_gives_only_what_a_member_takes",
       "hash": "79fda32b3956c857",
-      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::the_skeleton_s_root_gives_only_what_a_member_takes"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::align::tests::upgrade_answers_each_file_doctor_calls_edited",
       "hash": "101ce2f78a31bfc6",
-      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::upgrade_answers_each_file_doctor_calls_edited"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::align::tests::a_diff_that_takes_from_the_workspace_is_followed_by_upgrade",
       "hash": "b63503065f18dd2b",
-      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_diff_that_takes_from_the_workspace_is_followed_by_upgrade"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::align::tests::the_skeleton_s_manifest_at_older_pins_under_a_stale_hash_is_upgraded",
       "hash": "a13eeda20c9b4ad9",
-      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::the_skeleton_s_manifest_at_older_pins_under_a_stale_hash_is_upgraded"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::align::tests::a_workspace_dependency_the_tool_s_own_root_lacks_is_a_finding_naming_its_line",
       "hash": "9369dafc9d0d0410",
-      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_workspace_dependency_the_tool_s_own_root_lacks_is_a_finding_naming_its_line"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::align::tests::a_dependency_the_skeleton_s_manifest_drops_that_an_own_source_uses_is_a_finding",
       "hash": "7a7a20b9aa1441a1",
-      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_dependency_the_skeleton_s_manifest_drops_that_an_own_source_uses_is_a_finding"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::align::tests::a_raise_that_changes_nothing_the_tool_has_is_no_finding_and_no_write",
       "hash": "a0b09790b4f8f27a",
-      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_raise_that_changes_nothing_the_tool_has_is_no_finding_and_no_write"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::align::tests::an_own_file_of_an_older_skeleton_is_a_finding_only_where_this_one_changes_it",
       "hash": "9b2bd1fad637d743",
-      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::an_own_file_of_an_older_skeleton_is_a_finding_only_where_this_one_changes_it"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::align::tests::the_skeleton_s_current_manifest_under_a_stale_hash_is_current_for_both",
       "hash": "439b5f9d0b0486f7",
-      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::the_skeleton_s_current_manifest_under_a_stale_hash_is_current_for_both"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::drift::tests::the_skeleton_s_release_and_gate_keep_the_release_rule",
       "hash": "8544a8ad0cd0d421",
-      "reason": "beyond no drift, asserts the finding of a release.sh the tool made its own and none once gate.sh and release.sh are owned; the handle rule's test asserts none of it"
+      "reason": "beyond no drift, asserts the finding of a release.sh the tool made its own and none once gate.sh and release.sh are owned; the handle rule's test asserts none of it",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::the_skeleton_s_release_and_gate_keep_the_release_rule"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::drift::tests::a_tool_taking_the_runtime_s_cluster_keeps_tests_postgres_sh_at_its_pin",
       "hash": "c41163de12e0563e",
-      "reason": "asserts the drift of a hand copy of tests/postgres.sh and upgrade writing it headed; its other asserts a file losing its header"
+      "reason": "asserts the drift of a hand copy of tests/postgres.sh and upgrade writing it headed; its other asserts a file losing its header",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_tool_taking_the_runtime_s_cluster_keeps_tests_postgres_sh_at_its_pin"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::drift::tests::a_binary_crate_that_holds_the_effect_code_is_drift_unless_departed",
       "hash": "4690403b62780da5",
-      "reason": "asserts the crates rule's finding and its departure; its other asserts how a hand-made tool is named"
+      "reason": "asserts the crates rule's finding and its departure; its other asserts how a hand-made tool is named",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_binary_crate_that_holds_the_effect_code_is_drift_unless_departed"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::drift::tests::a_wipe_of_the_store_s_wiped_tables_is_no_write_of_changes",
       "hash": "3881206dc5062d34",
-      "reason": "asserts a wipe of the wiped tables is no write and a hand-named delete is; its other asserts a schema migration, another exemption"
+      "reason": "asserts a wipe of the wiped tables is no write and a hand-named delete is; its other asserts a schema migration, another exemption",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_wipe_of_the_store_s_wiped_tables_is_no_write_of_changes"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::drift::tests::json_parsed_from_stdin_but_through_the_reader_is_drift_unless_departed",
       "hash": "cb150b4193966719",
-      "reason": "asserts the compose rule on stdin JSON; its other asserts the remote_shell rule"
+      "reason": "asserts the compose rule on stdin JSON; its other asserts the remote_shell rule",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::json_parsed_from_stdin_but_through_the_reader_is_drift_unless_departed"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::drift::tests::a_typed_request_is_named_request_and_derives_deserialize",
       "hash": "dd718c41962eef8c",
-      "reason": "asserts typed_request on names a longer one and no Deserialize; its other asserts a pure crate's refinements, none of these"
+      "reason": "asserts typed_request on names a longer one and no Deserialize; its other asserts a pure crate's refinements, none of these",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_typed_request_is_named_request_and_derives_deserialize"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::postgres::a_store_opened_from_many_processes_at_once_is_migrated_once",
       "hash": "71de63d53cf6bbb6",
-      "reason": "No assertion maps onto the other test's: it checks that a store opened by many processes at once is migrated once, on a store no step has touched; folding it in would open that store already migrated by the other's steps."
+      "reason": "No assertion maps onto the other test's: it checks that a store opened by many processes at once is migrated once, on a store no step has touched; folding it in would open that store already migrated by the other's steps.",
+      "suite": "rust",
+      "test": "agent-cli-runtime::postgres::a_store_opened_from_many_processes_at_once_is_migrated_once"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::postgres::export_answers_other_kinds_of_value_and_no_row_of_a_dry_run",
       "hash": "2a560efc239f9b20",
-      "reason": "No assertion maps: it checks how export writes other Postgres types and that a rolled-back write leaves no row; the other checks a failing step. Its tables on the failing test's store would change what that one's version check reads."
+      "reason": "No assertion maps: it checks how export writes other Postgres types and that a rolled-back write leaves no row; the other checks a failing step. Its tables on the failing test's store would change what that one's version check reads.",
+      "suite": "rust",
+      "test": "agent-cli-runtime::postgres::export_answers_other_kinds_of_value_and_no_row_of_a_dry_run"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::postgres::a_step_that_fails_leaves_the_store_at_the_step_before",
       "hash": "b5cb20f51b94d24d",
-      "reason": "No assertion maps: it checks that a failing step leaves the store at the step before, which needs a store at version 0; on the many-processes test's store that one's two steps are already run."
+      "reason": "No assertion maps: it checks that a failing step leaves the store at the step before, which needs a store at version 0; on the many-processes test's store that one's two steps are already run.",
+      "suite": "rust",
+      "test": "agent-cli-runtime::postgres::a_step_that_fails_leaves_the_store_at_the_step_before"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli::binary::postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script_and_cap",
       "hash": "fa193db83e114aca",
-      "reason": "No assertion maps onto add_support_to_session_and_operators...: it checks the postgres script, its mode, the nextest cap and doctor/upgrade of that cap, on a tool --with jobs,postgres; the other compares add support with new --with support, a tool with no postgres."
+      "reason": "No assertion maps onto add_support_to_session_and_operators...: it checks the postgres script, its mode, the nextest cap and doctor/upgrade of that cap, on a tool --with jobs,postgres; the other compares add support with new --with support, a tool with no postgres.",
+      "suite": "rust",
+      "test": "agent-cli::binary::postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script_and_cap"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli::binary::new_names_the_tools_slimfit_s_doctor_finds_missing",
       "hash": "286e73cc353f2ba7",
-      "reason": "Its setup conflicts with new_names_every_program_the_gate_needs...: here slimfit is on PATH and its doctor answers lacking tools (cargo-llvm-cov), there slimfit is missing; one PATH cannot be both, and each asserts what only its PATH makes true."
+      "reason": "Its setup conflicts with new_names_every_program_the_gate_needs...: here slimfit is on PATH and its doctor answers lacking tools (cargo-llvm-cov), there slimfit is missing; one PATH cannot be both, and each asserts what only its PATH makes true.",
+      "suite": "rust",
+      "test": "agent-cli::binary::new_names_the_tools_slimfit_s_doctor_finds_missing"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::changes::on_postgres_a_reader_from_before_two_writes_in_flight_sees_both_once",
       "hash": "1a3c562237e5afe0",
-      "reason": "No assertion maps onto the write-appends test: this one checks that a reader from before two concurrent writes sees both once, the second blocked on the first's lock; merging the two into one test would hide which of the two behaviours of the changes table failed."
+      "reason": "No assertion maps onto the write-appends test: this one checks that a reader from before two concurrent writes sees both once, the second blocked on the first's lock; merging the two into one test would hide which of the two behaviours of the changes table failed.",
+      "suite": "rust",
+      "test": "agent-cli-runtime::changes::on_postgres_a_reader_from_before_two_writes_in_flight_sees_both_once"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::changes::every_store_migrates_the_table_of_changes",
       "hash": "5f31d699d192993f",
-      "reason": "Its assertions (a new SQLite store has an empty changes table and cursor 0) are in no test of store.rs, whose threads test opens a store with steps of its own and checks only them; 9 ms is not worth mixing changes into the store's concurrency test."
+      "reason": "Its assertions (a new SQLite store has an empty changes table and cursor 0) are in no test of store.rs, whose threads test opens a store with steps of its own and checks only them; 9 ms is not worth mixing changes into the store's concurrency test.",
+      "suite": "rust",
+      "test": "agent-cli-runtime::changes::every_store_migrates_the_table_of_changes"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::drift::tests::the_skeleton_new_writes_keeps_the_state_handle_and_crates_rules",
       "hash": "b65d97329924ac0c",
-      "reason": "No assertion maps: it checks that doctor finds no state, handle or crates drift in what new writes; the binary test only runs rustfmt on the same plans, asserting formatting, in another crate."
+      "reason": "No assertion maps: it checks that doctor finds no state, handle or crates drift in what new writes; the binary test only runs rustfmt on the same plans, asserting formatting, in another crate.",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::the_skeleton_new_writes_keeps_the_state_handle_and_crates_rules"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::tool::a_file_reaches_handle_the_same_here_through_the_client_and_through_curl",
       "hash": "66be60323c0a6d5b",
-      "reason": "No assertion maps onto the album bounds test: it checks that one file reaches handle the same locally, through the client and through curl; the other checks the body's bounds on a server alone. A merge would hide which failed."
+      "reason": "No assertion maps onto the album bounds test: it checks that one file reaches handle the same locally, through the client and through curl; the other checks the body's bounds on a server alone. A merge would hide which failed.",
+      "suite": "rust",
+      "test": "agent-cli-runtime::tool::a_file_reaches_handle_the_same_here_through_the_client_and_through_curl"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli::binary::the_skeleton_is_formatted_for_the_shortest_and_the_longest_name",
       "hash": "6bf61f186795ed9b",
-      "reason": "It asserts the skeleton's Rust is rustfmt-clean for every name length and capability set; the served-gate test asserts only where the gate runs its binary, none of that"
+      "reason": "It asserts the skeleton's Rust is rustfmt-clean for every name length and capability set; the served-gate test asserts only where the gate runs its binary, none of that",
+      "suite": "rust",
+      "test": "agent-cli::binary::the_skeleton_is_formatted_for_the_shortest_and_the_longest_name"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::openapi::notes_openapi_is_an_openapi_3_1_document_and_a_broken_one_is_not",
       "hash": "92978999d1a76fc1",
-      "reason": "It validates notes' document against OAS 3.1 and a broken one fails; the multipart test validates nothing"
+      "reason": "It validates notes' document against OAS 3.1 and a broken one fails; the multipart test validates nothing",
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::notes_openapi_is_an_openapi_3_1_document_and_a_broken_one_is_not"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::openapi::no_property_or_item_is_a_boolean_schema_a_client_generator_refuses",
       "hash": "83bd937aa006cf03",
-      "reason": "It asserts no boolean schema and {} for any-value fields of an exported answer; the multipart test asserts none of it"
+      "reason": "It asserts no boolean schema and {} for any-value fields of an exported answer; the multipart test asserts none of it",
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::no_property_or_item_is_a_boolean_schema_a_client_generator_refuses"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::openapi::a_write_s_undo_is_an_array_or_null_with_no_null_branch_a_client_generator_drops",
       "hash": "065db314123e1646",
-      "reason": "It asserts undo's schema admits an array or null and nothing else, with no null branch; the multipart test asserts none of it"
+      "reason": "It asserts undo's schema admits an array or null and nothing else, with no null branch; the multipart test asserts none of it",
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::a_write_s_undo_is_an_array_or_null_with_no_null_branch_a_client_generator_drops"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::openapi::openapi_has_each_path_help_api_lists_and_no_other",
       "hash": "fac29dfb3455550b",
-      "reason": "It asserts the document's paths are exactly help api's list, with their operationIds; the refusal-codes test asserts only codes"
+      "reason": "It asserts the document's paths are exactly help api's list, with their operationIds; the refusal-codes test asserts only codes",
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::openapi_has_each_path_help_api_lists_and_no_other"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::openapi::a_command_with_a_file_parameter_takes_multipart_the_request_and_the_file",
       "hash": "cca2e04b651730af",
-      "reason": "It asserts a file command's multipart body, required parts and encoding; the operation test asserts only JSON bodies"
+      "reason": "It asserts a file command's multipart body, required parts and encoding; the operation test asserts only JSON bodies",
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::a_command_with_a_file_parameter_takes_multipart_the_request_and_the_file"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::openapi::each_operation_takes_its_command_s_request_and_answers_the_answer_or_a_refusal",
       "hash": "c5458b1edbd7696c",
-      "reason": "It asserts each operation's body, responses, summary and unique body refs; the refusal-codes test asserts only codes"
+      "reason": "It asserts each operation's body, responses, summary and unique body refs; the refusal-codes test asserts only codes",
+      "suite": "rust",
+      "test": "agent-cli-runtime::openapi::each_operation_takes_its_command_s_request_and_answers_the_answer_or_a_refusal"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::operators::a_role_too_low_is_refused_naming_the_role_and_every_write_is_one_audit_row",
       "hash": "c15bc65523680b57",
-      "reason": "It asserts role_needed, no_credential, bad_credential and one audit row per write; the model test asserts only model_not_allowed"
+      "reason": "It asserts role_needed, no_credential, bad_credential and one audit row per write; the model test asserts only model_not_allowed",
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::a_role_too_low_is_refused_naming_the_role_and_every_write_is_one_audit_row"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::operators::personal_fields_are_masked_unless_a_role_that_may_reveals_them_and_each_reveal_is_audited",
       "hash": "059a74f5ab523205",
-      "reason": "It asserts masking, reveal by role, reveal_forbidden and the reveal's audit row; the model test asserts none of it"
+      "reason": "It asserts masking, reveal by role, reveal_forbidden and the reveal's audit row; the model test asserts none of it",
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::personal_fields_are_masked_unless_a_role_that_may_reveals_them_and_each_reveal_is_audited"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::operators::a_client_driven_by_a_model_the_server_does_not_list_is_refused",
       "hash": "a51d236a5c0dd8c1",
-      "reason": "It asserts model_not_allowed for an unlisted or undeclared model, served and local; the session test asserts nothing of models"
+      "reason": "It asserts model_not_allowed for an unlisted or undeclared model, served and local; the session test asserts nothing of models",
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::a_client_driven_by_a_model_the_server_does_not_list_is_refused"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::operators::a_plan_is_confirmable_for_five_minutes_unless_the_tool_says",
       "hash": "a2335607690f085d",
-      "reason": "It asserts a plan's default lifetime, five minutes; the expired test asserts a 1 ms plan is refused, not the default"
+      "reason": "It asserts a plan's default lifetime, five minutes; the expired test asserts a 1 ms plan is refused, not the default",
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::a_plan_is_confirmable_for_five_minutes_unless_the_tool_says"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::operators::the_audit_refuses_every_update_and_delete",
       "hash": "36a9230e91a13ebe",
-      "reason": "It asserts the audit table's trigger refuses UPDATE and DELETE; the file-audit test asserts only a request's summary"
+      "reason": "It asserts the audit table's trigger refuses UPDATE and DELETE; the file-audit test asserts only a request's summary",
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::the_audit_refuses_every_update_and_delete"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::tests::only_a_tool_with_serve_or_a_store_has_schemars",
       "hash": "9c8fece806d8b88a",
-      "reason": "It asserts schemars appears only with serve or a store; the diff test asserts only that diffs apply"
+      "reason": "It asserts schemars appears only with serve or a store; the diff test asserts only that diffs apply",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::tests::only_a_tool_with_serve_or_a_store_has_schemars"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::tests::session_and_operators_bring_serve_and_a_store",
       "hash": "b89eac3e7f5de79c",
-      "reason": "It asserts the capabilities session, operators and support bring, in order; the schemars test asserts none"
+      "reason": "It asserts the capabilities session, operators and support bring, in order; the schemars test asserts none",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::tests::session_and_operators_bring_serve_and_a_store"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::tests::the_version_file_names_this_skeleton",
       "hash": "2db74e957d7428cf",
-      "reason": "It asserts VERSION_FILE's path and that skeleton_of reads this file's VERSION; the upgrade test asserts a seed's diff"
+      "reason": "It asserts VERSION_FILE's path and that skeleton_of reads this file's VERSION; the upgrade test asserts a seed's diff",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::tests::the_version_file_names_this_skeleton"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::store::a_store_not_yet_made_opened_from_many_threads_at_once_is_made_once",
       "hash": "8d30afb94afc7244",
-      "reason": "It asserts a store opened from many threads at once is migrated once; the export test opens it once"
+      "reason": "It asserts a store opened from many threads at once is migrated once; the export test opens it once",
+      "suite": "rust",
+      "test": "agent-cli-runtime::store::a_store_not_yet_made_opened_from_many_threads_at_once_is_made_once"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::store::a_step_that_fails_leaves_the_store_at_the_step_before",
       "hash": "b7ed7055d7a00473",
-      "reason": "It asserts SQLite rolls a failed step back; the Postgres export test asserts nothing of steps, on another store"
+      "reason": "It asserts SQLite rolls a failed step back; the Postgres export test asserts nothing of steps, on another store",
+      "suite": "rust",
+      "test": "agent-cli-runtime::store::a_step_that_fails_leaves_the_store_at_the_step_before"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::store::export_writes_each_kind_of_value_as_json",
       "hash": "31046cb03431e26d",
-      "reason": "SQLite's export spec, version 1 included, run without a cluster; the Postgres test compares to it but needs a cluster and asserts no version"
+      "reason": "SQLite's export spec, version 1 included, run without a cluster; the Postgres test compares to it but needs a cluster and asserts no version",
+      "suite": "rust",
+      "test": "agent-cli-runtime::store::export_writes_each_kind_of_value_as_json"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-runtime::store::a_store_that_cannot_be_opened_is_refused",
       "hash": "32111aa8a9b2e578",
-      "reason": "It asserts Store::open refuses a path it cannot open; ready_only asserts /readyz after the store breaks"
+      "reason": "It asserts Store::open refuses a path it cannot open; ready_only asserts /readyz after the store breaks",
+      "suite": "rust",
+      "test": "agent-cli-runtime::store::a_store_that_cannot_be_opened_is_refused"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli::binary::the_skeleton_is_formatted_for_the_shortest_and_the_longest_name",
-      "kind": "slow-test",
       "hash": "6bf61f186795ed9b",
+      "kind": "slow-test",
+      "reason": "Its time is real rustfmt over every distinct generated Rust file (2 names x 56 capability sets), already one rustfmt per core; checking each distinct text once measured 6.4s CPU vs 6.2s, as nearly every case's files differ",
       "seconds": 10.93,
+      "suite": "rust",
       "suite_seconds": 102.207,
-      "reason": "Its time is real rustfmt over every distinct generated Rust file (2 names x 56 capability sets), already one rustfmt per core; checking each distinct text once measured 6.4s CPU vs 6.2s, as nearly every case's files differ"
+      "test": "agent-cli::binary::the_skeleton_is_formatted_for_the_shortest_and_the_longest_name"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::drift::tests::a_release_sh_lacking_a_mode_or_a_gate_lacking_its_check_is_drift_unless_departed",
       "hash": "925095ad91ecb0ee",
-      "reason": "It checks release.sh's mode arms (none, check missing, comments and echoed words are no arm), the gate's check (a comment naming it, other modes starting with check, each ending) and the departure; the macOS-alone test checks only release = \"macos\" asking no check. Both are pure calls on fixtures of their own: no setup to pay once."
+      "reason": "It checks release.sh's mode arms (none, check missing, comments and echoed words are no arm), the gate's check (a comment naming it, other modes starting with check, each ending) and the departure; the macOS-alone test checks only release = \"macos\" asking no check. Both are pure calls on fixtures of their own: no setup to pay once.",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_release_sh_lacking_a_mode_or_a_gate_lacking_its_check_is_drift_unless_departed"
     },
     {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::drift::model::tests::a_new_tool_declaring_a_model_runs_it_in_the_skeleton_s_gate_sh",
       "hash": "0fc98ec236367efa",
-      "reason": "It checks doctor's model and edited rules on a fresh tool that declares a model; the align test it overlaps checks align's newer_skeleton refusal. They share only the plan() fixture, each changing a different file of it and asking a different module: folding them would mix two modules' checks for no setup saved."
+      "reason": "It checks doctor's model and edited rules on a fresh tool that declares a model; the align test it overlaps checks align's newer_skeleton refusal. They share only the plan() fixture, each changing a different file of it and asking a different module: folding them would mix two modules' checks for no setup saved.",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::model::tests::a_new_tool_declaring_a_model_runs_it_in_the_skeleton_s_gate_sh"
+    },
+    {
+      "hash": "3cff70f2141aa8de",
+      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name",
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_current_skeleton_s_file_without_its_header_is_the_tool_s_own"
     }
   ],
   "kept_files": [
     {
-      "suite": "rust",
-      "file": "crates/agent-cli-skeleton/src/drift.rs",
-      "prod_lines": 1151,
       "commits_90d": 87,
       "commits_total": 87,
-      "reason": "deep already: one entry, doctor(tree, pins, history) -> Vec<Drift>, and tasks(drifts), over private rules, each a function its tests reach only through doctor; 1151 prod lines because each rule agent-cli's help states is one there, and its churn is rules added. The store's changes rule already went to drift/changes.rs; splitting the rest one module per rule would add a seam per rule with no second implementation"
+      "file": "crates/agent-cli-skeleton/src/drift.rs",
+      "prod_lines": 1151,
+      "reason": "deep already: one entry, doctor(tree, pins, history) -> Vec<Drift>, and tasks(drifts), over private rules, each a function its tests reach only through doctor; 1151 prod lines because each rule agent-cli's help states is one there, and its churn is rules added. The store's changes rule already went to drift/changes.rs; splitting the rest one module per rule would add a seam per rule with no second implementation",
+      "suite": "rust"
     },
     {
-      "suite": "rust",
-      "file": "crates/agent-cli-skeleton/src/lib.rs",
-      "prod_lines": 692,
       "commits_90d": 46,
       "commits_total": 46,
-      "reason": "deep already: plan() is the one call new and add make, behind it the templates, sections and pins; the rest is the small types its callers name (Pins, Target, Home, File, Plan, Finding). Its churn is capabilities added to the skeleton, each through plan; nothing passes through"
+      "file": "crates/agent-cli-skeleton/src/lib.rs",
+      "prod_lines": 692,
+      "reason": "deep already: plan() is the one call new and add make, behind it the templates, sections and pins; the rest is the small types its callers name (Pins, Target, Home, File, Plan, Finding). Its churn is capabilities added to the skeleton, each through plan; nothing passes through",
+      "suite": "rust"
     },
     {
-      "suite": "rust",
-      "file": "crates/agent-cli-runtime-pure/src/lib.rs",
-      "prod_lines": 710,
       "commits_90d": 24,
       "commits_total": 24,
-      "reason": "the runtime's pure decisions, each a function the effect crate asks and Flux checks, already split by subject into changes, operator, personal, session and support; what is left (paths, store, listen, routes, jobs' statuses and refusals with their fixes) is each a small decision with no state to hide behind a deeper interface"
+      "file": "crates/agent-cli-runtime-pure/src/lib.rs",
+      "prod_lines": 710,
+      "reason": "the runtime's pure decisions, each a function the effect crate asks and Flux checks, already split by subject into changes, operator, personal, session and support; what is left (paths, store, listen, routes, jobs' statuses and refusals with their fixes) is each a small decision with no state to hide behind a deeper interface",
+      "suite": "rust"
     },
     {
-      "suite": "rust",
+      "commits_90d": 22,
+      "commits_total": 22,
       "file": "crates/agent-cli-runtime/src/serve.rs",
       "prod_lines": 729,
-      "commits_90d": 22,
-      "commits_total": 22,
-      "reason": "Deep enough: its interface is Server (serve, guarded, run_as, run_streams), call and Api, behind which sit HTTP framing, draining, auth, logging and the OpenAPI document; its parts already live in serve/ (bodies, guarded, http, pages). The churn is features added through that interface (files, operators, sessions, streams), not a leak."
+      "reason": "Deep enough: its interface is Server (serve, guarded, run_as, run_streams), call and Api, behind which sit HTTP framing, draining, auth, logging and the OpenAPI document; its parts already live in serve/ (bodies, guarded, http, pages). The churn is features added through that interface (files, operators, sessions, streams), not a leak.",
+      "suite": "rust"
     },
     {
-      "suite": "rust",
-      "file": "crates/agent-cli/src/lib.rs",
-      "prod_lines": 357,
       "commits_90d": 44,
       "commits_total": 44,
-      "reason": "The thin effect crate as agent-cli's rules shape it: the clap command tree and its docs, one run parsing into a Request, one handle, and disk I/O; every decision is in agent-cli-skeleton. The churn is new commands and flags, each of which belongs here."
+      "file": "crates/agent-cli/src/lib.rs",
+      "prod_lines": 357,
+      "reason": "The thin effect crate as agent-cli's rules shape it: the clap command tree and its docs, one run parsing into a Request, one handle, and disk I/O; every decision is in agent-cli-skeleton. The churn is new commands and flags, each of which belongs here.",
+      "suite": "rust"
     },
     {
-      "suite": "rust",
-      "file": "crates/agent-cli-skeleton/src/align.rs",
-      "prod_lines": 386,
       "commits_90d": 37,
       "commits_total": 37,
-      "reason": "Deep: one pub fn, align (upgrade and add), hides surveying every skeleton file by content against older templates, pins and the root's inherited dependencies; tool, described and survey are shared with doctor in drift.rs, the one reading of a tool's files. The churn is skeleton rules added, each meant to live here."
+      "file": "crates/agent-cli-skeleton/src/align.rs",
+      "prod_lines": 386,
+      "reason": "Deep: one pub fn, align (upgrade and add), hides surveying every skeleton file by content against older templates, pins and the root's inherited dependencies; tool, described and survey are shared with doctor in drift.rs, the one reading of a tool's files. The churn is skeleton rules added, each meant to live here.",
+      "suite": "rust"
     },
     {
-      "suite": "rust",
-      "file": "crates/agent-cli-skeleton/templates/binary/src/lib.rs",
-      "prod_lines": 433,
       "commits_90d": 22,
       "commits_total": 22,
-      "reason": "The generated tool's binary crate, laid out as the agent-cli skill fixes it (parse, carry to handle, print); its size and churn are capability sections, and reshaping it changes every tool's upgrade diff"
+      "file": "crates/agent-cli-skeleton/templates/binary/src/lib.rs",
+      "prod_lines": 433,
+      "reason": "The generated tool's binary crate, laid out as the agent-cli skill fixes it (parse, carry to handle, print); its size and churn are capability sections, and reshaping it changes every tool's upgrade diff",
+      "suite": "rust"
     },
     {
-      "suite": "rust",
+      "commits_90d": 18,
+      "commits_total": 18,
       "file": "crates/agent-cli-skeleton/templates/service/src/lib.rs",
       "prod_lines": 464,
-      "commits_90d": 18,
-      "commits_total": 18,
-      "reason": "The generated tool's effect crate: one handle behind which each capability's section sits; its size and churn are those sections, and reshaping it changes every tool's upgrade diff"
+      "reason": "The generated tool's effect crate: one handle behind which each capability's section sits; its size and churn are those sections, and reshaping it changes every tool's upgrade diff",
+      "suite": "rust"
     },
     {
-      "suite": "rust",
-      "file": "crates/agent-help/src/manual.rs",
-      "prod_lines": 553,
       "commits_90d": 12,
       "commits_total": 12,
-      "reason": "Help is deep already: 9 small methods over the manual's rendering; faults and Markdown were split out in agent-cli#18, and what is left is one concept"
+      "file": "crates/agent-help/src/manual.rs",
+      "prod_lines": 553,
+      "reason": "Help is deep already: 9 small methods over the manual's rendering; faults and Markdown were split out in agent-cli#18, and what is left is one concept",
+      "suite": "rust"
     },
     {
-      "suite": "rust",
-      "file": "crates/agent-cli-skeleton/templates/core/src/lib.rs",
-      "prod_lines": 359,
       "commits_90d": 18,
       "commits_total": 18,
-      "reason": "The tool's pure core as the skeleton writes it: Request, Answer, Refusal and the exit code and status derived once. Its churn is each capability adding its own section (a variant, a From, a use), which is where a capability must show in the tool's types; the runtime holds each capability's behaviour behind its command and Reply, so nothing here passes through."
+      "file": "crates/agent-cli-skeleton/templates/core/src/lib.rs",
+      "prod_lines": 359,
+      "reason": "The tool's pure core as the skeleton writes it: Request, Answer, Refusal and the exit code and status derived once. Its churn is each capability adding its own section (a variant, a From, a use), which is where a capability must show in the tool's types; the runtime holds each capability's behaviour behind its command and Reply, so nothing here passes through.",
+      "suite": "rust"
     },
     {
-      "suite": "rust",
-      "file": "crates/agent-cli-runtime/src/lib.rs",
-      "prod_lines": 164,
       "commits_90d": 27,
       "commits_total": 27,
-      "reason": "The runtime's crate root: the feature-gated module list, the output contract's shared types (Outcome, Undo, Fault, Refused) and the store helpers both stores share. Its churn is each capability's module line and feature gate, which belong here; no module behind it is a pass-through."
+      "file": "crates/agent-cli-runtime/src/lib.rs",
+      "prod_lines": 164,
+      "reason": "The runtime's crate root: the feature-gated module list, the output contract's shared types (Outcome, Undo, Fault, Refused) and the store helpers both stores share. Its churn is each capability's module line and feature gate, which belong here; no module behind it is a pass-through.",
+      "suite": "rust"
     },
     {
-      "suite": "rust",
-      "file": "crates/agent-cli-runtime/src/db.rs",
-      "prod_lines": 203,
       "commits_90d": 21,
       "commits_total": 21,
-      "reason": "Deep already: Store::open hides WAL, busy waits, the tool's and the runtime's migrations, the kept-version guard and the export behind open, connection and export; each capability's tables live in its own module (jobs/sqlite.rs, session, operator), so its churn was the store's own features (kept config, wipe, export of blobs), not callers reaching in."
-    }
-  ],
-  "kept_spans": [
-    {
-      "suite": "rust",
-      "file": "crates/agent-help-derive/src/lib.rs",
-      "start": 13,
-      "end": 26,
-      "function": "derive_topic",
-      "hash": "6026f5b1e324ce39",
-      "reason": "The two #[proc_macro_derive] entry points: proc_macro::TokenStream exists only inside a compiler's macro expansion, so they run under rustc (which coverage does not record), never in a test. Each only parses and hands to topic::expand / help::expand, whose decisions the unit tests in topic.rs and help.rs assert; agent-help's derive tests and compile_fail cases exercise the macros end to end."
-    },
-    {
-      "suite": "rust",
-      "file": "crates/agent-cli-runtime/src/operator/guard.rs",
-      "start": 501,
-      "end": 508,
-      "function": "Operators::append (closure)",
-      "hash": "5609385e6626faa6",
-      "reason": "Its one effect is the audit_failed line on stderr when the audit store refuses a write; an in-process test cannot read stderr, so a fast test could only run it, not assert the line it prints"
-    },
-    {
-      "suite": "rust",
-      "file": "crates/agent-cli-runtime/src/jobs/postgres.rs",
-      "start": 190,
-      "end": 195,
-      "function": "Store::before_step (closure)",
-      "hash": "473ded02cb2206eb",
-      "reason": "Runs only against a real Postgres, which no fast test reaches; what it decides, a once step lost mid-run fails resumed with lost_unrepeatable, is asserted on Postgres by tool::a_job_lost_in_a_step_that_cannot_be_repeated_fails_there::postgres through the spawned notes binary, which coverage does not record"
-    }
-  ],
-  "kept_mutants": [
-    {
-      "suite": "rust",
-      "mutant": "crates/agent-cli-skeleton/src/drift.rs: replace > with >= in state",
-      "hash": "434847679f754d8b",
-      "reason": "Equivalent: it differs only when fields is 0, and then the branch adds 0 to of_rows, whatever row answers; row is pure. The guard is needed for its cost: without it every struct with no field changed: bool has every source scanned."
+      "file": "crates/agent-cli-runtime/src/db.rs",
+      "prod_lines": 203,
+      "reason": "Deep already: Store::open hides WAL, busy waits, the tool's and the runtime's migrations, the kept-version guard and the export behind open, connection and export; each capability's tables live in its own module (jobs/sqlite.rs, session, operator), so its churn was the store's own features (kept config, wipe, export of blobs), not callers reaching in.",
+      "suite": "rust"
     }
   ],
   "kept_levels": [
     {
-      "suite": "rust",
-      "metric": "uncovered_lines",
       "level": 440.0,
-      "reason": "the rise is the runtime other tools take, grown from 2026-12-03 on: the Postgres store beside SQLite, jobs with leases, sessions, operators, support, streams and served pages; tasks 1-4 of agent-cli#203 brought it from 411 to 351, and what is left runs only against a real cluster or a real runner (a lease's beat, a store's failed write)"
+      "metric": "uncovered_lines",
+      "reason": "the rise is the runtime other tools take, grown from 2026-12-03 on: the Postgres store beside SQLite, jobs with leases, sessions, operators, support, streams and served pages; tasks 1-4 of agent-cli#203 brought it from 411 to 351, and what is left runs only against a real cluster or a real runner (a lease's beat, a store's failed write)",
+      "suite": "rust"
     },
     {
-      "suite": "rust",
-      "metric": "test_seconds",
       "level": 93.615,
-      "reason": "the rise is the runtime's tests of real processes, from 2026-12-03 on: Postgres clusters per test, served jobs whose runners are killed and waited out past a lease, servers drained by SIGTERM; task 11 of agent-cli#203 took 30 s of CPU off the slowest test and the suite measured 104 s, then 66 s"
+      "metric": "test_seconds",
+      "reason": "the rise is the runtime's tests of real processes, from 2026-12-03 on: Postgres clusters per test, served jobs whose runners are killed and waited out past a lease, servers drained by SIGTERM; task 11 of agent-cli#203 took 30 s of CPU off the slowest test and the suite measured 104 s, then 66 s",
+      "suite": "rust"
     }
   ],
+  "kept_mutants": [
+    {
+      "hash": "434847679f754d8b",
+      "mutant": "crates/agent-cli-skeleton/src/drift.rs: replace > with >= in state",
+      "reason": "Equivalent: it differs only when fields is 0, and then the branch adds 0 to of_rows, whatever row answers; row is pure. The guard is needed for its cost: without it every struct with no field changed: bool has every source scanned.",
+      "suite": "rust"
+    }
+  ],
+  "kept_spans": [
+    {
+      "end": 26,
+      "file": "crates/agent-help-derive/src/lib.rs",
+      "function": "derive_topic",
+      "hash": "6026f5b1e324ce39",
+      "reason": "The two #[proc_macro_derive] entry points: proc_macro::TokenStream exists only inside a compiler's macro expansion, so they run under rustc (which coverage does not record), never in a test. Each only parses and hands to topic::expand / help::expand, whose decisions the unit tests in topic.rs and help.rs assert; agent-help's derive tests and compile_fail cases exercise the macros end to end.",
+      "start": 13,
+      "suite": "rust"
+    },
+    {
+      "end": 508,
+      "file": "crates/agent-cli-runtime/src/operator/guard.rs",
+      "function": "Operators::append (closure)",
+      "hash": "5609385e6626faa6",
+      "reason": "Its one effect is the audit_failed line on stderr when the audit store refuses a write; an in-process test cannot read stderr, so a fast test could only run it, not assert the line it prints",
+      "start": 501,
+      "suite": "rust"
+    },
+    {
+      "end": 195,
+      "file": "crates/agent-cli-runtime/src/jobs/postgres.rs",
+      "function": "Store::before_step (closure)",
+      "hash": "473ded02cb2206eb",
+      "reason": "Runs only against a real Postgres, which no fast test reaches; what it decides, a once step lost mid-run fails resumed with lost_unrepeatable, is asserted on Postgres by tool::a_job_lost_in_a_step_that_cannot_be_repeated_fails_there::postgres through the spawned notes binary, which coverage does not record",
+      "start": 190,
+      "suite": "rust"
+    }
+  ],
+  "loosened": [],
   "measured": {
     "rust": {
-      "uncovered_lines": 273,
-      "test_seconds": 91.941
+      "test_seconds": 91.941,
+      "uncovered_lines": 273
+    }
+  },
+  "suites": {
+    "rust": {
+      "covered_lines": 9562,
+      "failures": 0,
+      "prod_lines": 15572,
+      "test_lines": 18082,
+      "test_seconds": 1.341,
+      "tests": 408,
+      "uncovered_lines": 27
     }
   }
 }
