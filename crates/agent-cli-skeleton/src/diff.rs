@@ -95,11 +95,37 @@ fn matched<'t>(old: &[&'t str], new: &[&'t str]) -> Vec<(char, &'t str)> {
     lines
 }
 
-/// The unified diff of `path` whose lines, in order, are `lines`, each
-/// signed: none when none is added or removed.
-fn hunks(path: &str, lines: &[(char, &str)]) -> Option<String> {
-    // The lines each hunk spans, from its first to past its last: each
-    // change with its context, merged where their context meets.
+/// Whether `text` holds the change from `old` to `new`: each hunk of their
+/// diff, its added lines among its context, is in it, and so is none whose
+/// removed lines it still holds among theirs, as `git apply -R --check`
+/// finds it, wherever in `text`. A file that took the diff and went on
+/// beside it holds it; one still as `old` does not.
+pub(crate) fn taken(old: &str, new: &str, text: &str) -> bool {
+    let old: Vec<&str> = old.split_inclusive('\n').collect();
+    let new: Vec<&str> = new.split_inclusive('\n').collect();
+    let lines = matched(&old, &new);
+    spans(&lines).into_iter().all(|(start, end)| {
+        let hunk = lines.get(start..end).unwrap_or_default();
+        let removes = hunk.iter().any(|(sign, _)| *sign == '-');
+        text.contains(&side(hunk, '-')) && !(removes && text.contains(&side(hunk, '+')))
+    })
+}
+
+/// The text of `hunk`'s lines not signed `other`: its new side for `-`, its
+/// old for `+`.
+fn side(hunk: &[(char, &str)], other: char) -> String {
+    let mut text = String::new();
+    for (sign, line) in hunk {
+        if *sign != other {
+            text.push_str(line);
+        }
+    }
+    text
+}
+
+/// The lines each hunk of `lines` spans, from its first to past its last:
+/// each change with its context, merged where their context meets.
+fn spans(lines: &[(char, &str)]) -> Vec<(usize, usize)> {
     let mut spans: Vec<(usize, usize)> = Vec::new();
     for (at, (sign, _)) in lines.iter().enumerate() {
         if *sign == ' ' {
@@ -112,6 +138,13 @@ fn hunks(path: &str, lines: &[(char, &str)]) -> Option<String> {
             _ => spans.push((start, end)),
         }
     }
+    spans
+}
+
+/// The unified diff of `path` whose lines, in order, are `lines`, each
+/// signed: none when none is added or removed.
+fn hunks(path: &str, lines: &[(char, &str)]) -> Option<String> {
+    let spans = spans(lines);
     if spans.is_empty() {
         return None;
     }
@@ -145,7 +178,7 @@ fn range(earlier: &[(char, &str)], hunk: &[(char, &str)], other: char) -> String
 
 #[cfg(test)]
 mod tests {
-    use super::{between, unified};
+    use super::{between, taken, unified};
 
     /// Lines worked by hand: changes seven or more lines apart are hunks
     /// of their own, each with three lines of context, and a side a hunk
@@ -187,5 +220,25 @@ mod tests {
             between("f", "", "x\n").unwrap(),
             "--- a/f\n+++ b/f\n@@ -0,0 +1,1 @@\n+x\n"
         );
+    }
+
+    /// A text still as the old one holds no change; one that took each
+    /// hunk, with lines of its own around them, holds it; one that took a
+    /// hunk but not another, or added a line the old removed but kept the
+    /// old line too, does not.
+    #[test]
+    fn a_text_holds_a_change_once_it_holds_each_hunk_s_new_side() {
+        let old = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
+        let new = "a\nB\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\n";
+        assert!(!taken(old, new, old));
+        assert!(taken(old, new, new));
+        assert!(taken(old, new, &format!("own\n{new}own\n")));
+        let first_only = "a\nB\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
+        assert!(!taken(old, new, first_only));
+        let both = "a\nb\nB\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\n";
+        assert!(!taken(old, new, both));
+        // A removal is taken once the removed line is gone.
+        assert!(taken(new, old, old));
+        assert!(!taken(new, old, new));
     }
 }
