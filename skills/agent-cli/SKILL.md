@@ -1173,6 +1173,18 @@ In a private repository, that is only the machine the change is made on. It runs
 
 `gate.sh` runs `cargo fmt --check`, `./verify.sh`, `clippy -D warnings`, for a tool released for more than macOS `packaging/release.sh check`, which compiles the all-in-one build for Linux and Windows on the release's toolchain ([release](help:release)), then the fits, `truefit check` after a check that `truefit --version` is 0.1.44 or newer, `slimfit check` running the tests with `cargo nextest run`, then `cargo test --doc --workspace`, the doctests, which nextest does not run. It runs on the nightly the installed flux-toolchain names ([the prover](help:flux)), and `./verify.sh` runs Flux with `FLUXFLAGS="-Ftimings -Ffixpoint-timeout=20 -Fcatch-bugs"`: a solver query's limit is twenty seconds. A cold run has no `target/` and none of the workspace's directory under `~/.cargo/targets`, where `cargo flux` builds.
 
+A gate made by hand runs `truefit check` behind the same check, these lines, filled as the skeleton's gate has them; `agent-cli doctor` asks a gate that runs truefit for `truefit check`, not for these lines, since an older truefit fails `truefit check` anyway, only less plainly:
+
+```sh
+truefit_said=$(truefit --version 2>&1) || truefit_said="no truefit: $truefit_said"
+truefit_has=$(printf '%s\n' "$truefit_said" | sed -n 's/^truefit \([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p')
+if [ "$(printf '%s\n' 0.1.44 "$truefit_has" | sort -t. -k1,1n -k2,2n -k3,3n | sed -n 1p)" != 0.1.44 ]; then
+    echo "gate: \`truefit check\` needs truefit 0.1.44 or newer, and this is: $truefit_said. Upgrade it: brew upgrade sunfmin/tap/truefit (or brew install sunfmin/tap/truefit); a CI that installs it from a pinned tap commit (TAP_REV in .github/workflows/gate.yml) moves that commit to one that has it." >&2
+    exit 1
+fi
+truefit check
+```
+
 `truefit.toml`'s `[promises] tests`, as the skeleton writes it, assigns nextest's list to a variable before `sed` reads it, so a suite that does not build fails it.
 
 `fast_limit` in `factorium.toml`, its measurement beside it:

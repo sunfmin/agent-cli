@@ -37,6 +37,21 @@ pub const VERSION: u32 = 23;
 /// upgrade, and `new` names it as a finding; raising it raises [`VERSION`].
 pub const TRUEFIT: &str = "0.1.44";
 
+/// The lines of the skeleton's `gate.sh` that refuse a truefit older than
+/// [`TRUEFIT`], naming the upgrade, filled: the guard its `truefit check`
+/// follows, and the one a gate made by hand pastes before its own
+/// (`agent-cli help gate`).
+pub fn truefit_guard() -> String {
+    let gate = include_str!("../templates/gate.sh");
+    let Some((_, from)) = gate.split_once("\ntruefit_said=") else {
+        return String::new();
+    };
+    let Some((guard, _)) = from.split_once("\ntruefit check\n") else {
+        return String::new();
+    };
+    format!("truefit_said={guard}").replace("{{truefit}}", TRUEFIT)
+}
+
 /// The longest name a tool may have.
 pub const MAX_NAME: usize = 40;
 

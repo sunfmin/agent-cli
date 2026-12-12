@@ -636,6 +636,17 @@ fn new_in_repo_writes_only_the_subdirectory_and_answers_what_the_root_needs() {
     assert!(toml.contains("\nin_repo = true\n"), "{toml}");
     let gate = fs::read_to_string(server.join("gate.sh")).unwrap();
     assert!(gate.contains("\ntruefit check\n"), "{gate}");
+    // The guard before it is the one `help gate` gives a gate made by hand.
+    let guard = agent_cli_skeleton::truefit_guard();
+    assert!(
+        gate.contains(&format!("{guard}\ntruefit check\n")),
+        "{gate}"
+    );
+    let (topic, _) = run(&["help", "gate"]);
+    assert!(
+        topic.contains(&format!("```sh\n{guard}\ntruefit check\n```")),
+        "{topic}"
+    );
     assert!(!gate.contains("truefit contract"), "{gate}");
     assert!(gate.contains("\ncargo nextest run --workspace\n"), "{gate}");
     assert!(

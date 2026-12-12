@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Finding, History, Lacking, Pins, Tree, VERSION,
+    Finding, History, Lacking, Pins, TRUEFIT, Tree, VERSION,
     align::{self, Kind, Surveyed},
     crates::{self, Crate, dependencies, entries},
     generated,
@@ -267,8 +267,8 @@ fn unfit(code: &[&str], in_repo: bool, skeleton_s: bool) -> Vec<Drift> {
             drifts.push(Drift::new(
                 Rule::Fit,
                 String::from("gate.sh runs truefit, but not `truefit check`, its one step in a gate"),
-                String::from(
-                    "replace gate.sh's `truefit contract` and any `truefit promise` with `truefit check`, then do each of its `failing` by its `fix`, as `truefit check --help` says",
+                format!(
+                    "replace gate.sh's `truefit contract` and any `truefit promise` with `truefit check`, after a check that `truefit --version` is {TRUEFIT} or newer, whose lines `agent-cli help gate` gives to paste; then do each of its `failing` by its `fix`, as `truefit check --help` says",
                 ),
                 &["gate.sh"],
             ));
@@ -1510,6 +1510,16 @@ mod tests {
             contract[0].1.starts_with(
                 "replace gate.sh's `truefit contract` and any `truefit promise` with `truefit check`"
             ),
+            "{}",
+            contract[0].1
+        );
+        // The fix names the guard before it, its oldest truefit `TRUEFIT`,
+        // and the topic that prints its lines.
+        assert!(
+            contract[0].1.contains(&format!(
+                "a check that `truefit --version` is {} or newer",
+                crate::TRUEFIT
+            )) && contract[0].1.contains("`agent-cli help gate`"),
             "{}",
             contract[0].1
         );

@@ -1,0 +1,6 @@
+{
+  "mark": "promise",
+  "sentence": "`doctor` does not ask a hand-made gate that runs `truefit check` for the guard: a truefit without `check` fails that step anyway, so the gate is red either way and the guard only names the upgrade more plainly.",
+  "source": "docs/adr/0038-the-gate-runs-truefit-check-and-refuses-an-older-truefit.md:13",
+  "why": "doctor's fit rule leaves a hand-made gate's guard to the gate; kept by a test"
+}

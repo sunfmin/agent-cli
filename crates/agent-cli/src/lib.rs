@@ -181,6 +181,7 @@ fn help() -> Help {
         .table::<agent_cli_skeleton::drift::Rule>("rule")
         .constant("SKELETON", agent_cli_skeleton::VERSION)
         .constant("TRUEFIT", agent_cli_skeleton::TRUEFIT)
+        .constant("TRUEFIT_GUARD", agent_cli_skeleton::truefit_guard())
         .constant("MAX_NAME", agent_cli_skeleton::MAX_NAME)
         .constant("SKILL", agent_cli_skeleton::skill().trim_end())
 }
