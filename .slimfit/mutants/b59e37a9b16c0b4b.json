@@ -1,0 +1,7 @@
+{
+  "tree": "833a8b1c35e8437589c165b71a0d4615d1e29084+d1fba762150c532c",
+  "picker": "codex:01a26a86-dac0-71e3-905d-8dcd9c3e5e37:default",
+  "author": "claude-code:06b4c744-e9e7-573c-80ef-4951f41f5873:opus",
+  "none": "The shown assertions cover the listed behavior changes, including a missing insertion hunk, a pending seed across a pin move, and refusal of an older truefit.",
+  "added_lines": 51
+}

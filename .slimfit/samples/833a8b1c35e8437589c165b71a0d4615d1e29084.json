@@ -1,0 +1,37 @@
+{
+  "tip": "833a8b1c35e8437589c165b71a0d4615d1e29084",
+  "from": "93cc91950fb1c2d7391ac4ac1204562a8fd7ee1a",
+  "pool": 25,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:483:45: replace || with && in align",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli/src/lib.rs:179:5: replace help -> Help with Default::default()",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/diff.rs:129:5: replace spans -> Vec<(usize, usize)> with vec![(1, 0)]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/diff.rs:147:5: replace hunks -> Option<String> with Some(\"xyzzy\".into())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:253:5: replace unfit -> Vec<Drift> with vec![Default::default()]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/diff.rs:117:5: replace side -> String with \"xyzzy\".into()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/diff.rs:104:5: replace taken -> bool with true",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
