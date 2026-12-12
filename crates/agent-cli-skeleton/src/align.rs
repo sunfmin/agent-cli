@@ -916,6 +916,11 @@ mod tests {
 
     /// A tool of this skeleton whose file lost only its header made that
     /// file its own: `upgrade` does not write it back, whatever it holds.
+    /// `agent-cli add postgres` to it: the gate, the tool's own, is a finding
+    /// with the diff the capability's sections make; the seeds whose
+    /// templates have a postgres section (the CI workflow, the README) are
+    /// no finding, since a seed is diffed only against what an older
+    /// skeleton wrote there.
     #[test]
     fn a_current_skeleton_s_file_without_its_header_is_the_tool_s_own() {
         let made = plan(
@@ -941,7 +946,31 @@ mod tests {
             .collect();
         let plan = align(&Written(&files), None, &Pins::current(), &Lacking).unwrap();
         let written: Vec<&str> = plan.files.iter().map(|f| f.path.as_str()).collect();
-        assert!(written.is_empty(), "{written:?}");
+        assert!(written.is_empty(), "upgrade wrote {written:?}");
+
+        let added = align(
+            &Written(&files),
+            Some("postgres"),
+            &Pins::current(),
+            &Lacking,
+        )
+        .unwrap();
+        let own: Vec<_> = added
+            .findings
+            .iter()
+            .filter(|f| f.finding.contains("is the tool's own"))
+            .collect();
+        assert_eq!(own.len(), 1, "add postgres: {own:?}");
+        assert!(
+            own[0].finding.starts_with("gate.sh "),
+            "add postgres: {own:?}"
+        );
+        let diff = own[0].diff.as_deref().unwrap();
+        assert!(
+            diff.lines()
+                .any(|line| line.starts_with('+') && line.contains("postgres")),
+            "add postgres: {diff}"
+        );
     }
 
     /// A tool without postgres made at the skeleton before this one, where
@@ -996,56 +1025,6 @@ mod tests {
         let upgraded = align(&Written(&files), None, &pins, &Lacking).unwrap();
         let written: Vec<&str> = upgraded.files.iter().map(|f| f.path.as_str()).collect();
         assert!(written.is_empty(), "{written:?}");
-    }
-
-    /// `agent-cli add postgres` to a tool of this skeleton whose gate.sh
-    /// lost its header: the gate, the tool's own, is a finding with the diff
-    /// the capability's sections make; the seeds whose templates have a
-    /// postgres section (the CI workflow, the README) are no finding, since
-    /// a seed is diffed only against what an older skeleton wrote there.
-    #[test]
-    fn an_added_capability_s_sections_are_a_diff_for_an_own_file_never_for_a_seed() {
-        let made = plan(
-            "demo",
-            &[],
-            true,
-            "demo",
-            Target::Missing,
-            &Home::Own,
-            &Pins::current(),
-        )
-        .unwrap();
-        let files: Vec<File> = made
-            .files
-            .into_iter()
-            .map(|file| match file.path.as_str() {
-                "gate.sh" => File {
-                    contents: generated::state(&file.contents).1,
-                    ..file
-                },
-                _ => file,
-            })
-            .collect();
-        let added = align(
-            &Written(&files),
-            Some("postgres"),
-            &Pins::current(),
-            &Lacking,
-        )
-        .unwrap();
-        let own: Vec<_> = added
-            .findings
-            .iter()
-            .filter(|f| f.finding.contains("is the tool's own"))
-            .collect();
-        assert_eq!(own.len(), 1, "{own:?}");
-        assert!(own[0].finding.starts_with("gate.sh "), "{own:?}");
-        let diff = own[0].diff.as_deref().unwrap();
-        assert!(
-            diff.lines()
-                .any(|line| line.starts_with('+') && line.contains("postgres")),
-            "{diff}"
-        );
     }
 
     /// The release's compilers in the CI workflow's template, which skeleton

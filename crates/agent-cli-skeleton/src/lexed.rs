@@ -177,80 +177,82 @@ fn piece_of(kind: TokenKind) -> Option<Piece> {
 mod tests {
     use super::*;
 
+    /// Each case: its name, the piece blanked, the source and what is left.
     #[test]
-    fn comments_blanked_keep_the_code_its_strings_and_its_lines() {
-        let source = "/// a \"doc\"\nlet url = \"//x\"; // ssh\n/* a /* nested */ one\n */ let c = '\"'; let s = \"/*\";\n";
-        assert_eq!(
-            blanked(source, Piece::Comment),
-            "           \nlet url = \"//x\";       \n                     \n    let c = '\"'; let s = \"/*\";\n"
-        );
+    fn a_piece_blanked_keeps_the_rest_and_the_lines() {
+        for (name, piece, source, left) in [
+            (
+                "comments blanked keep the code, its strings and its lines",
+                Piece::Comment,
+                "/// a \"doc\"\nlet url = \"//x\"; // ssh\n/* a /* nested */ one\n */ let c = '\"'; let s = \"/*\";\n",
+                "           \nlet url = \"//x\";       \n                     \n    let c = '\"'; let s = \"/*\";\n",
+            ),
+            (
+                "literals blanked keep the code, its comments and its lifetimes",
+                Piece::Literal,
+                "f(\"a \\\" stdin\", b\"x\", r#\"q \" stdin\"#, '\\'', 'x', c\"y\"); // \"z\"\nfn g<'a>(r#type: &'a str) {}\n",
+                "f(            ,     ,               ,     ,    ,     ); // \"z\"\nfn g<'a>(r#type: &'a str) {}\n",
+            ),
+            (
+                "numbers are code, not literals",
+                Piece::Literal,
+                "let n = 1 + 0x2f + 2.5e3 + 7u8; let s = \"9\";\n",
+                "let n = 1 + 0x2f + 2.5e3 + 7u8; let s =    ;\n",
+            ),
+            (
+                "a literal left open runs to the end",
+                Piece::Literal,
+                "x \"open",
+                "x      ",
+            ),
+            (
+                "a comment left open runs to the end",
+                Piece::Comment,
+                "x /* open\ny",
+                "x        \n ",
+            ),
+        ] {
+            assert_eq!(blanked(source, piece), left, "{name}");
+        }
     }
 
-    #[test]
-    fn literals_blanked_keep_the_code_its_comments_and_its_lifetimes() {
-        let source = "f(\"a \\\" stdin\", b\"x\", r#\"q \" stdin\"#, '\\'', 'x', c\"y\"); // \"z\"\nfn g<'a>(r#type: &'a str) {}\n";
-        assert_eq!(
-            blanked(source, Piece::Literal),
-            "f(            ,     ,               ,     ,    ,     ); // \"z\"\nfn g<'a>(r#type: &'a str) {}\n"
-        );
-    }
-
-    #[test]
-    fn numbers_are_code_not_literals() {
-        let source = "let n = 1 + 0x2f + 2.5e3 + 7u8; let s = \"9\";\n";
-        assert_eq!(
-            blanked(source, Piece::Literal),
-            "let n = 1 + 0x2f + 2.5e3 + 7u8; let s =    ;\n"
-        );
-    }
-
+    /// Each case: its name, the source and what is left of it once its
+    /// test items are blanked.
     #[test]
     fn a_test_item_is_blanked_and_the_code_after_it_kept() {
-        let source =
-            "#[cfg(test)]\nfn helper() { if x { tx.commit(); } }\nfn write() { tx.commit(); }\n";
-        assert_eq!(
-            untested(source),
-            "            \n                                     \nfn write() { tx.commit(); }\n"
-        );
-        // Up to its `;`, brackets and all; a `use` group and its `;`.
-        let source = "#[cfg(test)]\nconst N: [u8; 2] = [1, 2];\nfn a() {}\n#[cfg(test)] use x::{y, z};\nfn b() {}\n";
-        assert_eq!(
-            untested(source),
-            "            \n                          \nfn a() {}\n                           \nfn b() {}\n"
-        );
-        // Further attributes are part of the item.
-        let source = "#[cfg(test)]\n#[derive(Debug)]\nstruct T { a: u8 }\nfn c() {}\n";
-        assert_eq!(
-            untested(source),
-            "            \n                \n                  \nfn c() {}\n"
-        );
-    }
-
-    #[test]
-    fn a_test_module_last_is_blanked_to_the_end() {
-        let source = "fn main() {}\n#[cfg(test)]\nmod tests {\n    fn t() { x(); }\n}\n";
-        assert_eq!(
-            untested(source),
-            "fn main() {}\n            \n           \n                   \n \n"
-        );
-    }
-
-    #[test]
-    fn a_brace_or_attribute_in_a_literal_or_comment_is_none() {
-        let source = "#[cfg(test)]\nfn h() { let s = \"}\"; let c = '}'; /* } */ }\nfn w() {}\n";
-        let kept = untested(source);
-        assert!(kept.ends_with("\nfn w() {}\n"), "{kept:?}");
-        assert!(!kept.contains('h'), "{kept:?}");
-        let source = "// #[cfg(test)]\nlet s = \"#[cfg(test)]\";\nfn w() {}\n";
-        assert_eq!(
-            untested(source),
-            "               \nlet s = \"#[cfg(test)]\";\nfn w() {}\n"
-        );
-    }
-
-    #[test]
-    fn a_literal_or_comment_left_open_runs_to_the_end() {
-        assert_eq!(blanked("x \"open", Piece::Literal), "x      ");
-        assert_eq!(blanked("x /* open\ny", Piece::Comment), "x        \n ");
+        for (name, source, left) in [
+            (
+                "a function",
+                "#[cfg(test)]\nfn helper() { if x { tx.commit(); } }\nfn write() { tx.commit(); }\n",
+                "            \n                                     \nfn write() { tx.commit(); }\n",
+            ),
+            (
+                "up to its `;`, brackets and all; a `use` group and its `;`",
+                "#[cfg(test)]\nconst N: [u8; 2] = [1, 2];\nfn a() {}\n#[cfg(test)] use x::{y, z};\nfn b() {}\n",
+                "            \n                          \nfn a() {}\n                           \nfn b() {}\n",
+            ),
+            (
+                "further attributes are part of the item",
+                "#[cfg(test)]\n#[derive(Debug)]\nstruct T { a: u8 }\nfn c() {}\n",
+                "            \n                \n                  \nfn c() {}\n",
+            ),
+            (
+                "a test module last is blanked to the end",
+                "fn main() {}\n#[cfg(test)]\nmod tests {\n    fn t() { x(); }\n}\n",
+                "fn main() {}\n            \n           \n                   \n \n",
+            ),
+            (
+                "a brace in a literal or comment is none",
+                "#[cfg(test)]\nfn h() { let s = \"}\"; let c = '}'; /* } */ }\nfn w() {}\n",
+                "            \n                                            \nfn w() {}\n",
+            ),
+            (
+                "an attribute in a literal or comment is none",
+                "// #[cfg(test)]\nlet s = \"#[cfg(test)]\";\nfn w() {}\n",
+                "               \nlet s = \"#[cfg(test)]\";\nfn w() {}\n",
+            ),
+        ] {
+            assert_eq!(untested(source), left, "{name}");
+        }
     }
 }

@@ -14,7 +14,7 @@ use clap::Subcommand;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{DryRun, Outcome, Undo};
+use crate::{DryRun, Undo};
 
 #[cfg(feature = "session")]
 mod issue;
@@ -164,16 +164,6 @@ pub enum Reply {
     Issued(Issued),
     /// Sessions ended.
     Ended(Ended),
-}
-
-impl Outcome for Reply {
-    fn exit_code(&self) -> u8 {
-        0
-    }
-
-    fn http_status(&self) -> u16 {
-        200
-    }
 }
 
 /// `--dry-run` in a `Request`'s JSON: `"dry_run": <bool>`.
