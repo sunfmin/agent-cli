@@ -635,7 +635,8 @@ fn new_in_repo_writes_only_the_subdirectory_and_answers_what_the_root_needs() {
     assert!(toml.contains("release = false\n"), "{toml}");
     assert!(toml.contains("\nin_repo = true\n"), "{toml}");
     let gate = fs::read_to_string(server.join("gate.sh")).unwrap();
-    assert!(gate.contains("\ntruefit contract\n"), "{gate}");
+    assert!(gate.contains("\ntruefit check\n"), "{gate}");
+    assert!(!gate.contains("truefit contract"), "{gate}");
     assert!(gate.contains("\ncargo nextest run --workspace\n"), "{gate}");
     assert!(
         gate.contains("\ncargo test --quiet --doc --workspace\n"),

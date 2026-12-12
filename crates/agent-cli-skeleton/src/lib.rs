@@ -30,7 +30,12 @@ use serde::{Deserialize, Serialize};
 
 /// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
 /// raised whenever a template changes what a new tool gets.
-pub const VERSION: u32 = 22;
+pub const VERSION: u32 = 23;
+
+/// The oldest truefit whose `truefit check` the skeleton's `gate.sh` runs:
+/// the release that brought it. The gate refuses an older one, naming the
+/// upgrade, and `new` names it as a finding; raising it raises [`VERSION`].
+pub const TRUEFIT: &str = "0.1.44";
 
 /// The longest name a tool may have.
 pub const MAX_NAME: usize = 40;
@@ -663,7 +668,7 @@ fn values(
     shape: Shape,
     pins: &Pins,
     skeleton: u32,
-) -> [(&'static str, String); 9] {
+) -> [(&'static str, String); 10] {
     let names: Vec<&str> = chosen.iter().map(|(capability, _)| *capability).collect();
     let with = record::written(&names);
     let with = with.trim_start_matches('[').trim_end_matches(']');
@@ -675,6 +680,7 @@ fn values(
         ("{{with}}", String::from(with)),
         ("{{release}}", String::from(release)),
         ("{{skeleton}}", skeleton.to_string()),
+        ("{{truefit}}", String::from(TRUEFIT)),
         ("{{agent_cli}}", pins.agent_cli.clone()),
         ("{{flux}}", pins.flux.clone()),
         (

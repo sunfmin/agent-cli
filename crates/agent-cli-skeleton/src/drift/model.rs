@@ -60,7 +60,7 @@ pub fn drifts(tree: &impl Tree) -> Vec<Drift> {
 }
 
 /// The lines of `text`, trimmed, that are no comment.
-fn code(text: &str) -> Vec<&str> {
+pub(super) fn code(text: &str) -> Vec<&str> {
     text.lines()
         .map(str::trim)
         .filter(|line| !line.starts_with('#'))
@@ -178,7 +178,7 @@ mod tests {
             // No model declared: nothing asked.
             vec![
                 ("truefit.toml", "[promises]\n"),
-                ("gate.sh", "truefit contract\n"),
+                ("gate.sh", "truefit check\n"),
             ],
         ] {
             assert_eq!(found(&tree), [], "{tree:?}");
@@ -187,7 +187,7 @@ mod tests {
 
     #[test]
     fn doctor_answers_the_drift_and_next_a_task_with_its_steps() {
-        let gate = "slimfit check\ntruefit contract\ndocfit check\n";
+        let gate = "slimfit check\ntruefit check\ndocfit check\n";
         let tree = files(&[("truefit.toml", MODELS), ("gate.sh", gate)]);
         let model: Vec<Drift> = doctor(&Written(&tree), &Pins::current(), &Lacking)
             .into_iter()

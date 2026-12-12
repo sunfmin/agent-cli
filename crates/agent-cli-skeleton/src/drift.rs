@@ -47,7 +47,7 @@ pub enum Rule {
     Crates,
     /// The command is not data through one function: no pure crate (`[package.metadata.flux]`) defines a `Request` (`struct` or `enum`) with serde derives, or no `fn handle(` outside the pure crates takes it; with `serve` in `agent-cli.toml`, a `Request` wraps an untyped JSON map or value (`struct Request(Map<…>)`), or a source builds a command line from a request for clap to parse again (`try_get_matches_from` fed from one); with `operators`, an `impl Operated for` names a type other than a pure crate's `Request`, or there is none. Read from the sources, without a build; a tool with no binary crate is left to the other rules.
     Handle,
-    /// `gate.sh` does not run one of the fits, slimfit, truefit and docfit; in a subdirectory of an existing repository (`in_repo = true` in `agent-cli.toml`), truefit, since slimfit and docfit run from the repository's root.
+    /// `gate.sh` does not run one of the fits, slimfit, truefit and docfit, on a line that is no comment; in a subdirectory of an existing repository (`in_repo = true` in `agent-cli.toml`), truefit, since slimfit and docfit run from the repository's root. Or it runs truefit but no `truefit check`, truefit's one step in a gate in place of `truefit contract` and `truefit promise`; a `gate.sh` still the skeleton's is left to `upgrade`, which rewrites it.
     Fit,
     /// `truefit.toml` declares a `[[model]]`, and the stage `agent-cli help gate` names for it runs no `truefit model`: the script `factorium.toml`'s `[gate] slow` names, or `gate.sh` where there is no `[gate] slow`; or `factorium.toml`'s `[gate] regenerated` lists no `.truefit/models/*.json`, the record each run rewrites. With no `factorium.toml`, `gate.sh` is the stage and no `regenerated` is asked for.
     Model,
@@ -190,19 +190,12 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
     }
     drifts.extend(unrefined(tree, &crates));
     drifts.extend(split(&crates, &name));
-    for fit in FITS
-        .into_iter()
-        .filter(|fit| !(record.in_repo && AT_ROOT.contains(fit)))
-    {
-        if gate.as_deref().is_some_and(|gate| !gate.contains(fit)) {
-            drifts.push(Drift::new(
-                Rule::Fit,
-                format!("gate.sh does not run {fit}"),
-                format!("add {fit} to gate.sh with its own init, as `{fit} --help` says"),
-                &["gate.sh"],
-            ));
-        }
-    }
+    let skeleton_s = generated.iter().any(|path| path == "gate.sh");
+    drifts.extend(
+        gate.as_deref()
+            .into_iter()
+            .flat_map(|gate| unfit(&model::code(gate), record.in_repo, skeleton_s)),
+    );
     drifts.extend(model::drifts(tree));
     if !crates
         .iter()
@@ -249,6 +242,38 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
     drifts.extend(remotes(&code));
     drifts.retain(|drift| !departed.contains(&drift.rule));
     drifts.sort_by_key(|drift| RULES.iter().position(|rule| *rule == drift.rule));
+    drifts
+}
+
+/// The drift `fit` of a gate whose lines, comments dropped, are `code`:
+/// each fit no line runs, those at the root aside `in_repo`; and, but in a
+/// gate that is still the skeleton's (`skeleton_s`), which `upgrade`
+/// rewrites, a truefit run by no `truefit check`.
+fn unfit(code: &[&str], in_repo: bool, skeleton_s: bool) -> Vec<Drift> {
+    let runs = |command: &str| code.iter().any(|line| line.contains(command));
+    let mut drifts = Vec::new();
+    for fit in FITS
+        .into_iter()
+        .filter(|fit| !(in_repo && AT_ROOT.contains(fit)))
+    {
+        if !runs(fit) {
+            drifts.push(Drift::new(
+                Rule::Fit,
+                format!("gate.sh does not run {fit}"),
+                format!("add {fit} to gate.sh with its own init, as `{fit} --help` says"),
+                &["gate.sh"],
+            ));
+        } else if fit == "truefit" && !skeleton_s && !runs("truefit check") {
+            drifts.push(Drift::new(
+                Rule::Fit,
+                String::from("gate.sh runs truefit, but not `truefit check`, its one step in a gate"),
+                String::from(
+                    "replace gate.sh's `truefit contract` and any `truefit promise` with `truefit check`, then do each of its `failing` by its `fix`, as `truefit check --help` says",
+                ),
+                &["gate.sh"],
+            ));
+        }
+    }
     drifts
 }
 
@@ -1458,6 +1483,60 @@ mod tests {
                 (Rule::Release, String::from("gate.sh")),
             ]
         );
+    }
+
+    #[test]
+    fn a_fit_is_run_by_a_command_and_truefit_by_truefit_check() {
+        let fits = |gate: &str| {
+            let mut files = HAND_MADE.to_vec();
+            files.retain(|(path, _)| *path != "gate.sh");
+            files.push(("gate.sh", gate));
+            doctor(&Written(&tree(&files)), &Pins::current(), &Lacking)
+                .into_iter()
+                .filter(|drift| drift.rule == Rule::Fit)
+                .map(|drift| (drift.finding, drift.fix))
+                .collect::<Vec<_>>()
+        };
+        // The skeleton's gate up to skeleton 22: `truefit contract` judges
+        // the declared stand-ins only, so one never declared, and a promise
+        // no test keeps, pass it.
+        let contract = fits("#!/bin/sh\nslimfit check\ndocfit check\ntruefit contract\n");
+        assert_eq!(contract.len(), 1, "{contract:?}");
+        assert_eq!(
+            contract[0].0,
+            "gate.sh runs truefit, but not `truefit check`, its one step in a gate"
+        );
+        assert!(
+            contract[0].1.starts_with(
+                "replace gate.sh's `truefit contract` and any `truefit promise` with `truefit check`"
+            ),
+            "{}",
+            contract[0].1
+        );
+        assert_eq!(
+            fits("#!/bin/sh\nslimfit check\ndocfit check\ntruefit contract\ntruefit promise\ntruefit model\n").len(),
+            1
+        );
+        // A fit named only in a comment is not run.
+        let commented = fits(
+            "#!/bin/sh\n# slimfit check runs elsewhere\ndocfit check\n  # truefit check, one day\n",
+        );
+        assert_eq!(
+            commented
+                .iter()
+                .map(|(finding, _)| finding.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "gate.sh does not run slimfit",
+                "gate.sh does not run truefit"
+            ]
+        );
+        for gate in [
+            "#!/bin/sh\nslimfit check\ndocfit check\ntruefit check\n",
+            "#!/bin/sh\nslimfit check\ndocfit check\n./target/debug/truefit check\ntruefit model >/dev/null\n",
+        ] {
+            assert_eq!(fits(gate), [], "{gate}");
+        }
     }
 
     #[test]
