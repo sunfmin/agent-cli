@@ -480,6 +480,14 @@
       "commits_90d": 18,
       "commits_total": 18,
       "reason": "The tool's pure core as the skeleton writes it: Request, Answer, Refusal and the exit code and status derived once. Its churn is each capability adding its own section (a variant, a From, a use), which is where a capability must show in the tool's types; the runtime holds each capability's behaviour behind its command and Reply, so nothing here passes through."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/lib.rs",
+      "prod_lines": 164,
+      "commits_90d": 27,
+      "commits_total": 27,
+      "reason": "The runtime's crate root: the feature-gated module list, the output contract's shared types (Outcome, Undo, Fault, Refused) and the store helpers both stores share. Its churn is each capability's module line and feature gate, which belong here; no module behind it is a pass-through."
     }
   ],
   "kept_spans": [
