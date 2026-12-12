@@ -349,7 +349,6 @@ pub fn align(
         return Err(faults);
     }
     let skeleton = tool.record.skeleton.unwrap_or(VERSION);
-    let older = skeleton < VERSION;
     let new_names: Vec<&str> = now.iter().map(|(name, _)| *name).collect();
     let mut plan = Plan {
         files: Vec::new(),
@@ -420,66 +419,20 @@ pub fn align(
                     });
                     continue;
                 }
-                // At an older skeleton whose templates are not at hand, any
-                // file but a seed may have changed.
-                if diff.is_none() && (file.seed || !(older && then.is_none())) {
-                    continue;
+                let change = Change {
+                    file: &file,
+                    then,
+                    written,
+                    diff,
+                };
+                match owned(tree, &tool, add, change, skeleton, &new_names) {
+                    Owned::Same => {}
+                    Owned::Took => took = true,
+                    Owned::Lacks(finding, holds) => {
+                        held |= holds;
+                        plan.findings.push(finding);
+                    }
                 }
-                // One that holds what the diff changes took it, and so did
-                // one recorded as taking this skeleton's change in its own
-                // words: no finding. A capability's change is never recorded.
-                let recorded = add.is_none()
-                    && (tool.record.taken.iter())
-                        .any(|taken| taken.file == file.path && taken.skeleton >= Some(VERSION));
-                let holds = match (&diff, &then, written) {
-                    (Some(_), Some(then), Some(written)) => Some(diff::taken(
-                        then,
-                        &written.contents,
-                        &tree.read(&file.path).unwrap_or_default(),
-                    )),
-                    _ => None,
-                };
-                if recorded || holds == Some(true) {
-                    took = true;
-                    continue;
-                }
-                held |= holds.is_some();
-                let chosen = match new_names.as_slice() {
-                    [] => String::from("no capability"),
-                    names => record::written(names),
-                };
-                let changes = match diff {
-                    Some(_) => "changes it as `diff` shows",
-                    None => "may change it",
-                };
-                let finding = format!(
-                    "{} is the tool's own: agent-cli does not write it, and skeleton {VERSION} with {chosen} {changes}",
-                    file.path,
-                );
-                let apply = "from the repository's root: `git apply`, or by hand where the file no longer matches its context";
-                let mut fix = match (&diff, &then, add) {
-                    (Some(_), Some(_), _) => format!(
-                        "apply `diff`, what skeleton {VERSION} writes there against what skeleton {skeleton} wrote, {apply}"
-                    ),
-                    (Some(_), None, Some(capability)) => format!(
-                        "apply `diff`, what `--with {capability}` changes there in what `agent-cli new` writes, {apply}"
-                    ),
-                    _ => format!(
-                        "bring in by hand what `{}` writes there",
-                        tool.new_command(&new_names)
-                    ),
-                };
-                let takes = |diff: &String| {
-                    diff.lines()
-                        .any(|line| line.starts_with('+') && line.contains("workspace = true"))
-                };
-                if file.path.ends_with("/Cargo.toml") && diff.as_ref().is_some_and(takes) {
-                    fix.push_str("; then run `agent-cli upgrade`: a Cargo.toml still the skeleton's gives only the dependencies a member takes");
-                }
-                if add.is_none() {
-                    fix.push_str(&format!("; where the file took it in its own words, record that in agent-cli.toml: `[[taken]]` with `file = \"{}\"` and `skeleton = {VERSION}`", file.path));
-                }
-                plan.findings.push(Finding { finding, fix, diff });
             }
         }
     }
@@ -519,6 +472,104 @@ pub fn align(
         });
     }
     Ok(plan)
+}
+
+/// What [`align`] reads of a file of the tool's own: what the older
+/// skeleton wrote there, if `history` has it, what this one writes at the
+/// tool's pins, and the diff of the two.
+struct Change<'a> {
+    file: &'a File,
+    then: Option<String>,
+    written: Option<&'a File>,
+    diff: Option<String>,
+}
+
+/// What a file of the tool's own makes of a raise.
+enum Owned {
+    /// The raise changes nothing there.
+    Same,
+    /// It took what the raise changes there, as written or recorded.
+    Took,
+    /// A finding; whether the file lacks a diff it could hold as written,
+    /// which keeps the record at the older skeleton.
+    Lacks(Finding, bool),
+}
+
+/// What the file of `change`, the tool's own at `skeleton`, makes of this
+/// skeleton with `add` chosen too, the capabilities now `new_names`.
+fn owned(
+    tree: &impl Tree,
+    tool: &Tool,
+    add: Option<&str>,
+    change: Change,
+    skeleton: u32,
+    new_names: &[&str],
+) -> Owned {
+    let Change {
+        file,
+        then,
+        written,
+        diff,
+    } = change;
+    let older = skeleton < VERSION;
+    // At an older skeleton whose templates are not at hand, any
+    // file but a seed may have changed.
+    if diff.is_none() && (file.seed || !(older && then.is_none())) {
+        return Owned::Same;
+    }
+    // One that holds what the diff changes took it, and so did
+    // one recorded as taking this skeleton's change in its own
+    // words: no finding. A capability's change is never recorded.
+    let recorded = add.is_none()
+        && (tool.record.taken.iter())
+            .any(|taken| taken.file == file.path && taken.skeleton >= Some(VERSION));
+    let holds = match (&diff, &then, written) {
+        (Some(_), Some(then), Some(written)) => Some(diff::taken(
+            then,
+            &written.contents,
+            &tree.read(&file.path).unwrap_or_default(),
+        )),
+        _ => None,
+    };
+    if recorded || holds == Some(true) {
+        return Owned::Took;
+    }
+    let chosen = match new_names {
+        [] => String::from("no capability"),
+        names => record::written(names),
+    };
+    let changes = match diff {
+        Some(_) => "changes it as `diff` shows",
+        None => "may change it",
+    };
+    let finding = format!(
+        "{} is the tool's own: agent-cli does not write it, and skeleton {VERSION} with {chosen} {changes}",
+        file.path,
+    );
+    let apply = "from the repository's root: `git apply`, or by hand where the file no longer matches its context";
+    let mut fix = match (&diff, &then, add) {
+        (Some(_), Some(_), _) => format!(
+            "apply `diff`, what skeleton {VERSION} writes there against what skeleton {skeleton} wrote, {apply}"
+        ),
+        (Some(_), None, Some(capability)) => format!(
+            "apply `diff`, what `--with {capability}` changes there in what `agent-cli new` writes, {apply}"
+        ),
+        _ => format!(
+            "bring in by hand what `{}` writes there",
+            tool.new_command(new_names)
+        ),
+    };
+    let takes = |diff: &String| {
+        diff.lines()
+            .any(|line| line.starts_with('+') && line.contains("workspace = true"))
+    };
+    if file.path.ends_with("/Cargo.toml") && diff.as_ref().is_some_and(takes) {
+        fix.push_str("; then run `agent-cli upgrade`: a Cargo.toml still the skeleton's gives only the dependencies a member takes");
+    }
+    if add.is_none() {
+        fix.push_str(&format!("; where the file took it in its own words, record that in agent-cli.toml: `[[taken]]` with `file = \"{}\"` and `skeleton = {VERSION}`", file.path));
+    }
+    Owned::Lacks(Finding { finding, fix, diff }, holds.is_some())
 }
 
 #[cfg(test)]
