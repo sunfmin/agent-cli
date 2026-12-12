@@ -106,15 +106,21 @@ pub(crate) fn taken(old: &str, new: &str, text: &str) -> bool {
     let lines = matched(&old, &new);
     spans(&lines).into_iter().all(|(start, end)| {
         let hunk = lines.get(start..end).unwrap_or_default();
-        let side = |other: char| -> String {
-            hunk.iter()
-                .filter(|(sign, _)| *sign != other)
-                .map(|(_, line)| *line)
-                .collect()
-        };
         let removes = hunk.iter().any(|(sign, _)| *sign == '-');
-        text.contains(&side('-')) && !(removes && text.contains(&side('+')))
+        text.contains(&side(hunk, '-')) && !(removes && text.contains(&side(hunk, '+')))
     })
+}
+
+/// The text of `hunk`'s lines not signed `other`: its new side for `-`, its
+/// old for `+`.
+fn side(hunk: &[(char, &str)], other: char) -> String {
+    let mut text = String::new();
+    for (sign, line) in hunk {
+        if *sign != other {
+            text.push_str(line);
+        }
+    }
+    text
 }
 
 /// The lines each hunk of `lines` spans, from its first to past its last:
