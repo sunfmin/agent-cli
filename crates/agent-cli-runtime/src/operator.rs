@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use crate::{Kind, Needs, ROLES};
-use crate::{Outcome, Undo, env_name};
+use crate::{Undo, env_name};
 
 #[cfg(feature = "operators")]
 mod guard;
@@ -353,16 +353,6 @@ pub enum Reply {
     Audit(Audit),
     /// An irreversible command's plan.
     Planned(Planned),
-}
-
-impl Outcome for Reply {
-    fn exit_code(&self) -> u8 {
-        0
-    }
-
-    fn http_status(&self) -> u16 {
-        200
-    }
 }
 
 /// The headers a client of tool `name` sends a server whose tool has
