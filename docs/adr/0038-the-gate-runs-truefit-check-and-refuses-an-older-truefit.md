@@ -10,6 +10,8 @@ The gate first refuses a `truefit --version` older than `agent_cli_skeleton::TRU
 
 The rule `fit` reads commands, not comments, and asks a `gate.sh` the tool owns for `truefit check`; one still the skeleton's is `upgrade`'s.
 
+A gate made by hand takes the guard's lines from `agent-cli help gate`, which prints them cut from the skeleton's `gate.sh` and filled from `TRUEFIT` (`agent_cli_skeleton::truefit_guard`); the rule's fix names the check, its version, and that topic. No tool copies the number. `doctor` does not ask a hand-made gate that runs `truefit check` for the guard: a truefit without `check` fails that step anyway, so the gate is red either way and the guard only names the upgrade more plainly.
+
 agent-cli's own `[contract] standins` named a place truefit looks unasked, and truefit 0.1.44 then counted each stand-in twice and registered none, so the line is gone.
 
 `factorium worker exclusive -- truefit check` in agent-cli's root: 53.0s cold, at factorium's load 63 to 75; 8s warm.

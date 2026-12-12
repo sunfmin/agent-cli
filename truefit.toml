@@ -593,3 +593,9 @@ name = "an-older-truefit-is-refused-naming-the-upgrade"
 says = "The gate first refuses a `truefit --version` older than `agent_cli_skeleton::TRUEFIT`, the first release with `check`, naming the upgrade"
 source = "docs/adr/0038-the-gate-runs-truefit-check-and-refuses-an-older-truefit.md:7"
 check = ["test gate_sh_runs_truefit_check_and_refuses_an_older_truefit_naming_the_upgrade"]
+
+[[promise]]
+name = "doctor-asks-no-guard-of-a-hand-made-gate"
+says = "`doctor` does not ask a hand-made gate that runs `truefit check` for the guard"
+source = "docs/adr/0038-the-gate-runs-truefit-check-and-refuses-an-older-truefit.md:13"
+check = ["test a_fit_is_run_by_a_command_and_truefit_by_truefit_check"]

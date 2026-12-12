@@ -104,19 +104,7 @@ fn gate_sh_runs_truefit_model_only_where_no_promotion_stage_does() {
 /// The skeleton's gate.sh from its check of truefit's version to its
 /// `truefit check`, filled with the oldest truefit it takes.
 fn check_block() -> String {
-    let gate = include_str!("../templates/gate.sh");
-    let lines: Vec<&str> = gate.lines().collect();
-    let start = lines
-        .iter()
-        .position(|line| line.starts_with("truefit_said="))
-        .expect("gate.sh reads truefit's version");
-    let end = lines
-        .iter()
-        .position(|line| *line == "truefit check")
-        .expect("gate.sh runs truefit check");
-    lines[start..=end]
-        .join("\n")
-        .replace("{{truefit}}", agent_cli_skeleton::TRUEFIT)
+    format!("{}\ntruefit check", agent_cli_skeleton::truefit_guard())
 }
 
 /// The block run with a truefit that says `said` to `--version` (none at
