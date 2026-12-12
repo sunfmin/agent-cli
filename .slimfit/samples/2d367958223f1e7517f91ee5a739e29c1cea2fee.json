@@ -1,0 +1,33 @@
+{
+  "tip": "2d367958223f1e7517f91ee5a739e29c1cea2fee",
+  "from": "d8175663619774bcd4b5268157be9f633095aeb7",
+  "pool": 40,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:517:37: replace || with && in owned",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/record.rs:87:13: delete match arm (\"[[taken]]\", \"skeleton\", _, Some(taken)) in parse",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:455:56: replace || with && in align",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:1089:5: replace departures -> Vec<Rule> with vec![Default::default()]",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/record.rs:89:13: delete match arm (\"\", \"skeleton\", ..) in parse",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/record.rs:88:13: delete match arm (\"\", \"name\", ..) in parse",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
