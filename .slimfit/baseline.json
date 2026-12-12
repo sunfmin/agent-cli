@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 15564,
-      "test_lines": 18032,
-      "tests": 413,
+      "prod_lines": 15572,
+      "test_lines": 18082,
+      "tests": 408,
       "failures": 0,
       "test_seconds": 1.341,
-      "covered_lines": 9532,
+      "covered_lines": 9562,
       "uncovered_lines": 27
     }
   },
@@ -166,12 +166,6 @@
       "suite": "rust",
       "test": "agent-cli-skeleton::align::tests::the_skeleton_s_current_manifest_under_a_stale_hash_is_current_for_both",
       "hash": "439b5f9d0b0486f7",
-      "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
-    },
-    {
-      "suite": "rust",
-      "test": "agent-cli-skeleton::align::tests::a_current_skeleton_s_file_without_its_header_is_the_tool_s_own",
-      "hash": "3cff70f2141aa8de",
       "reason": "asserts its own finding (or none) and write on a tree of its own; no assertion of it is its other's, and a merge would put two trees' outcomes under one name"
     },
     {
@@ -551,8 +545,8 @@
   ],
   "measured": {
     "rust": {
-      "uncovered_lines": 292,
-      "test_seconds": 146.15
+      "uncovered_lines": 273,
+      "test_seconds": 91.941
     }
   }
 }
