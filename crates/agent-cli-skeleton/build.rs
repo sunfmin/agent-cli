@@ -5,7 +5,10 @@
 use std::{fs, path::Path, process::Command};
 
 fn main() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // Read when the script runs, not with env!: cargo reuses a compiled build
+    // script in a tree moved with its target/, which would read the old path.
+    let dir = std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
+    let root = Path::new(&dir).join("../..");
     let manifest = root.join("Cargo.toml");
     println!("cargo:rerun-if-changed={}", manifest.display());
     println!("cargo:rustc-env=AGENT_CLI_COMMIT={}", commit(&root));

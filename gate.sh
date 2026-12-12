@@ -20,6 +20,10 @@ cargo fmt --all --check
 # every file so named in a git dependency, a template too.
 sh tests/manifests.sh
 
+# No build script reads CARGO_MANIFEST_DIR with env!, whose path is stale in a
+# tree moved with its target/.
+sh tests/build-scripts.sh
+
 # What verify.sh does with the toolchain, with a stand-in brew and cargo-flux.
 sh tests/verify.sh
 
