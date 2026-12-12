@@ -328,4 +328,29 @@ mod tests {
         assert!(!store.beat((id, claim.attempt), 400).unwrap());
         assert_eq!(lease(&mut store, id), None);
     }
+
+    /// A step that cannot be repeated is recorded as begun before it runs,
+    /// so the next look at it finds it begun and unfinished; a step that
+    /// may repeat leaves nothing until its checkpoint.
+    #[test]
+    fn only_a_step_that_cannot_be_repeated_is_recorded_as_begun() {
+        let mut store = store("before-step");
+        let id = store.queue("work", "{}", 1).unwrap();
+        let at = (
+            id,
+            store.claim(Some(id), 7, 100, 1).unwrap().unwrap().attempt,
+        );
+
+        assert_eq!(store.before_step(at, 0, false).unwrap(), None);
+        assert_eq!(store.before_step(at, 0, false).unwrap(), None);
+
+        assert_eq!(store.before_step(at, 1, true).unwrap(), None);
+        assert_eq!(store.before_step(at, 1, true).unwrap(), Some(None));
+
+        store.checkpoint(at, 1, "\"done\"").unwrap();
+        assert_eq!(
+            store.before_step(at, 1, true).unwrap(),
+            Some(Some("\"done\"".to_owned()))
+        );
+    }
 }
