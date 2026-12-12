@@ -47,7 +47,7 @@ pub enum Rule {
     Crates,
     /// The command is not data through one function: no pure crate (`[package.metadata.flux]`) defines a `Request` (`struct` or `enum`) with serde derives, or no `fn handle(` outside the pure crates takes it; with `serve` in `agent-cli.toml`, a `Request` wraps an untyped JSON map or value (`struct Request(Map<…>)`), or a source builds a command line from a request for clap to parse again (`try_get_matches_from` fed from one); with `operators`, an `impl Operated for` names a type other than a pure crate's `Request`, or there is none. Read from the sources, without a build; a tool with no binary crate is left to the other rules.
     Handle,
-    /// `gate.sh` does not run one of the fits, slimfit, truefit and docfit, on a line that is no comment; in a subdirectory of an existing repository (`in_repo = true` in `agent-cli.toml`), truefit, since slimfit and docfit run from the repository's root. Or it runs truefit but no `truefit check`, truefit's one step in a gate in place of `truefit contract` and `truefit promise`; a `gate.sh` still the skeleton's is left to `upgrade`, which rewrites it.
+    /// `gate.sh` does not run one of the fits, slimfit, truefit and docfit, on a line that is no comment; in a subdirectory of an existing repository (`in_repo = true` in `agent-cli.toml`), truefit, since slimfit and docfit run from the repository's root. Or it runs truefit but no `truefit check`, truefit's one step in a gate in place of `truefit contract` and `truefit promise`; or its guard before `truefit check` (`printf '%s\n' <floor> "$truefit_has"`) lets pass a truefit older than the one this agent-cli asks for. A `gate.sh` still the skeleton's is left to `upgrade`, which rewrites it.
     Fit,
     /// `truefit.toml` declares a `[[model]]`, and the stage `agent-cli help gate` names for it runs no `truefit model`: the script `factorium.toml`'s `[gate] slow` names, or `gate.sh` where there is no `[gate] slow`; or `factorium.toml`'s `[gate] regenerated` lists no `.truefit/models/*.json`, the record each run rewrites. With no `factorium.toml`, `gate.sh` is the stage and no `regenerated` is asked for.
     Model,
@@ -248,7 +248,8 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
 /// The drift `fit` of a gate whose lines, comments dropped, are `code`:
 /// each fit no line runs, those at the root aside `in_repo`; and, but in a
 /// gate that is still the skeleton's (`skeleton_s`), which `upgrade`
-/// rewrites, a truefit run by no `truefit check`.
+/// rewrites, a truefit run by no `truefit check`, or behind a guard whose
+/// floor is older than [`TRUEFIT`].
 fn unfit(code: &[&str], in_repo: bool, skeleton_s: bool) -> Vec<Drift> {
     let runs = |command: &str| code.iter().any(|line| line.contains(command));
     let mut drifts = Vec::new();
@@ -272,9 +273,39 @@ fn unfit(code: &[&str], in_repo: bool, skeleton_s: bool) -> Vec<Drift> {
                 ),
                 &["gate.sh"],
             ));
+        } else if fit == "truefit"
+            && !skeleton_s
+            && let Some(floor) = code.iter().find_map(|line| guarded(line))
+            && version(floor) < version(TRUEFIT)
+        {
+            drifts.push(Drift::new(
+                Rule::Fit,
+                format!(
+                    "gate.sh's guard before `truefit check` lets truefit {floor} pass, older than {TRUEFIT}, the oldest whose `truefit check` this agent-cli asks for"
+                ),
+                format!(
+                    "replace the guard's lines in gate.sh with those `agent-cli help gate` gives, whose floor {TRUEFIT} it fills"
+                ),
+                &["gate.sh"],
+            ));
         }
     }
     drifts
+}
+
+/// The floor of the truefit guard on `line`, the version its `printf` sets
+/// beside the installed one: `printf '%s\n' 0.1.44 "$truefit_has"`.
+fn guarded(line: &str) -> Option<&str> {
+    let (_, rest) = line.split_once("printf '%s\\n' ")?;
+    let (floor, _) = rest.split_once(" \"$truefit_has\"")?;
+    Some(floor.trim())
+}
+
+/// `major.minor.patch` as numbers, so 0.1.9 is older than 0.1.44; a part
+/// that is no number counts as 0.
+fn version(text: &str) -> [u32; 3] {
+    let mut parts = text.split('.').map(|part| part.parse().unwrap_or(0));
+    [(); 3].map(|()| parts.next().unwrap_or(0))
 }
 
 /// The script a released tool builds, checks and cuts with.
@@ -1546,6 +1577,58 @@ mod tests {
             "#!/bin/sh\nslimfit check\ndocfit check\n./target/debug/truefit check\ntruefit model >/dev/null\n",
         ] {
             assert_eq!(fits(gate), [], "{gate}");
+        }
+    }
+
+    /// A hand-made gate's guard keeps its floor where agent-cli cannot
+    /// raise it: one older than `TRUEFIT` is a finding naming the floor to
+    /// write; the guard `help gate` gives, a newer floor, or no guard is
+    /// none.
+    #[test]
+    fn a_hand_made_gate_s_truefit_guard_older_than_truefit_is_a_finding() {
+        use crate::TRUEFIT;
+        let fits = |gate: &str| {
+            let mut files = HAND_MADE.to_vec();
+            files.retain(|(path, _)| *path != "gate.sh");
+            files.push(("gate.sh", gate));
+            doctor(&Written(&tree(&files)), &Pins::current(), &Lacking)
+                .into_iter()
+                .filter(|drift| drift.rule == Rule::Fit)
+                .map(|drift| (drift.finding, drift.fix, drift.files))
+                .collect::<Vec<_>>()
+        };
+        let gate = |guard: &str| {
+            format!("#!/bin/sh\nslimfit check\ndocfit check\n{guard}\ntruefit check\n")
+        };
+        let current = crate::truefit_guard();
+        assert!(
+            current.contains(&format!("printf '%s\\n' {} \"$truefit_has\"", TRUEFIT)),
+            "{current}"
+        );
+        let stale = current.replace(TRUEFIT, "0.1.43");
+        let found = fits(&gate(&stale));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(
+            found[0].0,
+            format!(
+                "gate.sh's guard before `truefit check` lets truefit 0.1.43 pass, older than {TRUEFIT}, the oldest whose `truefit check` this agent-cli asks for"
+            )
+        );
+        assert!(
+            found[0].1.contains(&format!("floor {TRUEFIT}"))
+                && found[0].1.contains("`agent-cli help gate`"),
+            "{}",
+            found[0].1
+        );
+        assert_eq!(found[0].2, ["gate.sh"]);
+        // Compared as numbers, not text: 0.1.9 is older than 0.1.44.
+        assert_eq!(fits(&gate(&current.replace(TRUEFIT, "0.1.9"))).len(), 1);
+        for fine in [
+            current.clone(),
+            current.replace(TRUEFIT, "0.2.0"),
+            String::from("# no guard"),
+        ] {
+            assert_eq!(fits(&gate(&fine)), [], "{fine}");
         }
     }
 

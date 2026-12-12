@@ -2,7 +2,7 @@
 
 `gate.sh` runs `cargo fmt --check`, `./verify.sh`, `clippy -D warnings`, for a tool released for more than macOS `packaging/release.sh check`, which compiles the all-in-one build for Linux and Windows on the release's toolchain ([release](help:release)), then the fits, `truefit check` after a check that `truefit --version` is {const:TRUEFIT} or newer, `slimfit check` running the tests with `cargo nextest run`, then `cargo test --doc --workspace`, the doctests, which nextest does not run. It runs on the nightly the installed flux-toolchain names ([the prover](help:flux)), and `./verify.sh` runs Flux with `FLUXFLAGS="-Ftimings -Ffixpoint-timeout=20 -Fcatch-bugs"`: a solver query's limit is twenty seconds. A cold run has no `target/` and none of the workspace's directory under `~/.cargo/targets`, where `cargo flux` builds.
 
-A gate made by hand runs `truefit check` behind the same check, these lines, filled as the skeleton's gate has them; `agent-cli doctor` asks a gate that runs truefit for `truefit check`, not for these lines, since an older truefit fails `truefit check` anyway, only less plainly:
+A gate made by hand runs `truefit check` behind the same check, these lines, filled as the skeleton's gate has them; `agent-cli doctor` asks a gate that runs truefit for `truefit check`, not for these lines, since an older truefit fails `truefit check` anyway, only less plainly; but where the lines are there, a floor older than {const:TRUEFIT} is a finding of `doctor`, whose fix is to paste them again, so a raised floor reaches a gate made by hand as `upgrade` brings it to the skeleton's:
 
 ```sh
 {const:TRUEFIT_GUARD}
