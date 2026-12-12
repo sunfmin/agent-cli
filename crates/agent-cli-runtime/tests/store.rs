@@ -63,6 +63,29 @@ fn with_no_db_the_store_is_in_the_data_directory() {
     );
 }
 
+/// A store already at its last step's version opens, and is read, while
+/// another process holds the write lock: opening it takes no lock, so reads
+/// never queue behind a store's writes.
+#[test]
+fn a_store_at_its_version_opens_while_another_writes() {
+    let db = scratch("writing").join("writing.db");
+    let steps = ["CREATE TABLE a (x)"];
+    drop(Store::open("writing", Some(&db), &steps).unwrap());
+    let mut writer = rusqlite::Connection::open(&db).unwrap();
+    let writing = writer
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
+    let start = std::time::Instant::now();
+    let store = Store::open("writing", Some(&db), &steps).unwrap();
+    assert_eq!(store.export().unwrap()["tables"]["a"], json!([]));
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(1),
+        "{:?}",
+        start.elapsed()
+    );
+    writing.rollback().unwrap();
+}
+
 /// How many open a store not yet made at once, in the tests below.
 const AT_ONCE: usize = 16;
 
