@@ -1,0 +1,34 @@
+{
+  "tree": "2d367958223f1e7517f91ee5a739e29c1cea2fee+d1fba762150c532c",
+  "picker": "codex:01a26b50-b2dc-7061-8a33-53efc374efef:default",
+  "author": "claude-code:a129c681-6de2-5297-b6e0-6d20ed889b0b:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:514:26: replace < with <= in owned",
+        "why": "A tool already at the current skeleton may get a spurious finding for an owned non-seed file when historical templates are unavailable.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:554:9: delete match arm (Some(_), None, Some(capability)) in owned",
+        "why": "An add operation could still report the right diff while giving generic instructions that omit how to apply the capability-specific change.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:566:43: replace && with || in owned",
+        "why": "The own-words test checks for the record hint but could miss an extra workspace dependency instruction on a workflow, or one on a member manifest whose diff adds no workspace dependency.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/record.rs:94:21: delete match arm \"\\\"macos\\\"\" in parse",
+        "why": "The mixed-table parser test uses release = false, so macOS-only records could silently fall through to an all-platform release.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 154
+}
