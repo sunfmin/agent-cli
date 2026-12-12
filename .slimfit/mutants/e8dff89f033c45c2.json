@@ -1,0 +1,16 @@
+{
+  "tree": "4e0a8030a86f7ed04adc12bd80e2352eee194409+4ff86bcd6d46ddfc",
+  "picker": "codex:01a26a45-5038-7b32-8265-7f1275703dfd:default",
+  "author": "claude-code:f1c45234-8134-5c7c-ac55-42035b7baa0d:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:193:55: replace == with != in doctor",
+        "why": "A tool-owned gate that still runs `truefit contract` could lose its `fit` finding when another file is still generated, a mixed-ownership case the shown tests do not exercise.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 39
+}
