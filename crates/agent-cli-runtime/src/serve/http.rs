@@ -340,3 +340,36 @@ fn reason(status: u16) -> &'static str {
         _ => "",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, net::TcpListener, sync::mpsc, thread};
+
+    use super::*;
+
+    /// A connection kept open with no request begun ends once the server
+    /// drains, though its client never closes it: the server closes it,
+    /// and serves nothing on it.
+    #[test]
+    fn an_idle_connection_is_closed_once_the_server_drains() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, peer) = listener.accept().unwrap();
+        let (ended, end) = mpsc::channel();
+        thread::spawn(move || {
+            let served = Cell::new(0);
+            let draining = AtomicBool::new(true);
+            connection(&stream, peer, &draining, Duration::from_millis(1), |_| {
+                served.set(served.get() + 1);
+            });
+            ended.send(served.get()).unwrap();
+        });
+
+        let served = end.recv_timeout(Duration::from_secs(10));
+        assert_eq!(served, Ok(0), "the idle connection was not ended");
+        client
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        assert_eq!(client.read(&mut [0; 1]).unwrap(), 0, "it was not closed");
+    }
+}
