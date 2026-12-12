@@ -1123,31 +1123,26 @@ fn taken(tree: &impl Tree, record: &Record) -> Vec<Drift> {
     let fix = format!(
         "set its `file` to a file of the tool's own and its `skeleton` to the one whose change that file took in its own words, at most {VERSION}, or delete it"
     );
-    let flawed = |taken: &record::Taken| match taken.skeleton {
-        _ if tree.read(&taken.file).is_none() => Some(String::from("no file here")),
-        None => Some(String::from("no `skeleton`")),
-        Some(skeleton) if skeleton > VERSION => Some(format!(
-            "skeleton {skeleton}, and this agent-cli writes {VERSION}"
-        )),
-        Some(_) => None,
+    let flawed = |taken: &record::Taken| {
+        let newer = taken.skeleton.filter(|skeleton| *skeleton > VERSION);
+        let why = if tree.read(&taken.file).is_none() {
+            String::from("no file here")
+        } else if let Some(skeleton) = newer {
+            format!("skeleton {skeleton}, and this agent-cli writes {VERSION}")
+        } else if taken.skeleton.is_none() {
+            String::from("no `skeleton`")
+        } else {
+            return None;
+        };
+        let finding = format!("the `[[taken]]` of `{}` names {why}", taken.file);
+        Some(Drift::new(
+            Rule::Taken,
+            finding,
+            fix.clone(),
+            &[record::PATH],
+        ))
     };
-    record
-        .taken
-        .iter()
-        .filter_map(|taken| {
-            let finding = format!(
-                "the `[[taken]]` of `{}` names {}",
-                taken.file,
-                flawed(taken)?
-            );
-            Some(Drift::new(
-                Rule::Taken,
-                finding,
-                fix.clone(),
-                &[record::PATH],
-            ))
-        })
-        .collect()
+    record.taken.iter().filter_map(flawed).collect()
 }
 
 /// The drift of the files of the skeleton of a tool `agent-cli new` made;
