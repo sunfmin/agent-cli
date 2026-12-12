@@ -32,41 +32,60 @@ fn code(refusal: Refusal) -> &'static str {
 }
 
 /// The bodies `agent-cli help sessions` gives a client of another language,
-/// under a `Request` tagged `command` as the skeleton's is.
+/// under a `Request` tagged `command` as the skeleton's is, its
+/// `SessionCommand` tagged `verb`: each command is written as its body, and
+/// its body read back as it. `dry_run` may be left out: it is false.
 #[test]
 fn the_session_bodies_are_the_ones_the_help_gives() {
-    let refresh = Request::Session(SessionCommand::Refresh {
+    use serde_json::json;
+    let dry_run = |dry_run| agent_cli_runtime::DryRun { dry_run };
+    let refresh = SessionCommand::Refresh {
         refresh: "<token>".to_owned(),
-    });
-    assert_eq!(
-        serde_json::to_value(&refresh).unwrap(),
-        serde_json::json!({"command": "session", "verb": "refresh", "refresh": "<token>"})
-    );
-    let logout = Request::Session(SessionCommand::Logout {
+    };
+    let logout = |dry| SessionCommand::Logout {
         refresh: "<token>".to_owned(),
-        dry_run: agent_cli_runtime::DryRun { dry_run: false },
-    });
-    assert_eq!(
-        serde_json::to_value(&logout).unwrap(),
-        serde_json::json!({"command": "session", "verb": "logout", "refresh": "<token>", "dry_run": false})
-    );
-    let revoke = Request::Session(SessionCommand::Revoke {
+        dry_run: dry_run(dry),
+    };
+    let revoke = || SessionCommand::Revoke {
         user: "<id>".to_owned(),
-        dry_run: agent_cli_runtime::DryRun { dry_run: false },
-    });
-    assert_eq!(
-        serde_json::to_value(&revoke).unwrap(),
-        serde_json::json!({"command": "session", "verb": "revoke", "user": "<id>", "dry_run": false})
-    );
-    // `dry_run` may be left out: it is false.
-    let left_out: Request = serde_json::from_value(
-        serde_json::json!({"command": "session", "verb": "revoke", "user": "<id>"}),
-    )
-    .unwrap();
-    assert_eq!(
-        serde_json::to_value(&left_out).unwrap(),
-        serde_json::to_value(&revoke).unwrap()
-    );
+        dry_run: dry_run(false),
+    };
+    // Each body, the command it is, and whether the command is written as
+    // it (a body leaving `dry_run` out is only read).
+    for (body, command, written) in [
+        (
+            json!({"command": "session", "verb": "refresh", "refresh": "<token>"}),
+            refresh,
+            true,
+        ),
+        (
+            json!({"command": "session", "verb": "logout", "refresh": "<token>", "dry_run": false}),
+            logout(false),
+            true,
+        ),
+        (
+            json!({"command": "session", "verb": "logout", "refresh": "<token>", "dry_run": true}),
+            logout(true),
+            true,
+        ),
+        (
+            json!({"command": "session", "verb": "revoke", "user": "<id>", "dry_run": false}),
+            revoke(),
+            true,
+        ),
+        (
+            json!({"command": "session", "verb": "revoke", "user": "<id>"}),
+            revoke(),
+            false,
+        ),
+    ] {
+        let command = serde_json::to_value(Request::Session(command)).unwrap();
+        if written {
+            assert_eq!(command, body, "written: {body}");
+        }
+        let read: Request = serde_json::from_value(body.clone()).unwrap();
+        assert_eq!(serde_json::to_value(read).unwrap(), command, "read: {body}");
+    }
 }
 
 /// A refresh token is base64url, so about 1 in 64 starts with `-`: clap
@@ -302,6 +321,10 @@ fn refused(answer: Answer) -> String {
     }
 }
 
+/// The body, not the path, says which command runs; a client in any
+/// language sends the bodies `help sessions` gives: the tool's `Request`,
+/// tagged `command`, its `SessionCommand` tagged `verb`, with no
+/// `Authorization`.
 #[test]
 fn the_body_not_the_path_says_which_command_runs() {
     let dir = tempdir("route");
@@ -309,12 +332,26 @@ fn the_body_not_the_path_says_which_command_runs() {
     let login = Request::Login {
         user: "ada".to_owned(),
     };
-    let issued = issued(post(&server, "/login", &login, None));
+    let first = issued(post(&server, "/login", &login, None));
     // The path says whether its caller is authenticated: `whoami` sent to
     // the open `/login` runs, as anyone, its token unread.
-    match post(&server, "/login", &Request::Whoami, Some(&issued.access)) {
+    match post(&server, "/login", &Request::Whoami, Some(&first.access)) {
         Answer::Who { who } => assert_eq!(who, None),
         other => panic!("{other:?}"),
+    }
+    // A client refreshes and logs out with the JSON bodies the help gives.
+    let raw = |path: &str, body: serde_json::Value| -> Answer {
+        call_with(&server, path, &body, &[]).unwrap()
+    };
+    let body =
+        serde_json::json!({"command": "session", "verb": "refresh", "refresh": first.refresh});
+    let second = issued(raw("/session/refresh", body));
+    assert_eq!(second.user, "ada", "refreshed");
+    let body =
+        serde_json::json!({"command": "session", "verb": "logout", "refresh": second.refresh});
+    match raw("/session/logout", body) {
+        Answer::Session(Reply::Ended(ended)) => assert_eq!(ended.ended, 1, "logged out"),
+        other => panic!("not ended: {other:?}"),
     }
 }
 
@@ -383,71 +420,10 @@ fn two_servers_sharing_one_store_verify_and_refresh_each_other_s_sessions() {
     );
 }
 
-#[test]
-fn a_session_command_s_body_is_the_tool_s_request_its_verb_tagged() {
-    // The bodies `agent-cli help sessions` gives, the tool's `Request`
-    // tagged `command`, as this test's is.
-    let body = |json: &str| serde_json::to_value(serde_json::from_str::<Request>(json).unwrap());
-    for (json, command) in [
-        (
-            r#"{"command": "session", "verb": "refresh", "refresh": "<token>"}"#,
-            SessionCommand::Refresh {
-                refresh: "<token>".to_owned(),
-            },
-        ),
-        (
-            r#"{"command": "session", "verb": "logout", "refresh": "<token>", "dry_run": true}"#,
-            SessionCommand::Logout {
-                refresh: "<token>".to_owned(),
-                dry_run: agent_cli_runtime::DryRun { dry_run: true },
-            },
-        ),
-        (
-            r#"{"command": "session", "verb": "revoke", "user": "ada"}"#,
-            SessionCommand::Revoke {
-                user: "ada".to_owned(),
-                dry_run: agent_cli_runtime::DryRun { dry_run: false },
-            },
-        ),
-    ] {
-        assert_eq!(
-            body(json).unwrap(),
-            serde_json::to_value(Request::Session(command)).unwrap(),
-            "{json}"
-        );
-    }
-}
-
 /// A fresh directory of this test's own.
 fn tempdir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("session-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
-}
-
-/// A client in any language sends the bodies `help sessions` gives: the
-/// tool's `Request`, tagged `command`, its `SessionCommand` tagged `verb`,
-/// with no `Authorization`.
-#[test]
-fn a_client_refreshes_and_logs_out_with_the_json_bodies_the_help_gives() {
-    let dir = tempdir("wire");
-    let server = serve(sqlite(&dir));
-    let login = Request::Login {
-        user: "ada".to_owned(),
-    };
-    let first = issued(post(&server, "/login", &login, None));
-    let raw = |path: &str, body: serde_json::Value| -> Answer {
-        call_with(&server, path, &body, &[]).unwrap()
-    };
-    let body =
-        serde_json::json!({"command": "session", "verb": "refresh", "refresh": first.refresh});
-    let second = issued(raw("/session/refresh", body));
-    assert_eq!(second.user, "ada");
-    let body =
-        serde_json::json!({"command": "session", "verb": "logout", "refresh": second.refresh});
-    match raw("/session/logout", body) {
-        Answer::Session(Reply::Ended(ended)) => assert_eq!(ended.ended, 1),
-        other => panic!("not ended: {other:?}"),
-    }
 }
