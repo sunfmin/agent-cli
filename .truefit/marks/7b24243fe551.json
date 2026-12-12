@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Up to skeleton 22 a new tool's gate ran `truefit contract`, which judges only the stand-ins `truefit.toml` declares, and the skeleton declared none nor said where one goes: across this host's repositories nine stand-ins went unjudged.",
+  "source": "docs/adr/0038-the-gate-runs-truefit-check-and-refuses-an-older-truefit.md:3",
+  "why": "the history that led to the decision, not a promise of the tool"
+}

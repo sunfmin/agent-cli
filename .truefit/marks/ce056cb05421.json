@@ -1,0 +1,5 @@
+{
+  "mark": "promise",
+  "sentence": "So the skeleton's `gate.sh` runs `truefit check` (`truefit check --help`), in place of `truefit contract` and never beside `truefit promise`. A stand-in found that no `[[standin]]` declares fails, and so does a promise no test keeps; a tool with neither passes.",
+  "source": "docs/adr/0038-the-gate-runs-truefit-check-and-refuses-an-older-truefit.md:5"
+}

@@ -581,3 +581,15 @@ lapsed = "r.state.lapsed"
 holder = "r.state.holder"
 phase = "r.state.phase"
 stranded = "[k \\in DOMAIN r.state.stranded |-> {r.state.stranded[k][i] : i \\in DOMAIN r.state.stranded[k]}]"
+
+[[promise]]
+name = "the-gate-runs-truefit-check-alone"
+says = "the skeleton's `gate.sh` runs `truefit check` (`truefit check --help`), in place of `truefit contract` and never beside `truefit promise`"
+source = "docs/adr/0038-the-gate-runs-truefit-check-and-refuses-an-older-truefit.md:5"
+check = ["test gate_sh_runs_truefit_check_and_refuses_an_older_truefit_naming_the_upgrade, new_in_repo_writes_only_the_subdirectory_and_answers_what_the_root_needs"]
+
+[[promise]]
+name = "an-older-truefit-is-refused-naming-the-upgrade"
+says = "The gate first refuses a `truefit --version` older than `agent_cli_skeleton::TRUEFIT`, the first release with `check`, naming the upgrade"
+source = "docs/adr/0038-the-gate-runs-truefit-check-and-refuses-an-older-truefit.md:7"
+check = ["test gate_sh_runs_truefit_check_and_refuses_an_older_truefit_naming_the_upgrade"]

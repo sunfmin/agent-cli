@@ -52,4 +52,5 @@ ignore = [
 "docs/adr/0035-a-tool-s-pages-are-answered-beside-its-commands-on-its-one-server.md" = "adr"
 "docs/adr/0036-agent-cli-s-workspace-holds-the-libraries-other-tools-take.md" = "adr"
 "docs/adr/0037-the-skeleton-s-root-manifest-gives-only-what-a-member-takes.md" = "adr"
+"docs/adr/0038-the-gate-runs-truefit-check-and-refuses-an-older-truefit.md" = "adr"
 "skills/agent-cli/.skill-spec.md" = "skill"

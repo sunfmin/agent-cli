@@ -162,6 +162,16 @@ fn checks_with(said: Option<&str>) -> (bool, String) {
 
 #[test]
 fn gate_sh_runs_truefit_check_and_refuses_an_older_truefit_naming_the_upgrade() {
+    // `check` alone: never `contract` or `promise` beside it.
+    let gate = include_str!("../templates/gate.sh");
+    for step in ["truefit contract", "truefit promise"] {
+        assert!(
+            !gate
+                .lines()
+                .any(|line| !line.trim_start().starts_with('#') && line.contains(step)),
+            "gate.sh runs {step}"
+        );
+    }
     let oldest = agent_cli_skeleton::TRUEFIT;
     let (major, rest) = oldest.split_once('.').unwrap();
     let (minor, patch) = rest.split_once('.').unwrap();
