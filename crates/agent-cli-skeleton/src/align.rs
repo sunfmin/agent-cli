@@ -429,22 +429,21 @@ pub fn align(
                 // one recorded as taking this skeleton's change in its own
                 // words: no finding. A capability's change is never recorded.
                 let recorded = add.is_none()
-                    && tool.record.taken.iter().any(|taken| {
-                        taken.file == file.path && taken.skeleton.is_some_and(|at| at >= VERSION)
-                    });
-                let holds = |then: &String, written: &File| {
-                    let text = tree.read(&file.path).unwrap_or_default();
-                    diff::taken(then, &written.contents, &text)
+                    && (tool.record.taken.iter())
+                        .any(|taken| taken.file == file.path && taken.skeleton >= Some(VERSION));
+                let holds = match (&diff, &then, written) {
+                    (Some(_), Some(then), Some(written)) => Some(diff::taken(
+                        then,
+                        &written.contents,
+                        &tree.read(&file.path).unwrap_or_default(),
+                    )),
+                    _ => None,
                 };
-                if recorded
-                    || matches!((&diff, &then, written), (Some(_), Some(then), Some(written)) if holds(then, written))
-                {
+                if recorded || holds == Some(true) {
                     took = true;
                     continue;
                 }
-                if diff.is_some() && then.is_some() && written.is_some() {
-                    held = true;
-                }
+                held |= holds.is_some();
                 let chosen = match new_names.as_slice() {
                     [] => String::from("no capability"),
                     names => record::written(names),
@@ -458,10 +457,6 @@ pub fn align(
                     file.path,
                 );
                 let apply = "from the repository's root: `git apply`, or by hand where the file no longer matches its context";
-                let own_words = format!(
-                    "; where the file took it in its own words, record that in agent-cli.toml: `[[taken]]` with `file = \"{}\"` and `skeleton = {VERSION}`",
-                    file.path
-                );
                 let mut fix = match (&diff, &then, add) {
                     (Some(_), Some(_), _) => format!(
                         "apply `diff`, what skeleton {VERSION} writes there against what skeleton {skeleton} wrote, {apply}"
@@ -482,7 +477,7 @@ pub fn align(
                     fix.push_str("; then run `agent-cli upgrade`: a Cargo.toml still the skeleton's gives only the dependencies a member takes");
                 }
                 if add.is_none() {
-                    fix.push_str(&own_words);
+                    fix.push_str(&format!("; where the file took it in its own words, record that in agent-cli.toml: `[[taken]]` with `file = \"{}\"` and `skeleton = {VERSION}`", file.path));
                 }
                 plan.findings.push(Finding { finding, fix, diff });
             }

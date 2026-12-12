@@ -1120,38 +1120,34 @@ fn departures(tree: &impl Tree, record: &Record, drifts: &mut Vec<Drift>) -> Vec
 /// A drift for each `[[taken]]` of `record` that records nothing: one
 /// naming no file of `tree`, no skeleton, or one newer than this one.
 fn taken(tree: &impl Tree, record: &Record) -> Vec<Drift> {
-    let mut drifts = Vec::new();
-    for taken in &record.taken {
-        let file = &taken.file;
-        let (finding, fix) = if tree.read(file).is_none() {
-            (
-                format!("a `[[taken]]` names `{file}`, which is no file here"),
-                String::from(
-                    "set its `file` to the path of the file of the tool's own that took the skeleton's change, or delete it",
-                ),
-            )
-        } else {
-            match taken.skeleton {
-                Some(skeleton) if skeleton <= VERSION => continue,
-                Some(skeleton) => (
-                    format!(
-                        "the `[[taken]]` of `{file}` names skeleton {skeleton}, and this agent-cli writes {VERSION}"
-                    ),
-                    String::from(
-                        "install the newest agent-cli, `sunfmin/tap/agent-cli`, or set its `skeleton` to the one whose change the file took",
-                    ),
-                ),
-                None => (
-                    format!("the `[[taken]]` of `{file}` names no `skeleton`"),
-                    format!(
-                        "set its `skeleton` to the one whose change the file took, {VERSION} for what `agent-cli upgrade`'s `diff` shows"
-                    ),
-                ),
-            }
-        };
-        drifts.push(Drift::new(Rule::Taken, finding, fix, &[record::PATH]));
-    }
-    drifts
+    let fix = format!(
+        "set its `file` to a file of the tool's own and its `skeleton` to the one whose change that file took in its own words, at most {VERSION}, or delete it"
+    );
+    let flawed = |taken: &record::Taken| match taken.skeleton {
+        _ if tree.read(&taken.file).is_none() => Some(String::from("no file here")),
+        None => Some(String::from("no `skeleton`")),
+        Some(skeleton) if skeleton > VERSION => Some(format!(
+            "skeleton {skeleton}, and this agent-cli writes {VERSION}"
+        )),
+        Some(_) => None,
+    };
+    record
+        .taken
+        .iter()
+        .filter_map(|taken| {
+            let finding = format!(
+                "the `[[taken]]` of `{}` names {}",
+                taken.file,
+                flawed(taken)?
+            );
+            Some(Drift::new(
+                Rule::Taken,
+                finding,
+                fix.clone(),
+                &[record::PATH],
+            ))
+        })
+        .collect()
 }
 
 /// The drift of the files of the skeleton of a tool `agent-cli new` made;
@@ -1856,7 +1852,7 @@ mod tests {
         assert_eq!(
             recording(&taken("nope.sh", &format!("skeleton = {now}\n"))),
             [(
-                String::from("a `[[taken]]` names `nope.sh`, which is no file here"),
+                String::from("the `[[taken]]` of `nope.sh` names no file here"),
                 record.clone()
             )]
         );

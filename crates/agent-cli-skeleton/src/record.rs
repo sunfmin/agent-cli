@@ -57,74 +57,48 @@ pub struct Taken {
     pub skeleton: Option<u32>,
 }
 
-/// The table being read, until the next one.
-enum Table {
-    Top,
-    Departure(Departure),
-    Taken(Taken),
-    Other,
-}
-
-impl Table {
-    /// Keeps in `record` what this table recorded.
-    fn close(self, record: &mut Record) {
-        match self {
-            Table::Departure(departure) => record.departures.push(departure),
-            Table::Taken(taken) => record.taken.push(taken),
-            Table::Top | Table::Other => {}
-        }
-    }
-}
-
 /// What `text` records.
 pub fn parse(text: &str) -> Record {
     let mut record = Record::default();
-    let mut table = Table::Top;
+    // The table the line is in, `""` at the top; a `[[departure]]` or a
+    // `[[taken]]` adds its entry where it starts.
+    let mut table = "";
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with('[') {
-            let next = match line {
-                "[[departure]]" => Table::Departure(Departure::default()),
-                "[[taken]]" => Table::Taken(Taken::default()),
-                _ => Table::Other,
-            };
-            std::mem::replace(&mut table, next).close(&mut record);
+            table = line;
+            match table {
+                "[[departure]]" => record.departures.push(Departure::default()),
+                "[[taken]]" => record.taken.push(Taken::default()),
+                _ => {}
+            }
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
         let (key, value) = (key.trim(), value.trim());
-        if let Table::Departure(departure) = &mut table {
-            match key {
-                "rule" => departure.rule = string(value),
-                "adr" => departure.adr = string(value),
-                _ => {}
-            }
-        } else if let Table::Taken(taken) = &mut table {
-            match key {
-                "file" => taken.file = string(value),
-                "skeleton" => taken.skeleton = value.parse().ok(),
-                _ => {}
-            }
-        } else if let Table::Top = table {
-            match key {
-                "name" => record.name = Some(string(value)),
-                "skeleton" => record.skeleton = value.parse().ok(),
-                "with" => record.with = list(value),
-                "release" => {
-                    record.release = match value {
-                        "false" => Release::Never,
-                        "\"macos\"" => Release::Macos,
-                        _ => Release::Every,
-                    }
+        let departure = record.departures.last_mut();
+        let taken = record.taken.last_mut();
+        match (table, key, departure, taken) {
+            ("[[departure]]", "rule", Some(departure), _) => departure.rule = string(value),
+            ("[[departure]]", "adr", Some(departure), _) => departure.adr = string(value),
+            ("[[taken]]", "file", _, Some(taken)) => taken.file = string(value),
+            ("[[taken]]", "skeleton", _, Some(taken)) => taken.skeleton = value.parse().ok(),
+            ("", "name", ..) => record.name = Some(string(value)),
+            ("", "skeleton", ..) => record.skeleton = value.parse().ok(),
+            ("", "with", ..) => record.with = list(value),
+            ("", "release", ..) => {
+                record.release = match value {
+                    "false" => Release::Never,
+                    "\"macos\"" => Release::Macos,
+                    _ => Release::Every,
                 }
-                "in_repo" => record.in_repo = value == "true",
-                _ => {}
             }
+            ("", "in_repo", ..) => record.in_repo = value == "true",
+            _ => {}
         }
     }
-    table.close(&mut record);
     record
 }
 
