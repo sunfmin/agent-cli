@@ -488,6 +488,14 @@
       "commits_90d": 27,
       "commits_total": 27,
       "reason": "The runtime's crate root: the feature-gated module list, the output contract's shared types (Outcome, Undo, Fault, Refused) and the store helpers both stores share. Its churn is each capability's module line and feature gate, which belong here; no module behind it is a pass-through."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/db.rs",
+      "prod_lines": 203,
+      "commits_90d": 21,
+      "commits_total": 21,
+      "reason": "Deep already: Store::open hides WAL, busy waits, the tool's and the runtime's migrations, the kept-version guard and the export behind open, connection and export; each capability's tables live in its own module (jobs/sqlite.rs, session, operator), so its churn was the store's own features (kept config, wipe, export of blobs), not callers reaching in."
     }
   ],
   "kept_spans": [
