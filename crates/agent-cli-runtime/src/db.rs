@@ -199,6 +199,15 @@ enum Kept {
 }
 
 impl Kept {
+    /// The version, read with no lock and nothing made: none when its table
+    /// or row is missing.
+    fn peek(self, connection: &Connection) -> Option<i64> {
+        match self {
+            Kept::UserVersion => version(connection).ok(),
+            Kept::Config(key) => config(connection, key).ok()??.parse().ok(),
+        }
+    }
+
     fn read(self, connection: &Connection) -> Result<i64, Refusal> {
         match self {
             Kept::UserVersion => version(connection),
@@ -251,8 +260,12 @@ pub(crate) fn set_config(connection: &Connection, key: &str, value: &str) -> Res
 
 /// Runs the steps the store has not, one transaction each, reading its
 /// version again inside each, so two processes opening it at once run each
-/// step once.
+/// step once. A store already at the last step's version is only read,
+/// under no lock: an open never queues behind other processes' writes.
 fn migrate(connection: &mut Connection, steps: &[&str], kept: Kept) -> Result<(), Refusal> {
+    if kept.peek(connection) == i64::try_from(steps.len()).ok() {
+        return Ok(());
+    }
     loop {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
