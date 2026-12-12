@@ -2007,7 +2007,12 @@ fn the_served_gate_runs_its_binary_in_a_home_of_its_own() {
     );
     let bin = home.join(".cargo/bin");
     for fit in ["docfit", "truefit", "slimfit"] {
-        program(&bin.join(fit), "#!/bin/sh\nexit 0\n");
+        // Each says its version as the oldest the gate takes.
+        let says = format!(
+            "#!/bin/sh\n[ \"$1\" = --version ] && echo '{fit} {}'\nexit 0\n",
+            agent_cli_skeleton::TRUEFIT
+        );
+        program(&bin.join(fit), &says);
     }
     let served = "#!/bin/sh\n\
         echo \"$1 $HOME $(ls -A \"$HOME\" | paste -sd, -)\" >>\"$SEEN\"\n\
