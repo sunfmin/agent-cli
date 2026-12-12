@@ -360,6 +360,10 @@ pub fn align(
     // is a finding of its own (`drift::pins`).
     let at_then_pins = files(tool.name(), &now, tool.shape(), &then_pins);
     let mut generated = Vec::new();
+    // Whether a file of the tool's own still lacks what this skeleton
+    // changes there against the older one: the record keeps the older
+    // skeleton then, the diff's base on the next run.
+    let mut held = false;
     let mut surveyed = survey(tree, &tool, &now, pins, history);
     let mut workspace = drift::workspace(tree, &surveyed);
     workspace.extend(drift::dropped(tree, &tool, &surveyed));
@@ -385,11 +389,11 @@ pub fn align(
                 // What the older skeleton wrote there, where `history` has
                 // its template.
                 let then = written_before(&tool, &manifest, history, &file.path);
+                let written = at_then_pins.iter().find(|now| now.path == file.path);
                 let diff = match &then {
-                    Some(then) => at_then_pins
-                        .iter()
-                        .find(|now| now.path == file.path)
-                        .and_then(|now| diff::between(&file.path, then, &now.contents)),
+                    Some(then) => {
+                        written.and_then(|now| diff::between(&file.path, then, &now.contents))
+                    }
                     // A seed is diffed only against what the older
                     // skeleton wrote there.
                     None if file.seed => None,
@@ -417,6 +421,14 @@ pub fn align(
                 // file but a seed may have changed.
                 if diff.is_none() && (file.seed || !(older && then.is_none())) {
                     continue;
+                }
+                // One that holds what the diff changes took it: no finding.
+                if let (Some(_), Some(then), Some(written)) = (&diff, &then, written) {
+                    let text = tree.read(&file.path).unwrap_or_default();
+                    if diff::taken(then, &written.contents, &text) {
+                        continue;
+                    }
+                    held = true;
                 }
                 let chosen = match new_names.as_slice() {
                     [] => String::from("no capability"),
@@ -466,7 +478,9 @@ pub fn align(
     }
     // The record moves to this skeleton only with a file it writes: a raise
     // that writes nothing different for the tool leaves the tool as it is.
-    let recorded = if plan.files.is_empty() {
+    // Nor while a file of the tool's own lacks what this skeleton changes
+    // there: read from the record, the older skeleton stays that diff's base.
+    let recorded = if plan.files.is_empty() || held {
         skeleton
     } else {
         VERSION
@@ -1164,6 +1178,150 @@ mod tests {
             "{:?}",
             lacking.findings
         );
+    }
+
+    /// agent-cli's history over a skeleton raise that changed the CI
+    /// workflow: `.0`, a commit of the skeleton before this one, as
+    /// [`Thirteen`] holds it; then `.1`, of this skeleton.
+    struct WorkflowRaised(String, String);
+
+    impl History for WorkflowRaised {
+        fn read(&self, commit: &str, path: &str) -> Option<String> {
+            if commit != self.1 {
+                return Thirteen(self.0.clone()).read(commit, path);
+            }
+            if path == crate::VERSION_FILE {
+                return Some(version_file(crate::VERSION));
+            }
+            crate::TEMPLATES
+                .iter()
+                .find(|(_, template, ..)| *template == path)
+                .map(|(_, _, text, _)| String::from(*text))
+        }
+
+        fn changes(&self, commit: &str, _: &str) -> Vec<String> {
+            if commit == self.1 {
+                vec![self.1.clone(), self.0.clone()]
+            } else {
+                only(commit, &self.0)
+            }
+        }
+    }
+
+    /// A tool at an older skeleton and pin whose CI workflow, a seed, is as
+    /// that skeleton wrote it: `upgrade` rewrites its files at this binary's
+    /// pin, but keeps the record at the older skeleton while the seed's
+    /// finding stands, so run again on what it wrote, the pin moved, it
+    /// still names the workflow with the same diff. Once the workflow holds
+    /// what the diff adds, an edit of the tool's own beside it, the seed is
+    /// no finding and nothing is written.
+    #[test]
+    fn a_seed_s_finding_stands_after_upgrade_and_the_pin_move_until_it_takes_the_diff() {
+        let pins = Pins::current();
+        let made_at = Pins {
+            agent_cli: String::from("1111111111111111111111111111111111111111"),
+            ..pins.clone()
+        };
+        let made = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &made_at,
+        )
+        .unwrap();
+        let history = WorkflowRaised(made_at.agent_cli.clone(), pins.agent_cli.clone());
+        let shape = crate::Shape {
+            release: true,
+            in_repo: false,
+            cluster: false,
+        };
+        let older_workflow = crate::written_at(
+            &crate::Name::parse("demo").unwrap(),
+            &[],
+            shape,
+            &made_at,
+            crate::VERSION - 1,
+            &history,
+            crate::WORKFLOW,
+        )
+        .unwrap();
+        let older = format!("skeleton = {}", crate::VERSION - 1);
+        let mut files: Vec<File> = made
+            .files
+            .into_iter()
+            .map(|file| {
+                let contents = match file.path.as_str() {
+                    "agent-cli.toml" => file
+                        .contents
+                        .replace(&format!("skeleton = {}", crate::VERSION), &older),
+                    crate::WORKFLOW => older_workflow.clone(),
+                    _ => file.contents,
+                };
+                File { contents, ..file }
+            })
+            .collect();
+        let workflow_finding = |files: &[File]| {
+            let upgraded = align(&Written(files), None, &pins, &history).unwrap();
+            let own: Vec<_> = upgraded
+                .findings
+                .iter()
+                .filter(|f| f.finding.contains("is the tool's own"))
+                .cloned()
+                .collect();
+            (upgraded.files, own)
+        };
+        let (written, own) = workflow_finding(&files);
+        assert_eq!(own.len(), 1, "{own:?}");
+        assert!(own[0].finding.starts_with(".github/workflows/gate.yml "));
+        let diff = own[0].diff.clone().unwrap();
+        // The pin moves with the files written; the record keeps its number.
+        assert!(
+            written.iter().any(|f| f.path == "Cargo.toml"),
+            "{written:?}"
+        );
+        let record = written.iter().find(|f| f.path == "agent-cli.toml");
+        assert!(
+            record.is_none_or(|f| f.contents.contains(&older)),
+            "{record:?}"
+        );
+        for file in written {
+            match files.iter_mut().find(|f| f.path == file.path) {
+                Some(at) => *at = file,
+                None => files.push(file),
+            }
+        }
+        let (written, own) = workflow_finding(&files);
+        assert_eq!(written, [] as [File; 0]);
+        assert_eq!(own.len(), 1, "{own:?}");
+        assert_eq!(own[0].diff.as_deref(), Some(diff.as_str()));
+        // The diff taken, with a line of the tool's own beside it.
+        let now = plan(
+            "demo",
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &pins,
+        )
+        .unwrap();
+        let taken = now
+            .files
+            .iter()
+            .find(|f| f.path == crate::WORKFLOW)
+            .unwrap();
+        let taken = format!("{}# the tool's own\n", taken.contents);
+        for file in &mut files {
+            if file.path == crate::WORKFLOW {
+                file.contents = taken.clone();
+            }
+        }
+        let (written, own) = workflow_finding(&files);
+        assert_eq!(written, [] as [File; 0]);
+        assert_eq!(own, []);
     }
 
     /// A tool made at `pins`, its root Cargo.toml under a header whose hash
