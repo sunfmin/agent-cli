@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/agent-cli/src/lib.rs was changed by 4 fixes in 180 days, and no registered promise's check covers it",
+  "why": "The fixes changed lib.rs only in the help of upgrade and doctor, the sentences that state the behaviour align.rs and drift.rs gained (#227 the record kept while a seed lacks its diff, #226 the truefit guard printed by help gate, #197 the root manifest, #105 a file read by its content); the help is checked by the_skill_is_what_the_binary_writes and the behaviour by those crates' unit tests (tests, whose code truefit cannot see)."
+}
