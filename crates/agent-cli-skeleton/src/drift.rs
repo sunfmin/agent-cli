@@ -1187,14 +1187,20 @@ fn skeleton(
         drifts.extend(dropped(tree, &tool, &surveyed));
     }
     // `upgrade` writes nothing for a tool made by hand: `new` writes the file.
-    let rewrite = if by_hand {
+    let (rewrite, back) = if by_hand {
         let with: Vec<&str> = tool.record.with.iter().map(String::as_str).collect();
-        format!(
-            "write there, header included, what `{}` writes: `agent-cli upgrade` writes nothing for a tool with no `skeleton`",
-            tool.new_command(&with)
+        let new = tool.new_command(&with);
+        (
+            format!(
+                "write there, header included, what `{new}` writes: `agent-cli upgrade` writes nothing for a tool with no `skeleton`"
+            ),
+            format!("write there, header included, what `{new}` writes"),
         )
     } else {
-        String::from("run `agent-cli upgrade`")
+        (
+            String::from("run `agent-cli upgrade`"),
+            String::from(UPGRADE_BACK),
+        )
     };
     for surveyed in surveyed {
         let path = surveyed.file.path.as_str();
@@ -1217,24 +1223,32 @@ fn skeleton(
                 rewrite.clone(),
                 &[path],
             )),
-            Kind::Edited => drifts.push(edited(path)),
+            Kind::Edited => drifts.push(edited(path, &back)),
         }
     }
     generated
 }
 
+/// How a tool `new` made takes a file edited under its header back as the
+/// skeleton's: `upgrade` writes a missing file.
+pub(crate) const UPGRADE_BACK: &str = "delete the file and run `agent-cli upgrade`";
+
 /// The drift of the file at `path`, headed as the skeleton's and edited
 /// under its header: `doctor`'s finding, and `upgrade`'s for the file it
-/// leaves.
-pub(crate) fn edited(path: &str) -> Drift {
+/// leaves. Its fix names both ways out (ADR 0014): delete the header line to
+/// keep the edits, or take the skeleton's back as `back` says, headed as this
+/// skeleton heads it.
+pub(crate) fn edited(path: &str, back: &str) -> Drift {
     Drift::new(
         Rule::Edited,
         format!(
-            "{path} was edited under its `{}` header",
-            generated::MARK.trim_end()
+            "{path} was edited under its skeleton header, so it is neither the skeleton's nor the tool's own"
         ),
-        String::from(
-            "delete its header line to make it the tool's own, or undo the edit to keep it the skeleton's",
+        format!(
+            "delete its header line to keep the edits, the file the tool's own; or take the skeleton's back: {back}, headed `{}{}, <hash>{}`",
+            generated::MARK,
+            crate::VERSION,
+            generated::TELLS
         ),
         &[path],
     )
