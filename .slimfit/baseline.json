@@ -416,6 +416,18 @@
       "test": "agent-cli-skeleton::align::tests::a_current_skeleton_s_file_without_its_header_is_the_tool_s_own",
       "hash": "d0f21d8aad0671ab",
       "reason": "Not redundant: it strips gate.sh's header and asserts upgrade writes nothing and add postgres gives a diff for the tool's own gate; the other stales a root manifest's hash and asserts doctor and upgrade both call it current: different setups, different behaviours"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::multipart::tests::a_body_is_read_the_same_whole_and_a_byte_at_a_time",
+      "hash": "298f338e11d0a1f1",
+      "reason": "Not redundant: it asserts a body's parts (quoted names, any header case, an unnamed file, a file starting like the delimiter) are read the same whole and a byte at a time through interrupted reads; the limit test asserts none of that, only sizes refused"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::multipart::tests::a_part_past_its_limit_is_refused_before_the_rest_is_read",
+      "hash": "a2235c21c26db6ee",
+      "reason": "Not redundant: it asserts each file and the sum at their limits are taken and a byte more refused, also on an endless body; the malformed-body test asserts the messages of bodies that are not the command's, never a limit: a merge would hide which failed"
     }
   ],
   "kept_files": [
