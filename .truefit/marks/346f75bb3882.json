@@ -1,0 +1,5 @@
+{
+  "mark": "not",
+  "sentence": "The common rule says it for every generator (`agent-cli help alignment`).",
+  "source": "docs/adr/0039-the-skeleton-s-header-says-when-upgrade-rewrites-a-file-and-how-to-keep-edits.md:5"
+}

@@ -53,4 +53,5 @@ ignore = [
 "docs/adr/0036-agent-cli-s-workspace-holds-the-libraries-other-tools-take.md" = "adr"
 "docs/adr/0037-the-skeleton-s-root-manifest-gives-only-what-a-member-takes.md" = "adr"
 "docs/adr/0038-the-gate-runs-truefit-check-and-refuses-an-older-truefit.md" = "adr"
+"docs/adr/0039-the-skeleton-s-header-says-when-upgrade-rewrites-a-file-and-how-to-keep-edits.md" = "adr"
 "skills/agent-cli/.skill-spec.md" = "skill"
