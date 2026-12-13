@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 15694,
-      "test_lines": 18438,
+      "prod_lines": 15735,
+      "test_lines": 18430,
       "tests": 413,
       "failures": 0,
       "test_seconds": 1.341,
-      "covered_lines": 9630,
+      "covered_lines": 9674,
       "uncovered_lines": 27
     }
   },
@@ -236,12 +236,6 @@
     },
     {
       "suite": "rust",
-      "test": "agent-cli-runtime::changes::on_postgres_a_reader_from_before_two_writes_in_flight_sees_both_once",
-      "hash": "1a3c562237e5afe0",
-      "reason": "No assertion maps onto the write-appends test: this one checks that a reader from before two concurrent writes sees both once, the second blocked on the first's lock; merging the two into one test would hide which of the two behaviours of the changes table failed."
-    },
-    {
-      "suite": "rust",
       "test": "agent-cli-runtime::changes::every_store_migrates_the_table_of_changes",
       "hash": "5f31d699d192993f",
       "reason": "Its assertions (a new SQLite store has an empty changes table and cursor 0) are in no test of store.rs, whose threads test opens a store with steps of its own and checks only them; 9 ms is not worth mixing changes into the store's concurrency test."
@@ -392,6 +386,48 @@
       "test": "agent-cli-skeleton::drift::model::tests::a_new_tool_declaring_a_model_runs_it_in_the_skeleton_s_gate_sh",
       "hash": "0fc98ec236367efa",
       "reason": "It checks doctor's model and edited rules on a fresh tool that declares a model; the align test it overlaps checks align's newer_skeleton refusal. They share only the plan() fixture, each changing a different file of it and asking a different module: folding them would mix two modules' checks for no setup saved."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::the_served_gate_runs_its_binary_in_a_home_of_its_own",
+      "hash": "646a4cfa0d1b51d9",
+      "reason": "Not redundant: it asserts that the served gate runs the binary's login, operator and serve in an empty home of their own (HOME isolation of gate.sh), which new_records_with_and_no_release_and_names_what_it_does_not_write never checks; the setups conflict (a gate run with stand-in cargo and fits, and --with db,serve,session,operators, against a dry run of --with stream,jobs,serve)"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_seed_s_finding_stands_after_upgrade_and_the_pin_move_until_it_takes_the_diff",
+      "hash": "2e5ca27b5b381e04",
+      "reason": "Not redundant: it moves the pin and writes upgrade's files back, asserting the finding and its diff stand on the second run and the record moves only once the seed takes the diff; the other test never moves the pin nor writes back, and records [[taken]] instead: the setups conflict"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_seed_that_took_the_diff_in_its_own_words_is_no_finding_once_recorded_taken",
+      "hash": "fd648b641b5ecae7",
+      "reason": "Not redundant: it rewords the seed and records [[taken]] entries (of another file, of the older skeleton, then the right one), asserting each one's effect and the fix naming [[taken]]; the other asserts the diff's lines and the Lacking history, with neither edit: folding one changes what the other checks"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_current_skeleton_s_file_without_its_header_is_the_tool_s_own",
+      "hash": "d0f21d8aad0671ab",
+      "reason": "Not redundant: it strips gate.sh's header and asserts upgrade writes nothing and add postgres gives a diff for the tool's own gate; the other stales a root manifest's hash and asserts doctor and upgrade both call it current: different setups, different behaviours"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::multipart::tests::a_body_is_read_the_same_whole_and_a_byte_at_a_time",
+      "hash": "298f338e11d0a1f1",
+      "reason": "Not redundant: it asserts a body's parts (quoted names, any header case, an unnamed file, a file starting like the delimiter) are read the same whole and a byte at a time through interrupted reads; the limit test asserts none of that, only sizes refused"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::multipart::tests::a_part_past_its_limit_is_refused_before_the_rest_is_read",
+      "hash": "a2235c21c26db6ee",
+      "reason": "Not redundant: it asserts each file and the sum at their limits are taken and a byte more refused, also on an endless body; the malformed-body test asserts the messages of bodies that are not the command's, never a limit: a merge would hide which failed"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_tool_s_own_gate_beside_generated_files_is_asked_for_truefit_check",
+      "hash": "3d858a6cebfb8e06",
+      "reason": "Not redundant: it asserts doctor's fit rule asks a tool's own gate.sh for truefit check; the align test asserts upgrade refuses a newer skeleton naming both numbers. They share only plan()'s setup; neither assertion maps to the other"
     }
   ],
   "kept_files": [
@@ -490,6 +526,30 @@
       "commits_90d": 21,
       "commits_total": 21,
       "reason": "Deep already: Store::open hides WAL, busy waits, the tool's and the runtime's migrations, the kept-version guard and the export behind open, connection and export; each capability's tables live in its own module (jobs/sqlite.rs, session, operator), so its churn was the store's own features (kept config, wipe, export of blobs), not callers reaching in."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/pg.rs",
+      "prod_lines": 260,
+      "commits_90d": 14,
+      "commits_total": 14,
+      "reason": "Deep enough: Store's interface is open, url, client, export, tables, wiped_tables, runtime_tables and snapshot, behind which sit migration under an advisory lock, the guarded version tables and export's typed decoding. The churn is each runtime feature (jobs, session, operators, support, changes) appending its steps to RUNTIME, by design the one home of which tables are the runtime's, and the shared split/wiped classifier; no pass-through or leak worth a change"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/operator/guard.rs",
+      "prod_lines": 442,
+      "commits_90d": 7,
+      "commits_total": 7,
+      "reason": "Deep enough: Operators is a builder (revealing_to, admitting_models, with_roles, planning_for) and the verbs issue, verify, revoke, credentials, audit, answer, dispatch and guard; what it decides is in the pure crate and its SQL behind sql.rs's Sql seam with a SQLite and a Postgres adapter. The churn was features added (reveal, models, support, changes, the redacted token), not one concept spread out"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/jobs/run.rs",
+      "prod_lines": 620,
+      "commits_90d": 6,
+      "commits_total": 6,
+      "reason": "Deep enough: Jobs (new, postgres, submit, answer) and Steps are the whole interface; leases, beats, replay of checkpoints, cancel and resume sit behind it over the Queue seam, with sqlite.rs and postgres.rs as its two adapters, and the decisions in the pure crate. Five commits in 90 days were features (Postgres jobs, changes), not a shallow split"
     }
   ],
   "kept_spans": [
@@ -519,6 +579,15 @@
       "function": "Store::before_step (closure)",
       "hash": "473ded02cb2206eb",
       "reason": "Runs only against a real Postgres, which no fast test reaches; what it decides, a once step lost mid-run fails resumed with lost_unrepeatable, is asserted on Postgres by tool::a_job_lost_in_a_step_that_cannot_be_repeated_fails_there::postgres through the spawned notes binary, which coverage does not record"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/jobs/postgres.rs",
+      "start": 88,
+      "end": 92,
+      "function": "Store::change (closure)",
+      "hash": "1e7efbcb891920d9",
+      "reason": "runs only against a real Postgres server (a cluster process a test starts), never in a fast test; what it decides, a cancel of a job on Postgres, is asserted by tool.rs's a_job_cancelled_answers_job_cancelled::postgres through the notes binary, which coverage does not record"
     }
   ],
   "kept_mutants": [
@@ -545,8 +614,8 @@
   ],
   "measured": {
     "rust": {
-      "uncovered_lines": 288,
-      "test_seconds": 94.504
+      "uncovered_lines": 276,
+      "test_seconds": 108.993
     }
   }
 }

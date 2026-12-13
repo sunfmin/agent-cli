@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/agent-cli-skeleton/src/drift.rs was changed by 3 fixes in 180 days, and no registered promise's check covers it",
+  "why": "The fixes keep doctor's promises its help makes: a skeleton file is read by its content, not its header's hash (#105), the root manifest gives only what a member takes (#197), and a hand-made gate running truefit check is asked for no guard (#226, registered as doctor-asks-no-guard-of-a-hand-made-gate). Each is checked by drift.rs's and align.rs's unit tests (tests, whose code truefit cannot see)."
+}

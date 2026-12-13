@@ -243,13 +243,6 @@ pub enum Refusal {
     NotInRepo,
 }
 
-impl Refusal {
-    /// The code, as the answer prints it.
-    pub fn code(self) -> &'static str {
-        agent_help::Table::entry(&self).name
-    }
-}
-
 /// One reason `new` was refused: its code, what was wrong, and the fix.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fault {

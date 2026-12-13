@@ -754,3 +754,56 @@ fn irreversible(state: &mut JobState, why: &str) {
     state.undo = Undo::Irreversible;
     state.irreversible = Some(why.to_owned());
 }
+
+#[cfg(all(test, feature = "db"))]
+mod tests {
+    use super::*;
+
+    /// The lease job `id`'s row holds.
+    fn lease(jobs: &Jobs, id: i64) -> Option<i64> {
+        jobs.store().unwrap().rows(Some(id)).unwrap()[0]
+            .status
+            .lease_until
+    }
+
+    /// Waits for `settled` to hold, failing with `what` past two seconds.
+    fn until(what: &str, mut settled: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !settled() {
+            assert!(Instant::now() < deadline, "{what}");
+            thread::yield_now();
+        }
+    }
+
+    /// A beat moves the lease of the job it beats on past the one its claim
+    /// took, and stops once the attempt no longer runs the job.
+    #[test]
+    fn a_beat_moves_the_lease_on_and_stops_once_its_attempt_no_longer_runs() {
+        let dir =
+            std::env::temp_dir().join(format!("agent-cli-runtime-run-beat-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let jobs = Jobs::new("jobs", Some(&dir.join("store.db")), &[], Some("1")).unwrap();
+        let mut store = jobs.store().unwrap();
+        let id = store.queue("work", "{}", now()).unwrap();
+        // A lease of 3 ms is beaten every millisecond.
+        let claim = store
+            .claim(Some(id), 7, now().saturating_add(3), now())
+            .unwrap()
+            .unwrap();
+        let taken = lease(&jobs, id).unwrap();
+
+        let beat = Beat::start(jobs.clone(), id, claim.attempt, 3);
+        until(
+            &format!("the lease stayed at {taken}, as the claim took it"),
+            || lease(&jobs, id).is_some_and(|lease| lease > taken),
+        );
+
+        store.finish(&claim, "succeeded", "{}", now()).unwrap();
+        let thread = beat.thread.as_ref().unwrap();
+        until("the beat went on after the job ended", || {
+            thread.is_finished()
+        });
+        drop(beat);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

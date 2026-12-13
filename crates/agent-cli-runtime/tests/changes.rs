@@ -173,37 +173,7 @@ fn on_sqlite_a_write_appends_its_change_in_its_transaction_and_a_rolled_back_one
 }
 
 #[test]
-fn on_postgres_a_write_appends_its_change_in_its_transaction_and_a_rolled_back_one_none() {
-    let cluster = cluster::start("changes");
-    let url = cluster.url();
-    let at = Some(Path::new(&url));
-    let mut store = pg::Store::open("notes", at, PG_STEPS).unwrap();
-    let changes = Changes::postgres("notes", at, PG_STEPS).unwrap();
-    let read = store.client().cursor().unwrap();
-
-    let mut transaction = store.client().transaction().unwrap();
-    transaction
-        .execute("INSERT INTO note VALUES (1, 'one')", &[])
-        .unwrap();
-    transaction.append(&[created(1, "one")]).unwrap();
-    assert_eq!(page(&changes, since(&read)).changes, []);
-    transaction.commit().unwrap();
-
-    let mut rolled_back = store.client().transaction().unwrap();
-    rolled_back.append(&[created(2, "two")]).unwrap();
-    rolled_back.rollback().unwrap();
-
-    let first = page(&changes, since(&read));
-    assert_eq!(ids(&first), ["1"]);
-    assert_eq!(
-        first.changes[0].to,
-        Some(json!({"id": 1, "body": "one", "phone": "+** ** **** 5678"}))
-    );
-    assert_eq!(page(&changes, since(&first.cursor)).changes, []);
-}
-
-#[test]
-fn on_postgres_a_reader_from_before_two_writes_in_flight_sees_both_once() {
+fn on_postgres_a_reader_sees_two_writes_in_flight_once_and_a_rolled_back_one_none() {
     let cluster = cluster::start("inflight");
     let url = cluster.url();
     let at = Some(Path::new(&url));
@@ -236,6 +206,10 @@ fn on_postgres_a_reader_from_before_two_writes_in_flight_sees_both_once() {
     done.recv_timeout(Duration::from_secs(10)).unwrap();
     second.join().unwrap();
 
+    let mut rolled_back = store.client().transaction().unwrap();
+    rolled_back.append(&[created(3, "three")]).unwrap();
+    rolled_back.rollback().unwrap();
+
     let mut seen = Vec::new();
     let mut cursor = now.cursor;
     for _ in 0..3 {
@@ -245,7 +219,16 @@ fn on_postgres_a_reader_from_before_two_writes_in_flight_sees_both_once() {
     }
     assert_eq!(seen, ["1", "2"]);
     let whole = page(&changes, since(&read));
-    assert_eq!(ids(&whole), ["1", "2"]);
+    assert_eq!(
+        ids(&whole),
+        ["1", "2"],
+        "the rolled-back write left a change"
+    );
+    assert_eq!(
+        whole.changes[0].to,
+        Some(json!({"id": 1, "body": "first", "phone": "+** ** **** 5678"}))
+    );
+    assert_eq!(page(&changes, since(&whole.cursor)).changes, []);
 }
 
 #[test]

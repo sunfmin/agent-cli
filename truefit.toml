@@ -345,7 +345,7 @@ why_forever = true
 name = "changes-are-part-of-every-store"
 says = "**Part of every store**"
 source = "docs/adr/0032-a-write-appends-its-changes-and-a-read-answers-its-cursor.md:5"
-check = ["test every_store_migrates_the_table_of_changes, on_postgres_a_write_appends_its_change_in_its_transaction_and_a_rolled_back_one_none"]
+check = ["test every_store_migrates_the_table_of_changes, on_postgres_a_reader_sees_two_writes_in_flight_once_and_a_rolled_back_one_none"]
 
 [[promise]]
 name = "the-cursor-is-the-seq-as-text"
@@ -363,7 +363,7 @@ check = ["test on_sqlite_a_write_appends_its_change_in_its_transaction_and_a_rol
 name = "changes-commit-in-seq-order"
 says = "changes commit in seq order and a reader past N+1 never skips an N that commits later"
 source = "docs/adr/0032-a-write-appends-its-changes-and-a-read-answers-its-cursor.md:9"
-check = ["test on_postgres_a_reader_from_before_two_writes_in_flight_sees_both_once"]
+check = ["test on_postgres_a_reader_sees_two_writes_in_flight_once_and_a_rolled_back_one_none"]
 concurrent = true
 why = "no order can break it: an append takes its seq under the table's exclusive lock and holds the lock to its commit, so appends run one at a time"
 why_forever = true
