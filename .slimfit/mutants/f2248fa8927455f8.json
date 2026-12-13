@@ -1,0 +1,7 @@
+{
+  "tree": "b073ebffc6f678a047846cb18b0eb89af08242fc+d1fba762150c532c",
+  "picker": "codex:01a26f33-0ea0-7fb0-bd8f-ec65a3dd1833:default",
+  "author": "claude-code:9b286f4e-4542-5eba-b234-7fb46c4d9603:opus",
+  "none": "The tests cover intact and edited legacy files, current files, header removal, and edited-file findings. The parser mutations all reject a valid header that the tests exercise.",
+  "added_lines": 54
+}
