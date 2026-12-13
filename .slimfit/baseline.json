@@ -532,6 +532,14 @@
       "commits_90d": 21,
       "commits_total": 21,
       "reason": "Deep already: Store::open hides WAL, busy waits, the tool's and the runtime's migrations, the kept-version guard and the export behind open, connection and export; each capability's tables live in its own module (jobs/sqlite.rs, session, operator), so its churn was the store's own features (kept config, wipe, export of blobs), not callers reaching in."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/pg.rs",
+      "prod_lines": 260,
+      "commits_90d": 14,
+      "commits_total": 14,
+      "reason": "Deep enough: Store's interface is open, url, client, export, tables, wiped_tables, runtime_tables and snapshot, behind which sit migration under an advisory lock, the guarded version tables and export's typed decoding. The churn is each runtime feature (jobs, session, operators, support, changes) appending its steps to RUNTIME, by design the one home of which tables are the runtime's, and the shared split/wiped classifier; no pass-through or leak worth a change"
     }
   ],
   "kept_spans": [
