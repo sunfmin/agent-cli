@@ -66,7 +66,11 @@ impl From<Refused> for Answer {
 
 impl Outcome for Answer {
     fn exit_code(&self) -> u8 {
-        u8::from(matches!(self, Answer::Refused(_)))
+        match self {
+            Answer::Support(reply) => reply.exit_code(),
+            Answer::Refused(refused) => refused.exit_code(),
+            Answer::Operator(_) => 0,
+        }
     }
 
     fn http_status(&self) -> u16 {
@@ -198,7 +202,9 @@ fn support_end_to_end(tool: &Tool) {
         ],
         diagnostics: Some(file("diagnostics", "log.txt", "text/plain", b"log")),
     };
-    let submitted = json!(tool.run(&as_user("ada"), &ada, feedback));
+    let submitted = tool.run(&as_user("ada"), &ada, feedback);
+    assert_eq!(submitted.exit_code(), 0, "a reply exits 0: {submitted:?}");
+    let submitted = json!(submitted);
     assert_eq!(submitted["attachments"], 3, "{submitted}");
     assert_eq!(submitted["undo"], Value::Null, "{submitted}");
     let ticket = submitted["submitted"].as_i64().expect("its ticket");
