@@ -229,6 +229,18 @@ fn on_postgres_a_reader_sees_two_writes_in_flight_once_and_a_rolled_back_one_non
         Some(json!({"id": 1, "body": "first", "phone": "+** ** **** 5678"}))
     );
     assert_eq!(page(&changes, since(&whole.cursor)).changes, []);
+
+    // A retention of one day, kept in the store, is read back from it: the
+    // next write prunes these two days old.
+    store.client().retain(1).unwrap();
+    store
+        .client()
+        .execute("UPDATE changes SET at = at - 2 * 86400000", &[])
+        .unwrap();
+    let mut fourth = store.client().transaction().unwrap();
+    fourth.append(&[created(4, "four")]).unwrap();
+    fourth.commit().unwrap();
+    assert_eq!(refused(&changes, since(&read)), "cursor_expired");
 }
 
 #[test]

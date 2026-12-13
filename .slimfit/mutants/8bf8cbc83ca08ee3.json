@@ -1,0 +1,40 @@
+{
+  "tree": "d7162c8649324719325bd966bc0c6ba18493d96a+38810fd36571a9b0",
+  "picker": "codex:01a27022-5802-72b3-b91f-dc75e518c663:default",
+  "author": "claude-code:14ebe51d-f73d-56c1-af2a-dfc40eb31a42:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime/src/jobs/run.rs:771:9: replace tests::until with ()",
+        "why": "Making the wait a no-op lets the heartbeat test pass without evaluating either the lease-extension or thread-exit assertion.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/changes.rs:615:13: replace store::<impl Sql for Pg<'_, C>>::text -> Result<Option<String>, Refusal> with Ok(None)",
+        "why": "The merged Postgres test uses default settings, so it may still pass if the SQL adapter silently ignores a stored retention override.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/changes.rs:29:20: replace match guard digits with true in cursor_seq",
+        "why": "The merged test feeds back store-issued cursors, so it may miss accepting a parseable but noncanonical cursor such as +1.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/personal.rs:74:13: replace < with <= in walk",
+        "why": "The merged test checks masking a top-level phone field and may miss the equality boundary in the recursive walk.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/agent-cli-runtime/tests/changes.rs:176: on_postgres_a_write_appends_its_change_in_its_transaction_and_a_rolled_back_one_none",
+      "crates/agent-cli-runtime/tests/changes.rs:206: on_postgres_a_reader_from_before_two_writes_in_flight_sees_both_once"
+    ]
+  },
+  "added_lines": 44
+}
