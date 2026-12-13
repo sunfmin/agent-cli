@@ -1,0 +1,33 @@
+{
+  "tip": "b073ebffc6f678a047846cb18b0eb89af08242fc",
+  "from": "882f7a68ee6d4f4b7e26f9ca2d3357d49c9f41d4",
+  "pool": 22,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/generated.rs:103:33: replace != with == in recorded",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/generated.rs:40:5: replace headed -> String with \"xyzzy\".into()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/generated.rs:90:5: replace comment -> Option<&str> with Some(\"xyzzy\")",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:346:5: replace align -> Result<Plan, Vec<Fault>> with Ok(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/generated.rs:103:25: replace && with || in recorded",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:1160:5: replace skeleton -> Vec<String> with vec![\"xyzzy\".into()]",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
