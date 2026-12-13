@@ -1,0 +1,33 @@
+{
+  "tip": "d7162c8649324719325bd966bc0c6ba18493d96a",
+  "from": "ee30b3a2f1c53642f339def34f68bcecfa61e796",
+  "pool": 7,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime/src/jobs/run.rs:764:9: replace tests::lease -> Option<i64> with Some(-1)",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/jobs/run.rs:764:9: replace tests::lease -> Option<i64> with Some(1)",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/jobs/run.rs:764:9: replace tests::lease -> Option<i64> with Some(0)",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/jobs/run.rs:771:39: replace + with - in tests::until",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/jobs/run.rs:771:39: replace + with * in tests::until",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/jobs/run.rs:764:9: replace tests::lease -> Option<i64> with None",
+        "outcome": "killed"
+      }
+    ]
+  }
+}

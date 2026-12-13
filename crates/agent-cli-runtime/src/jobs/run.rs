@@ -797,12 +797,14 @@ mod tests {
             &format!("the lease stayed at {taken}, as the claim took it"),
             || lease(&jobs, id).is_some_and(|lease| lease > taken),
         );
+        assert!(lease(&jobs, id).is_some_and(|lease| lease > taken));
 
         store.finish(&claim, "succeeded", "{}", now()).unwrap();
         let thread = beat.thread.as_ref().unwrap();
         until("the beat went on after the job ended", || {
             thread.is_finished()
         });
+        assert!(thread.is_finished());
         drop(beat);
         let _ = std::fs::remove_dir_all(&dir);
     }

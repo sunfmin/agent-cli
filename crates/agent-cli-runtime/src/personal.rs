@@ -118,3 +118,40 @@ fn masked(value: &mut Value, kind: &str) {
         other => *other = Value::String(mask(kind, &other.to_string())),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// A schema `$ref`ing `#/$defs/d0`, each `d<k>` `$ref`ing the next, the
+    /// last, `d<last>`, marked a personal phone, and the `$defs` it names.
+    fn chain(last: usize) -> (Value, Value) {
+        let mut defs = Map::new();
+        for k in 0..last {
+            defs.insert(
+                format!("d{k}"),
+                json!({"$ref": format!("#/$defs/d{}", k + 1)}),
+            );
+        }
+        defs.insert(format!("d{last}"), json!({PERSONAL: "phone"}));
+        (json!({"$ref": "#/$defs/d0"}), Value::Object(defs))
+    }
+
+    /// `value` walked beside `schema`, the `$defs` it names `defs`.
+    fn walked(schema: &Value, defs: &Value) -> Value {
+        let mut value = json!("+81 90 1234 5678");
+        walk(&mut value, schema, defs.as_object(), false, 0);
+        value
+    }
+
+    /// A walk follows HOPS schemas at one level of the value, and no more.
+    #[test]
+    fn a_walk_follows_hops_refs_at_one_level_and_no_more() {
+        let (schema, defs) = chain(usize::from(HOPS) - 1);
+        assert_eq!(walked(&schema, &defs), json!("+** ** **** 5678"));
+        let (schema, defs) = chain(usize::from(HOPS));
+        assert_eq!(walked(&schema, &defs), json!("+81 90 1234 5678"));
+    }
+}
