@@ -548,6 +548,14 @@
       "commits_90d": 7,
       "commits_total": 7,
       "reason": "Deep enough: Operators is a builder (revealing_to, admitting_models, with_roles, planning_for) and the verbs issue, verify, revoke, credentials, audit, answer, dispatch and guard; what it decides is in the pure crate and its SQL behind sql.rs's Sql seam with a SQLite and a Postgres adapter. The churn was features added (reveal, models, support, changes, the redacted token), not one concept spread out"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/jobs/run.rs",
+      "prod_lines": 620,
+      "commits_90d": 6,
+      "commits_total": 6,
+      "reason": "Deep enough: Jobs (new, postgres, submit, answer) and Steps are the whole interface; leases, beats, replay of checkpoints, cancel and resume sit behind it over the Queue seam, with sqlite.rs and postgres.rs as its two adapters, and the decisions in the pure crate. Five commits in 90 days were features (Postgres jobs, changes), not a shallow split"
     }
   ],
   "kept_spans": [
