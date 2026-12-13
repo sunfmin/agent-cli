@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 15694,
-      "test_lines": 18438,
+      "prod_lines": 15735,
+      "test_lines": 18430,
       "tests": 413,
       "failures": 0,
       "test_seconds": 1.341,
-      "covered_lines": 9630,
+      "covered_lines": 9674,
       "uncovered_lines": 27
     }
   },
@@ -233,12 +233,6 @@
       "test": "agent-cli::binary::new_names_the_tools_slimfit_s_doctor_finds_missing",
       "hash": "286e73cc353f2ba7",
       "reason": "Its setup conflicts with new_names_every_program_the_gate_needs...: here slimfit is on PATH and its doctor answers lacking tools (cargo-llvm-cov), there slimfit is missing; one PATH cannot be both, and each asserts what only its PATH makes true."
-    },
-    {
-      "suite": "rust",
-      "test": "agent-cli-runtime::changes::on_postgres_a_reader_from_before_two_writes_in_flight_sees_both_once",
-      "hash": "1a3c562237e5afe0",
-      "reason": "No assertion maps onto the write-appends test: this one checks that a reader from before two concurrent writes sees both once, the second blocked on the first's lock; merging the two into one test would hide which of the two behaviours of the changes table failed."
     },
     {
       "suite": "rust",
@@ -620,8 +614,8 @@
   ],
   "measured": {
     "rust": {
-      "uncovered_lines": 288,
-      "test_seconds": 94.504
+      "uncovered_lines": 276,
+      "test_seconds": 108.993
     }
   }
 }
