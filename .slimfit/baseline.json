@@ -428,6 +428,12 @@
       "test": "agent-cli-runtime::multipart::tests::a_part_past_its_limit_is_refused_before_the_rest_is_read",
       "hash": "a2235c21c26db6ee",
       "reason": "Not redundant: it asserts each file and the sum at their limits are taken and a byte more refused, also on an endless body; the malformed-body test asserts the messages of bodies that are not the command's, never a limit: a merge would hide which failed"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_tool_s_own_gate_beside_generated_files_is_asked_for_truefit_check",
+      "hash": "3d858a6cebfb8e06",
+      "reason": "Not redundant: it asserts doctor's fit rule asks a tool's own gate.sh for truefit check; the align test asserts upgrade refuses a newer skeleton naming both numbers. They share only plan()'s setup; neither assertion maps to the other"
     }
   ],
   "kept_files": [
