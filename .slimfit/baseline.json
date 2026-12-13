@@ -540,6 +540,14 @@
       "commits_90d": 14,
       "commits_total": 14,
       "reason": "Deep enough: Store's interface is open, url, client, export, tables, wiped_tables, runtime_tables and snapshot, behind which sit migration under an advisory lock, the guarded version tables and export's typed decoding. The churn is each runtime feature (jobs, session, operators, support, changes) appending its steps to RUNTIME, by design the one home of which tables are the runtime's, and the shared split/wiped classifier; no pass-through or leak worth a change"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/operator/guard.rs",
+      "prod_lines": 442,
+      "commits_90d": 7,
+      "commits_total": 7,
+      "reason": "Deep enough: Operators is a builder (revealing_to, admitting_models, with_roles, planning_for) and the verbs issue, verify, revoke, credentials, audit, answer, dispatch and guard; what it decides is in the pure crate and its SQL behind sql.rs's Sql seam with a SQLite and a Postgres adapter. The churn was features added (reveal, models, support, changes, the redacted token), not one concept spread out"
     }
   ],
   "kept_spans": [
