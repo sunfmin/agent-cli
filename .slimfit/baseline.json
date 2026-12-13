@@ -392,6 +392,12 @@
       "test": "agent-cli-skeleton::drift::model::tests::a_new_tool_declaring_a_model_runs_it_in_the_skeleton_s_gate_sh",
       "hash": "0fc98ec236367efa",
       "reason": "It checks doctor's model and edited rules on a fresh tool that declares a model; the align test it overlaps checks align's newer_skeleton refusal. They share only the plan() fixture, each changing a different file of it and asking a different module: folding them would mix two modules' checks for no setup saved."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::the_served_gate_runs_its_binary_in_a_home_of_its_own",
+      "hash": "646a4cfa0d1b51d9",
+      "reason": "Not redundant: it asserts that the served gate runs the binary's login, operator and serve in an empty home of their own (HOME isolation of gate.sh), which new_records_with_and_no_release_and_names_what_it_does_not_write never checks; the setups conflict (a gate run with stand-in cargo and fits, and --with db,serve,session,operators, against a dry run of --with stream,jobs,serve)"
     }
   ],
   "kept_files": [
