@@ -352,7 +352,10 @@ pub fn align(
 /// what `doctor` reads of `upgrade` (`drift::untaken`). None for a tool
 /// `upgrade` refuses.
 pub(crate) fn lacking(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Lack> {
-    raise(tree, None, pins, history).map_or_else(|_| Vec::new(), |(_, lacks)| lacks)
+    match raise(tree, None, pins, history) {
+        Ok((_, lacks)) => lacks,
+        Err(_) => Vec::new(),
+    }
 }
 
 /// A file of the tool's own, by its path, and `upgrade`'s finding of what

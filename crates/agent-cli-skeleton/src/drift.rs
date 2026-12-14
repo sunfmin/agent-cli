@@ -1161,17 +1161,19 @@ fn taken(tree: &impl Tree, record: &Record) -> Vec<Drift> {
 /// skeleton changes there, as `upgrade` answers it with a diff: its finding,
 /// and its fix with where to read the diff.
 fn untaken(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drift> {
-    let lacks = align::lacking(tree, pins, history);
-    let shown = lacks.into_iter().filter(|(_, lack)| lack.diff.is_some());
-    shown
-        .map(|(path, lack)| {
-            let fix = format!(
-                "`agent-cli upgrade --dry-run` answers its `diff`: {}",
-                lack.fix
-            );
-            Drift::new(Rule::Untaken, lack.finding, fix, &[&path])
-        })
-        .collect()
+    // A loop, not an iterator chain of closures, which Flux cannot read.
+    let mut drifts = Vec::new();
+    for (path, lack) in align::lacking(tree, pins, history) {
+        if lack.diff.is_none() {
+            continue;
+        }
+        let fix = format!(
+            "`agent-cli upgrade --dry-run` answers its `diff`: {}",
+            lack.fix
+        );
+        drifts.push(Drift::new(Rule::Untaken, lack.finding, fix, &[&path]));
+    }
+    drifts
 }
 
 /// The drift of the files of the skeleton of a tool `agent-cli new` made;
