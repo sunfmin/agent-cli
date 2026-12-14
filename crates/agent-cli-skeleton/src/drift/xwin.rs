@@ -108,8 +108,11 @@ fn named(c: char) -> bool {
 fn runs_xwin(code: &str) -> bool {
     const RUN: &str = "cargo xwin";
     code.match_indices(RUN).any(|(at, _)| {
-        let before = code[..at].chars().next_back();
-        let after = code[at + RUN.len()..].chars().next();
+        let before = code.get(..at).and_then(|head| head.chars().next_back());
+        let after = code
+            .get(at..)
+            .and_then(|from| from.strip_prefix(RUN))
+            .and_then(|rest| rest.chars().next());
         before.is_none_or(|c| !named(c)) && after.is_none_or(|c| !named(c))
     })
 }
