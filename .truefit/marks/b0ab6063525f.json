@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The owner asked that every tool's `desc`, the one sentence `brew` and `scoop` show, say what the tool does for an agent, checked at release, and that a tool made for agents be marked in its formula: \"descs are English, one sentence of what the tool does for an agent, ≤ 80 characters, not starting with its name, no implementation words, no trailing period\" (\"都写成英文\").",
+  "source": "docs/adr/0040-a-tool-s-desc-lives-in-agent-cli-toml-and-the-release-checks-it.md:3",
+  "why": "the owner's words, an absence of a check, and considered options: no behaviour of the system to keep"
+}

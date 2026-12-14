@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "**The `desc` kept only in the binary's `Cargo.toml`**: `upgrade` rewrites that file whole, and would have to read the sentence back out of the file it replaces.",
+  "source": "docs/adr/0040-a-tool-s-desc-lives-in-agent-cli-toml-and-the-release-checks-it.md:13",
+  "why": "the owner's words, an absence of a check, and considered options: no behaviour of the system to keep"
+}

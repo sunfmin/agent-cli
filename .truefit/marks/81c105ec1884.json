@@ -1,0 +1,6 @@
+{
+  "mark": "promise",
+  "sentence": "`packaging/release.sh` reads the `desc` from the binary crate's `Cargo.toml`, as before, so a tool made by hand needs no record of it; it refuses to build, cut or dry-run a release that breaks a rule, naming each, and writes `# audience: agent` and `# agent-when:` as the formula's first lines inside its class only when the skill is there.",
+  "source": "docs/adr/0040-a-tool-s-desc-lives-in-agent-cli-toml-and-the-release-checks-it.md:9",
+  "why": "the owner's words, an absence of a check, and considered options: no behaviour of the system to keep"
+}
