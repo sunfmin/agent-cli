@@ -381,10 +381,6 @@ pub fn align(
     // is a finding of its own (`drift::pins`).
     let at_then_pins = files(tool.name(), &now, tool.shape(), &then_pins);
     let mut generated = Vec::new();
-    // Whether a file of the tool's own still lacks what this skeleton
-    // changes there against the older one: the record keeps the older
-    // skeleton then, the diff's base on the next run.
-    let mut held = false;
     // Whether a file of the tool's own took what this skeleton changes
     // there: a change the raise made to the tool, as a file it writes is.
     let mut took = false;
@@ -402,21 +398,22 @@ pub fn align(
             });
         }
     }
-    // A record with no `desc` has none to copy where the skeleton quotes it:
-    // those files wait, named, for the `desc`, and the record keeps the
-    // older skeleton, as it does for a file that lacks a diff.
-    let undescribed = match tool.record.desc.as_deref() {
-        None | Some("") => crate::quoting_desc(tool.name(), &now, tool.shape(), pins),
-        Some(_) => Vec::new(),
-    };
-    for Surveyed { kind, file } in surveyed {
+    let surveyed = undescribed(
+        &tool,
+        &now,
+        pins,
+        surveyed,
+        &mut generated,
+        &mut plan.findings,
+    );
+    // Whether a file of the tool's own still lacks what this skeleton
+    // changes there against the older one, or one is kept back for the
+    // `desc`: the record keeps the older skeleton then, the diff's base on
+    // the next run.
+    let mut held = surveyed.held;
+    for Surveyed { kind, file } in surveyed.rest {
         if !matches!(kind, Kind::Own | Kind::Edited) {
             generated.push(file.path.clone());
-        }
-        if kind != Kind::Current && undescribed.contains(&file.path) {
-            held = true;
-            plan.findings.push(undescribed_finding(&file.path));
-            continue;
         }
         match kind {
             Kind::Current => {}
@@ -506,6 +503,45 @@ pub fn align(
         });
     }
     Ok(plan)
+}
+
+/// What [`undescribed`] leaves of a survey for [`align`] to write or diff.
+struct Undescribed {
+    rest: Vec<Surveyed>,
+    /// Whether it kept back a file not current, which the record waits for.
+    held: bool,
+}
+
+/// `surveyed` but the files of the skeleton that quote the tool's `desc`
+/// while `agent-cli.toml` has none: each named in `findings`, as
+/// `generated` where it is the skeleton's, and never written nor diffed. One
+/// the tool's own is its sentence's home, and needs none.
+fn undescribed(
+    tool: &Tool,
+    now: &[Capability],
+    pins: &Pins,
+    surveyed: Vec<Surveyed>,
+    generated: &mut Vec<String>,
+    findings: &mut Vec<Finding>,
+) -> Undescribed {
+    let quoting = match tool.record.desc.as_deref() {
+        None | Some("") => crate::quoting_desc(tool.name(), now, tool.shape(), pins),
+        Some(_) => Vec::new(),
+    };
+    let mut rest = Vec::new();
+    let mut held = false;
+    for Surveyed { kind, file } in surveyed {
+        if kind == Kind::Own || !quoting.contains(&file.path) {
+            rest.push(Surveyed { kind, file });
+            continue;
+        }
+        if kind != Kind::Edited {
+            generated.push(file.path.clone());
+        }
+        held |= kind != Kind::Current;
+        findings.push(undescribed_finding(&file.path));
+    }
+    Undescribed { rest, held }
 }
 
 /// What [`align`] answers for `path`, a file that quotes the tool's `desc`,
@@ -2099,6 +2135,55 @@ mod tests {
             "{:?}",
             upgraded.findings
         );
+    }
+
+    /// A tool whose binary's manifest is its own, unheaded, keeps its
+    /// sentence there and no `desc` in `agent-cli.toml`: `upgrade` asks for
+    /// no `desc`, and offers no `description = ""`.
+    #[test]
+    fn upgrade_asks_no_desc_of_a_tool_whose_binary_manifest_is_its_own() {
+        let made = plan(
+            crate::DEMO,
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &Pins::current(),
+        )
+        .unwrap();
+        let desc_line = format!("desc = \"{}\"\n", crate::DEMO.desc);
+        let files: Vec<File> = made
+            .files
+            .into_iter()
+            .map(|file| {
+                let contents = match file.path.as_str() {
+                    crate::record::PATH => file.contents.replace(&desc_line, ""),
+                    "crates/demo/Cargo.toml" => generated::state(&file.contents).1,
+                    _ => file.contents.clone(),
+                };
+                File { contents, ..file }
+            })
+            .collect();
+        let upgraded = align(&Written(&files), None, &Pins::current(), &Lacking).unwrap();
+        for finding in &upgraded.findings {
+            assert!(!finding.finding.contains("no `desc`"), "{finding:?}");
+            assert!(
+                !finding
+                    .diff
+                    .as_deref()
+                    .unwrap_or_default()
+                    .contains("description = \"\""),
+                "{finding:?}"
+            );
+        }
+        for file in &upgraded.files {
+            assert!(
+                !file.contents.contains("description = \"\""),
+                "{}",
+                file.path
+            );
+        }
     }
 
     #[test]
