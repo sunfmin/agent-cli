@@ -94,14 +94,12 @@ pub fn tool_name(crates: &[Crate]) -> Result<Option<String>, Vec<String>> {
     }
     let binaries: Vec<String> = crates
         .iter()
-        .filter(|krate| krate.main.is_some())
-        .filter_map(Crate::package)
+        .filter_map(|krate| krate.main.as_ref().and_then(|_| krate.package()))
         .collect();
     if binaries.len() > 1 {
         let pure: Vec<String> = crates
             .iter()
-            .filter(|krate| krate.pure())
-            .filter_map(Crate::package)
+            .filter_map(|krate| krate.pure().then(|| krate.package()).flatten())
             .collect();
         let prefixing: Vec<&String> = binaries
             .iter()
