@@ -2028,6 +2028,23 @@ mod tests {
         .unwrap_err();
         let codes: Vec<Refusal> = faults.iter().map(|fault| fault.code).collect();
         assert_eq!(codes, [Refusal::BadDesc, Refusal::BadWhen], "{faults:?}");
+        // A backslash alone is refused as a quote is.
+        let asked = crate::Asked {
+            desc: "Keeps C:\\demo entries",
+            ..crate::DEMO
+        };
+        let faults = plan(
+            asked,
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &Pins::current(),
+        )
+        .unwrap_err();
+        let codes: Vec<Refusal> = faults.iter().map(|fault| fault.code).collect();
+        assert_eq!(codes, [Refusal::BadDesc], "{faults:?}");
     }
 
     /// `new` writes the tool's own words where they belong, none of the
