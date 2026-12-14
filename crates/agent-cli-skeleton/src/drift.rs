@@ -1722,6 +1722,13 @@ mod tests {
         let (record, skill) = named(&by_main);
         assert!(record.contains("`name = \"x\"`"), "{record}");
         assert_eq!(skill, ["skills/x/SKILL.md"]);
+        // One binary package is the tool's, whether or not its name
+        // prefixes the pure crates'.
+        let mut lone = by_main;
+        lone[1].1 = "[package]\nname = \"y-core\"\n[package.metadata.flux]\n";
+        let (record, skill) = named(&lone);
+        assert!(record.contains("`name = \"x\"`"), "{record}");
+        assert_eq!(skill, ["skills/x/SKILL.md"]);
         // Two binary packages, `x-app` first by path: the one whose name
         // prefixes the pure crates' names.
         let workspace =
