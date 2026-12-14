@@ -71,6 +71,8 @@ pub enum Rule {
     Departure,
     /// A `[[taken]]` names no file of the repository, or no `skeleton`, or one newer than this agent-cli writes: it records nothing.
     Taken,
+    /// A file of the tool's own (unheaded, a seed among them), of a tool at an older skeleton, lacks what this skeleton changes there against the one the tool records, as `agent-cli upgrade --dry-run` answers it with its `diff`: read from the template of the older skeleton at the commit the tool's `Cargo.toml` pins agent-help to, where this machine holds it. It is none once the file holds that change, or `agent-cli.toml` records it taken in the file's own words (`[[taken]]` with the file and this skeleton). Where the older template is not at hand, so `upgrade` says only that the skeleton may change the file, it is none: no diff says what it lacks.
+    Untaken,
 }
 
 impl Rule {
@@ -86,7 +88,7 @@ impl Rule {
 }
 
 /// Every rule, in the order `doctor` answers them.
-const RULES: [Rule; 24] = [
+const RULES: [Rule; 25] = [
     Rule::Record,
     Rule::Skeleton,
     Rule::Edited,
@@ -111,6 +113,7 @@ const RULES: [Rule; 24] = [
     Rule::RemoteShell,
     Rule::Departure,
     Rule::Taken,
+    Rule::Untaken,
 ];
 
 /// The fits every gate runs.
@@ -175,6 +178,9 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
     let departed = departures(tree, &record, &mut drifts);
     drifts.extend(taken(tree, &record));
     let generated = skeleton(tree, &record, pins, history, &mut drifts);
+    if record.skeleton.is_some() {
+        drifts.extend(untaken(tree, pins, history));
+    }
     drifts.extend(self::pins(&crates, &generated, pins));
     let gate = tree.read("gate.sh");
     if gate.is_none() {
@@ -1213,6 +1219,25 @@ fn taken(tree: &impl Tree, record: &Record) -> Vec<Drift> {
     record.taken.iter().filter_map(flawed).collect()
 }
 
+/// A drift for each file of the tool's own in `tree` that lacks what this
+/// skeleton changes there, as `upgrade` answers it with a diff: its finding,
+/// and its fix with where to read the diff.
+fn untaken(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drift> {
+    // A loop, not an iterator chain of closures, which Flux cannot read.
+    let mut drifts = Vec::new();
+    for (path, lack) in align::lacking(tree, pins, history) {
+        if lack.diff.is_none() {
+            continue;
+        }
+        let fix = format!(
+            "`agent-cli upgrade --dry-run` answers its `diff`: {}",
+            lack.fix
+        );
+        drifts.push(Drift::new(Rule::Untaken, lack.finding, fix, &[&path]));
+    }
+    drifts
+}
+
 /// The drift of the files of the skeleton of a tool `agent-cli new` made;
 /// the paths of those still the skeleton's, as `new` writes them pinned to
 /// `pins`. A tool made by hand, no `skeleton` recorded, has only the files
@@ -1784,6 +1809,13 @@ mod tests {
             ("crates/x/src/main.rs", "fn main() {}\n"),
         ];
         let (record, skill) = named(&by_main);
+        assert!(record.contains("`name = \"x\"`"), "{record}");
+        assert_eq!(skill, ["skills/x/SKILL.md"]);
+        // One binary package is the tool's, whether or not its name
+        // prefixes the pure crates'.
+        let mut lone = by_main;
+        lone[1].1 = "[package]\nname = \"y-core\"\n[package.metadata.flux]\n";
+        let (record, skill) = named(&lone);
         assert!(record.contains("`name = \"x\"`"), "{record}");
         assert_eq!(skill, ["skills/x/SKILL.md"]);
         // Two binary packages, `x-app` first by path: the one whose name
@@ -2947,7 +2979,9 @@ mod tests {
     /// as the skeleton's, as `tests/postgres.sh` with `postgres` chosen, has
     /// it read against what its pins write: stale or edited is drift naming
     /// the file, its fix what `new` writes there; a missing file or one of
-    /// its own is not.
+    /// its own is not. That `new`'s `--desc` is the binary crate's
+    /// `description`, the sentence's home for a tool made by hand, else a
+    /// placeholder, never the empty one `vet` refuses.
     #[test]
     fn a_tool_made_by_hand_keeps_its_headed_files_at_its_pin() {
         let pins = Pins::current();
@@ -2957,7 +2991,7 @@ mod tests {
             "[workspace]\nmembers = [\"crates/usales\"]\n\n[workspace.dependencies]\nagent-help = {{ git = \"https://github.com/sunfmin/agent-cli\", rev = \"{}\" }}\n",
             pins.agent_cli
         );
-        let on_script = |script: Option<&str>| -> Vec<super::Drift> {
+        let drifts = |script: Option<&str>, binary: &[(&str, &str)]| -> Vec<super::Drift> {
             let mut files = tree(&[
                 (
                     "agent-cli.toml",
@@ -2965,20 +2999,40 @@ mod tests {
                 ),
                 ("Cargo.toml", &root),
             ]);
+            files.extend(tree(binary));
             files.extend(script.map(|script| tree(&[("tests/postgres.sh", script)]).remove(0)));
             doctor(&Written(&files), &pins, &Lacking)
                 .into_iter()
                 .filter(|drift| drift.files.iter().any(|f| f == "tests/postgres.sh"))
                 .collect()
         };
-        let stale = on_script(Some(&crate::generated::headed("tests/postgres.sh", &older)));
+        let on_script = |script: Option<&str>| drifts(script, &[]);
+        let stale_script = crate::generated::headed("tests/postgres.sh", &older);
+        let stale = on_script(Some(&stale_script));
         assert_eq!(stale.len(), 1, "{stale:?}");
         assert_eq!(stale[0].rule, Rule::Skeleton);
         assert!(
             stale[0]
                 .fix
-                .contains("agent-cli new usales --desc \"\" --when \"…\" --with postgres,serve,operators --dir <scratch>"),
+                .contains("agent-cli new usales --desc \"…\" --when \"…\" --with postgres,serve,operators --dir <scratch>"),
             "{stale:?}"
+        );
+        let described = drifts(
+            Some(&stale_script),
+            &[
+                (
+                    "crates/usales/Cargo.toml",
+                    "[package]\nname = \"usales\"\nversion = \"0.1.0\"\ndescription = \"Reads and writes usales\"\n",
+                ),
+                ("crates/usales/src/main.rs", "fn main() {}\n"),
+            ],
+        );
+        assert_eq!(described.len(), 1, "{described:?}");
+        assert!(
+            described[0]
+                .fix
+                .contains("agent-cli new usales --desc \"Reads and writes usales\" --when \"…\""),
+            "{described:?}"
         );
         let edited = crate::generated::headed("tests/postgres.sh", ours).replacen(
             "set -",
