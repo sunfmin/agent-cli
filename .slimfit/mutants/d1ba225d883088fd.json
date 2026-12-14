@@ -1,0 +1,22 @@
+{
+  "tree": "9313c5ccdf2c639398821db6e045cf0af218ae73+157fd2b19bd77dec",
+  "picker": "codex:01a2747b-a2e5-7000-9ee5-e4b3b568d24d:default",
+  "author": "claude-code:2ff4e5b4-a458-56c9-a6c6-d77fd8264092:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:557:40: replace || with && in plan",
+        "why": "The invalid description fixture contains a double quote, so it still fails even if a backslash or control character on its own slips through.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/crates.rs:99:23: replace > with >= in tool_name",
+        "why": "The new fixtures exercise prefix matching with two binaries, leaving room for a lone binary with no matching pure crate to be wrongly reported as ambiguous.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 116
+}
