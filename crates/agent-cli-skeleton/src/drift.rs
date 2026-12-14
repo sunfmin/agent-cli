@@ -150,18 +150,24 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
     let text = tree.read(record::PATH);
     let record = text.as_deref().map(record::parse).unwrap_or_default();
     let crates = crates::read(tree);
-    let name = record
-        .name
-        .clone()
-        .or_else(|| crates::tool_name(&crates))
-        .unwrap_or_else(|| String::from("<name>"));
+    let (name, ambiguous) = match record.name.clone() {
+        Some(name) => (Some(name), None),
+        None => match crates::tool_name(&crates) {
+            Ok(name) => (name, None),
+            Err(candidates) => (None, Some(candidates)),
+        },
+    };
+    let name = name.unwrap_or_else(|| String::from("<name>"));
     let mut drifts = Vec::new();
     if text.is_none() {
+        let one_of = ambiguous
+            .map(|candidates| format!(", one of `{}`", candidates.join("`, `")))
+            .unwrap_or_default();
         drifts.push(Drift::new(
             Rule::Record,
             String::from("no agent-cli.toml records the tool's choices and departures"),
             format!(
-                "write agent-cli.toml: `name = \"{name}\"`, `with = [<capabilities>]`, `release = true`, `\"macos\"` or `false`, and a `[[departure]]` with `rule` and `adr` for each rule the tool keeps otherwise, as `agent-cli help alignment` says"
+                "write agent-cli.toml: `name = \"{name}\"`{one_of}, `with = [<capabilities>]`, `release = true`, `\"macos\"` or `false`, and a `[[departure]]` with `rule` and `adr` for each rule the tool keeps otherwise, as `agent-cli help alignment` says"
             ),
             &[record::PATH],
         ));
@@ -1716,6 +1722,30 @@ mod tests {
         let (record, skill) = named(&by_main);
         assert!(record.contains("`name = \"x\"`"), "{record}");
         assert_eq!(skill, ["skills/x/SKILL.md"]);
+        // Two binary packages, `x-app` first by path: the one whose name
+        // prefixes the pure crates' names.
+        let workspace =
+            "[workspace]\nmembers = [\"crates/app\", \"crates/cli\", \"crates/x-core\"]\n";
+        let mut two = vec![
+            ("Cargo.toml", workspace),
+            ("crates/app/Cargo.toml", "[package]\nname = \"x-app\"\n"),
+            ("crates/app/src/main.rs", "fn main() {}\n"),
+            ("crates/cli/Cargo.toml", "[package]\nname = \"x\"\n"),
+            ("crates/cli/src/main.rs", "fn main() {}\n"),
+            ("crates/x-core/Cargo.toml", core),
+        ];
+        let (record, skill) = named(&two);
+        assert!(record.contains("`name = \"x\"`"), "{record}");
+        assert_eq!(skill, ["skills/x/SKILL.md"]);
+        // When no binary package's name prefixes them, none is named: the
+        // fix lists the candidates.
+        two[5].1 = "[package]\nname = \"y-core\"\n[package.metadata.flux]\n";
+        let (record, skill) = named(&two);
+        assert!(
+            record.contains("`name = \"<name>\"`, one of `x-app`, `x`"),
+            "{record}"
+        );
+        assert_eq!(skill, ["skills/<name>/SKILL.md"]);
     }
 
     #[test]

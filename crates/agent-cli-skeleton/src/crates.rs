@@ -81,19 +81,48 @@ impl Crate {
 
 /// The tool's name, as `crates` give it: its binary's, the first `[[bin]]`'s
 /// or the package's that has `src/main.rs`, never a pure crate's, which has
-/// neither; else the root's first member's, else the root package's.
-pub fn tool_name(crates: &[Crate]) -> Option<String> {
-    let root = crates.iter().find(|krate| krate.dir.is_empty());
-    crates
+/// neither; else the root's first member's, else the root package's. Of
+/// several packages with `src/main.rs`, the one whose name is the prefix of
+/// every pure crate's (`x` of `x-core`); when none or more than one is, the
+/// error lists them all, for none to be named.
+pub fn tool_name(crates: &[Crate]) -> Result<Option<String>, Vec<String>> {
+    if let Some(bin) = crates
         .iter()
         .find_map(|krate| named(&krate.manifest, "[[bin]]"))
-        .or_else(|| {
-            crates
-                .iter()
-                .find_map(|krate| krate.main.as_ref().and_then(|_| krate.package()))
-        })
+    {
+        return Ok(Some(bin));
+    }
+    let binaries: Vec<String> = crates
+        .iter()
+        .filter(|krate| krate.main.is_some())
+        .filter_map(Crate::package)
+        .collect();
+    if binaries.len() > 1 {
+        let pure: Vec<String> = crates
+            .iter()
+            .filter(|krate| krate.pure())
+            .filter_map(Crate::package)
+            .collect();
+        let prefixing: Vec<&String> = binaries
+            .iter()
+            .filter(|binary| {
+                !pure.is_empty()
+                    && pure
+                        .iter()
+                        .all(|name| name.starts_with(&format!("{binary}-")))
+            })
+            .collect();
+        return match prefixing[..] {
+            [one] => Ok(Some(one.clone())),
+            _ => Err(binaries),
+        };
+    }
+    let root = crates.iter().find(|krate| krate.dir.is_empty());
+    Ok(binaries
+        .into_iter()
+        .next()
         .or_else(|| root.and_then(|root| first_member(&root.manifest).map(String::from)))
-        .or_else(|| root.and_then(Crate::package))
+        .or_else(|| root.and_then(Crate::package)))
 }
 
 /// The first workspace member of `manifest`, `crates/<name>`, as its name.
