@@ -43,7 +43,7 @@ pub enum Rule {
     Flux,
     /// A pure crate (`[package.metadata.flux]`) refines none of the tool's own decisions: every `#[flux_rs::sig]`, `spec`, `refined_by` and `invariant` in it is the skeleton's, so Flux proves no bound, count, transition or refusal of the tool's.
     Refinement,
-    /// The workspace departs from its crates, pure ones, one effect library crate (a `src/lib.rs` with no `src/main.rs`, not `[package.metadata.flux]`) holding `handle`, and one binary crate whose `src/main.rs` only calls into a library: a binary crate with no effect library crate apart from it, so it holds the effect code; more than one effect library crate; or a `src/main.rs` that declares a module or a function beside `main`. Read from the manifests and `src/`, without a build.
+    /// The workspace departs from its crates, pure ones, one effect library crate (a `src/lib.rs` with no `src/main.rs`, not `[package.metadata.flux]`) holding `handle`, and one binary crate whose `src/main.rs` only calls into a library: a binary crate with no effect library crate apart from it, so it holds the effect code (of several binary crates, the one whose name prefixes every pure crate's, `x` of `x-core`, the one whose name the tool takes; when none or several do, all of them, none named alone); more than one effect library crate; or a `src/main.rs` that declares a module or a function beside `main`. Read from the manifests and `src/`, without a build.
     Crates,
     /// The command is not data through one function: no pure crate (`[package.metadata.flux]`) defines a `Request` (`struct` or `enum`) with serde derives, or no `fn handle(` outside the pure crates takes it; with `serve` in `agent-cli.toml`, a `Request` wraps an untyped JSON map or value (`struct Request(Map<…>)`), or a source builds a command line from a request for clap to parse again (`try_get_matches_from` fed from one); with `operators`, an `impl Operated for` names a type other than a pure crate's `Request`, or there is none. Read from the sources, without a build; a tool with no binary crate is left to the other rules.
     Handle,
@@ -781,10 +781,16 @@ fn split(crates: &[Crate], name: &str) -> Vec<Drift> {
         "" => String::from("."),
         dir => String::from(dir),
     };
-    let Some(first) = crates.iter().find(|krate| krate.binary()) else {
-        return Vec::new();
+    // The binary crate `crates::binary` picks, or, when it picks none of
+    // several, all of them, named together and none alone.
+    let (binary, held): (String, Vec<&Crate>) = match crates::binary(crates) {
+        Ok(None) => return Vec::new(),
+        Ok(Some(one)) => (one.package().unwrap_or_else(|| at(one)), vec![one]),
+        Err(names) => (
+            format!("the binary crates {}", names.join(", ")),
+            crates.iter().filter(|krate| krate.binary()).collect(),
+        ),
     };
-    let binary = first.package().unwrap_or_else(|| at(first));
     let (mut dirs, mut effects) = (Vec::new(), Vec::new());
     for krate in crates.iter().filter(|krate| krate.effect()) {
         if let Some(package) = krate.package() {
@@ -802,16 +808,32 @@ fn split(crates: &[Crate], name: &str) -> Vec<Drift> {
     match effects.as_slice() {
         [] => {
             let service = format!("crates/{name}-service");
-            let taken = first.drivers();
+            let held_finding = match held[..] {
+                [_] => format!(
+                    "{binary}, the binary crate, holds the effect code: no library crate apart from it and the pure ones holds `handle`"
+                ),
+                _ => format!(
+                    "{binary} hold the effect code: no library crate apart from them and the pure ones holds `handle`"
+                ),
+            };
+            let mut files: Vec<String> = held.iter().map(|krate| at(krate)).collect();
+            files.push(service.clone());
+            let files: Vec<&str> = files.iter().map(String::as_str).collect();
+            let mut taken: Vec<&str> = Vec::new();
+            for driver in held.iter().flat_map(|krate| krate.drivers()) {
+                if !taken.contains(&driver) {
+                    taken.push(driver);
+                }
+            }
             let deps = match taken.as_slice() {
                 [] => String::new(),
                 _ => format!(", with its dependencies on {}", taken.join(", ")),
             };
             drifts.push(Drift::new(
                 Rule::Crates,
-                format!("{binary}, the binary crate, holds the effect code: no library crate apart from it and the pure ones holds `handle`"),
+                held_finding,
                 fix(&format!("add {service}, as `agent-cli new` names it, the one effect library crate, holding `handle(Request) -> Answer`; move into it what of {binary} reads and changes the world (opens the store, runs programs){deps}, and leave {binary} the parse, the `Request`, the transport and the print of the `Answer`")),
-                &[&at(first), &service],
+                &files,
             ));
         }
         [_] => {}
@@ -1722,6 +1744,13 @@ mod tests {
         let (record, skill) = named(&by_main);
         assert!(record.contains("`name = \"x\"`"), "{record}");
         assert_eq!(skill, ["skills/x/SKILL.md"]);
+        // One binary package is the tool's, whether or not its name
+        // prefixes the pure crates'.
+        let mut lone = by_main;
+        lone[1].1 = "[package]\nname = \"y-core\"\n[package.metadata.flux]\n";
+        let (record, skill) = named(&lone);
+        assert!(record.contains("`name = \"x\"`"), "{record}");
+        assert_eq!(skill, ["skills/x/SKILL.md"]);
         // Two binary packages, `x-app` first by path: the one whose name
         // prefixes the pure crates' names.
         let workspace =
@@ -1949,6 +1978,50 @@ mod tests {
             .into_iter()
             .filter(|drift| drift.rule == Rule::Crates)
             .collect()
+    }
+
+    #[test]
+    fn of_two_binary_crates_the_crates_finding_names_the_tools() {
+        // `x-app` comes first by path; `x` prefixes the pure crate's name.
+        let mut two = vec![
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"crates/app\", \"crates/cli\", \"crates/x-core\"]\n",
+            ),
+            ("crates/app/Cargo.toml", "[package]\nname = \"x-app\"\n"),
+            ("crates/app/src/main.rs", "fn main() {}\n"),
+            ("crates/cli/Cargo.toml", "[package]\nname = \"x\"\n"),
+            ("crates/cli/src/main.rs", "fn main() {}\n"),
+            ("crates/cli/src/lib.rs", ""),
+            (
+                "crates/x-core/Cargo.toml",
+                "[package]\nname = \"x-core\"\n[package.metadata.flux]\n",
+            ),
+        ];
+        let drifts = crates_drift(&two);
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        assert_eq!(
+            drifts[0].finding,
+            "x, the binary crate, holds the effect code: no library crate apart from it and the pure ones holds `handle`"
+        );
+        assert!(
+            drifts[0].fix.contains("what of x reads"),
+            "{}",
+            drifts[0].fix
+        );
+        assert_eq!(drifts[0].files, ["crates/cli", "crates/x-service"]);
+        // When neither prefixes the pure crates' names, none is named alone.
+        two[6].1 = "[package]\nname = \"y-core\"\n[package.metadata.flux]\n";
+        let drifts = crates_drift(&two);
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        assert_eq!(
+            drifts[0].finding,
+            "the binary crates x-app, x hold the effect code: no library crate apart from them and the pure ones holds `handle`"
+        );
+        assert_eq!(
+            drifts[0].files,
+            ["crates/app", "crates/cli", "crates/<name>-service"]
+        );
     }
 
     #[test]
@@ -2799,7 +2872,9 @@ mod tests {
     /// as the skeleton's, as `tests/postgres.sh` with `postgres` chosen, has
     /// it read against what its pins write: stale or edited is drift naming
     /// the file, its fix what `new` writes there; a missing file or one of
-    /// its own is not.
+    /// its own is not. That `new`'s `--desc` is the binary crate's
+    /// `description`, the sentence's home for a tool made by hand, else a
+    /// placeholder, never the empty one `vet` refuses.
     #[test]
     fn a_tool_made_by_hand_keeps_its_headed_files_at_its_pin() {
         let pins = Pins::current();
@@ -2809,7 +2884,7 @@ mod tests {
             "[workspace]\nmembers = [\"crates/usales\"]\n\n[workspace.dependencies]\nagent-help = {{ git = \"https://github.com/sunfmin/agent-cli\", rev = \"{}\" }}\n",
             pins.agent_cli
         );
-        let on_script = |script: Option<&str>| -> Vec<super::Drift> {
+        let drifts = |script: Option<&str>, binary: &[(&str, &str)]| -> Vec<super::Drift> {
             let mut files = tree(&[
                 (
                     "agent-cli.toml",
@@ -2817,20 +2892,40 @@ mod tests {
                 ),
                 ("Cargo.toml", &root),
             ]);
+            files.extend(tree(binary));
             files.extend(script.map(|script| tree(&[("tests/postgres.sh", script)]).remove(0)));
             doctor(&Written(&files), &pins, &Lacking)
                 .into_iter()
                 .filter(|drift| drift.files.iter().any(|f| f == "tests/postgres.sh"))
                 .collect()
         };
-        let stale = on_script(Some(&crate::generated::headed("tests/postgres.sh", &older)));
+        let on_script = |script: Option<&str>| drifts(script, &[]);
+        let stale_script = crate::generated::headed("tests/postgres.sh", &older);
+        let stale = on_script(Some(&stale_script));
         assert_eq!(stale.len(), 1, "{stale:?}");
         assert_eq!(stale[0].rule, Rule::Skeleton);
         assert!(
             stale[0]
                 .fix
-                .contains("agent-cli new usales --desc \"\" --when \"…\" --with postgres,serve,operators --dir <scratch>"),
+                .contains("agent-cli new usales --desc \"…\" --when \"…\" --with postgres,serve,operators --dir <scratch>"),
             "{stale:?}"
+        );
+        let described = drifts(
+            Some(&stale_script),
+            &[
+                (
+                    "crates/usales/Cargo.toml",
+                    "[package]\nname = \"usales\"\nversion = \"0.1.0\"\ndescription = \"Reads and writes usales\"\n",
+                ),
+                ("crates/usales/src/main.rs", "fn main() {}\n"),
+            ],
+        );
+        assert_eq!(described.len(), 1, "{described:?}");
+        assert!(
+            described[0]
+                .fix
+                .contains("agent-cli new usales --desc \"Reads and writes usales\" --when \"…\""),
+            "{described:?}"
         );
         let edited = crate::generated::headed("tests/postgres.sh", ours).replacen(
             "set -",

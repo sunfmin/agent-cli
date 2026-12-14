@@ -462,8 +462,9 @@ struct Name {
     #[field(usize[len])]
     len: usize,
     /// The one sentence the installers show for it, `agent-cli.toml`'s
-    /// `desc`, its one home: the binary's manifest gives a copy. Empty when
-    /// the record holds none.
+    /// `desc`, its one home: the binary's manifest gives a copy. Of a tool
+    /// made by hand, whose record holds none, that manifest's `description`;
+    /// empty when neither holds one.
     desc: String,
     /// The `description` of its skill, `skills/<name>/SKILL.md`, which
     /// `new` writes from `--when`: the skill is its one home after, so

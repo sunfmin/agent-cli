@@ -1,0 +1,33 @@
+{
+  "tip": "9313c5ccdf2c639398821db6e045cf0af218ae73",
+  "from": "2fcab6a55a3d6964348dc082a3cfabdf0423fd10",
+  "pool": 30,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/record.rs:93:13: delete match arm (\"\", \"desc\", ..) in parse",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/crates.rs:99:23: replace > with == in tool_name",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:557:20: replace == with != in plan",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:543:5: replace plan -> Result<Plan, Vec<Fault>> with Ok(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:150:5: replace doctor -> Vec<Drift> with vec![]",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/crates.rs:89:5: replace tool_name -> Result<Option<String>, Vec<String>> with Ok(Some(String::new()))",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
