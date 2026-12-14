@@ -387,9 +387,21 @@ pub fn align(
             });
         }
     }
+    // A record with no `desc` has none to copy where the skeleton quotes it:
+    // those files wait, named, for the `desc`, and the record keeps the
+    // older skeleton, as it does for a file that lacks a diff.
+    let undescribed = match tool.record.desc.as_deref() {
+        None | Some("") => crate::quoting_desc(tool.name(), &now, tool.shape(), pins),
+        Some(_) => Vec::new(),
+    };
     for Surveyed { kind, file } in surveyed {
         if !matches!(kind, Kind::Own | Kind::Edited) {
             generated.push(file.path.clone());
+        }
+        if kind != Kind::Current && undescribed.contains(&file.path) {
+            held = true;
+            plan.findings.push(undescribed_finding(&file.path));
+            continue;
         }
         match kind {
             Kind::Current => {}
@@ -479,6 +491,21 @@ pub fn align(
         });
     }
     Ok(plan)
+}
+
+/// What [`align`] answers for `path`, a file that quotes the tool's `desc`,
+/// when `agent-cli.toml` has none: the `desc` to add, never a diff.
+fn undescribed_finding(path: &str) -> Finding {
+    Finding {
+        finding: format!(
+            "agent-cli.toml has no `desc`, which the skeleton copies into {path}: upgrade leaves {path} as it is"
+        ),
+        fix: format!(
+            "add `desc = \"<what it does for an agent>\"` to {} under `name` (`agent-cli help release`), then run `agent-cli upgrade` again",
+            record::PATH
+        ),
+        diff: None,
+    }
 }
 
 /// What [`align`] reads of a file of the tool's own: what the older
@@ -1945,6 +1972,100 @@ mod tests {
                 .any(|f| f.path == "crates/demo/Cargo.toml"),
             "{:?}",
             upgraded.files.iter().map(|f| &f.path).collect::<Vec<_>>()
+        );
+    }
+
+    /// A tool of the skeleton before this one whose `agent-cli.toml` has
+    /// no `desc`, its binary's manifest holding that skeleton's stock
+    /// `description`: `upgrade` names the missing `desc` and its fix, and
+    /// neither writes nor offers `description = ""`; once the `desc` is
+    /// added, it writes that `desc` there.
+    #[test]
+    fn upgrade_names_a_missing_desc_and_never_blanks_the_description() {
+        let made = plan(
+            crate::DEMO,
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &Pins::current(),
+        )
+        .unwrap();
+        let (desc, stock) = (
+            format!("description = \"{}\"", crate::DEMO.desc),
+            "description = \"The demo binary: parses a command into a Request, carries it to handle, prints its Answer\"",
+        );
+        let desc_line = format!("desc = \"{}\"\n", crate::DEMO.desc);
+        let files: Vec<File> = made
+            .files
+            .into_iter()
+            .map(|file| {
+                let contents = match file.path.as_str() {
+                    crate::record::PATH => file.contents.replace(&desc_line, "").replace(
+                        &format!("skeleton = {}\n", crate::VERSION),
+                        &format!("skeleton = {}\n", crate::VERSION - 1),
+                    ),
+                    // As the skeleton before wrote it, hashed under its header.
+                    "crates/demo/Cargo.toml" => generated::headed(
+                        &file.path,
+                        &generated::state(&file.contents).1.replace(&desc, stock),
+                    ),
+                    _ => file.contents.clone(),
+                };
+                File { contents, ..file }
+            })
+            .collect();
+        let upgraded = align(&Written(&files), None, &Pins::current(), &Lacking).unwrap();
+        let blank = "description = \"\"";
+        for finding in &upgraded.findings {
+            assert!(
+                !finding.diff.as_deref().unwrap_or_default().contains(blank),
+                "{finding:?}"
+            );
+        }
+        for file in &upgraded.files {
+            assert!(!file.contents.contains(blank), "{}", file.path);
+        }
+        let named: Vec<_> = upgraded
+            .findings
+            .iter()
+            .filter(|f| f.finding.contains("crates/demo/Cargo.toml"))
+            .map(|f| (f.finding.as_str(), f.fix.as_str()))
+            .collect();
+        assert_eq!(
+            named,
+            [(
+                "agent-cli.toml has no `desc`, which the skeleton copies into crates/demo/Cargo.toml: upgrade leaves crates/demo/Cargo.toml as it is",
+                "add `desc = \"<what it does for an agent>\"` to agent-cli.toml under `name` (`agent-cli help release`), then run `agent-cli upgrade` again",
+            )]
+        );
+        let described: Vec<File> = files
+            .into_iter()
+            .map(|file| match file.path.as_str() {
+                crate::record::PATH => File {
+                    contents: file.contents.replace(
+                        "name = \"demo\"\n",
+                        &format!("name = \"demo\"\n{desc_line}"),
+                    ),
+                    ..file
+                },
+                _ => file,
+            })
+            .collect();
+        let upgraded = align(&Written(&described), None, &Pins::current(), &Lacking).unwrap();
+        let written = upgraded
+            .files
+            .iter()
+            .map(|f| f.contents.as_str())
+            .chain(upgraded.findings.iter().filter_map(|f| f.diff.as_deref()));
+        assert!(
+            written
+                .into_iter()
+                .any(|text| text.contains(&format!("+{desc}"))
+                    || text.contains(&format!("\n{desc}\n"))),
+            "{:?}",
+            upgraded.findings
         );
     }
 
