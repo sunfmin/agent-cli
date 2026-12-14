@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 
 /// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
 /// raised whenever a template changes what a new tool gets.
-pub const VERSION: u32 = 24;
+pub const VERSION: u32 = 25;
 
 /// The oldest truefit whose `truefit check` the skeleton's `gate.sh` runs:
 /// the release that brought it. The gate refuses an older one, naming the
@@ -216,7 +216,9 @@ const TEMPLATES: [(&str, &str, &str, Mode); 22] = templates![
 
 /// The skill `new` writes, its tool named `<tool>`, as the manual shows it.
 pub fn skill() -> String {
-    include_str!("../templates/skill/SKILL.md").replace("{{name}}", "<tool>")
+    include_str!("../templates/skill/SKILL.md")
+        .replace("{{when}}", "<--when>")
+        .replace("{{name}}", "<tool>")
 }
 
 /// Why `agent-cli new` refused.
@@ -241,6 +243,10 @@ pub enum Refusal {
     NoName,
     /// `--in-repo`, and the target directory is in no git repository: `--in-repo` writes into a subdirectory of an existing one.
     NotInRepo,
+    /// `--desc` is not one line free of `"` and `\`: `agent-cli.toml`, the binary's `Cargo.toml` and the formula each quote it as it is.
+    BadDesc,
+    /// `--when` is not one line: it is the skill's `description`, on its frontmatter's line.
+    BadWhen,
 }
 
 /// One reason `new` was refused: its code, what was wrong, and the fix.
@@ -440,6 +446,10 @@ const CAPABILITIES: [Capability; 8] = [
     ("support", "support"),
 ];
 
+/// The skill's `description` skeletons before 25 wrote, `new` taking no
+/// `--when`: a skill a tool keeps as its own is read against it.
+const OLDER_WHEN: &str = "Use when a task needs `{{name}}`. Say here what it is for, and when an agent should reach for it.";
+
 /// A capability's name and topic.
 type Capability = (&'static str, &'static str);
 
@@ -451,11 +461,20 @@ struct Name {
     text: String,
     #[field(usize[len])]
     len: usize,
+    /// The one sentence the installers show for it, `agent-cli.toml`'s
+    /// `desc`, its one home: the binary's manifest gives a copy. Empty when
+    /// the record holds none.
+    desc: String,
+    /// The `description` of its skill, `skills/<name>/SKILL.md`, which
+    /// `new` writes from `--when`: the skill is its one home after, so
+    /// what an older skeleton wrote there, [`OLDER_WHEN`], when not given.
+    when: String,
 }
 
 impl Name {
-    /// `name`, if a tool can have it.
-    fn parse(name: &str) -> Option<Name> {
+    /// `name`, if a tool can have it, with its one sentence, `desc`, and,
+    /// given, its skill's `description`, `when`.
+    fn parse(name: &str, desc: &str, when: Option<&str>) -> Option<Name> {
         let mut previous = b'-';
         let mut length: usize = 0;
         for byte in name.bytes() {
@@ -474,6 +493,8 @@ impl Name {
             (len @ 1..=MAX_NAME, b'a'..=b'z' | b'0'..=b'9') => Some(Name {
                 text: name.to_owned(),
                 len,
+                desc: desc.to_owned(),
+                when: when.unwrap_or(OLDER_WHEN).to_owned(),
             }),
             _ => None,
         }
@@ -489,11 +510,29 @@ impl Name {
     }
 }
 
-/// What `agent-cli new <name> --with <with>` writes into `dir`, found as
-/// `target` at `home`, pinned to `pins`: the files and the findings, or
-/// every fault at once. A tool in an existing repository is never released.
+/// What `agent-cli new` is asked to name the tool and say of it: its
+/// `<name>`, `--desc` and `--when`.
+#[derive(Clone, Copy, Debug)]
+pub struct Asked<'a> {
+    pub name: &'a str,
+    pub desc: &'a str,
+    pub when: &'a str,
+}
+
+/// The tool the tests make: `demo`, said as a new tool says itself.
+#[cfg(test)]
+pub(crate) const DEMO: Asked = Asked {
+    name: "demo",
+    desc: "Keeps a demo's entries for an agent",
+    when: "Use when a task keeps a demo's entries",
+};
+
+/// What `agent-cli new <name> --desc <desc> --when <when> --with <with>`,
+/// `asked`, writes into `dir`, found as `target` at `home`, pinned to
+/// `pins`: the files and the findings, or every fault at once. A tool in an
+/// existing repository is never released.
 pub fn plan(
-    name: &str,
+    asked: Asked,
     with: &[String],
     release: bool,
     dir: &str,
@@ -501,8 +540,9 @@ pub fn plan(
     home: &Home,
     pins: &Pins,
 ) -> Result<Plan, Vec<Fault>> {
+    let Asked { name, desc, when } = asked;
     let mut faults = Vec::new();
-    let tool = Name::parse(name);
+    let tool = Name::parse(name, desc, Some(when));
     if tool.is_none() {
         faults.push(Fault {
             code: Refusal::BadName,
@@ -510,6 +550,25 @@ pub fn plan(
             fix: String::from(
                 "name it with lowercase letters, digits and single `-`, starting with a letter, such as `plans` or `dep-graph`",
             ),
+        });
+    }
+    if desc
+        .chars()
+        .any(|c| c == '"' || c == '\\' || c.is_control())
+    {
+        faults.push(Fault {
+            code: Refusal::BadDesc,
+            message: format!("--desc `{desc}` is not one line free of `\"` and `\\`"),
+            fix: String::from(
+                "say what the tool does for an agent in one line, without double quotes or backslashes",
+            ),
+        });
+    }
+    if when.chars().any(char::is_control) {
+        faults.push(Fault {
+            code: Refusal::BadWhen,
+            message: String::from("--when is not one line"),
+            fix: String::from("give the skill's description as one line, `Use when …`"),
         });
     }
     let chosen = capabilities(with, &mut faults);
@@ -676,12 +735,15 @@ fn values(
     shape: Shape,
     pins: &Pins,
     skeleton: u32,
-) -> [(&'static str, String); 10] {
+) -> [(&'static str, String); 12] {
     let names: Vec<&str> = chosen.iter().map(|(capability, _)| *capability).collect();
     let with = record::written(&names);
     let with = with.trim_start_matches('[').trim_end_matches(']');
     let release = if shape.release { "true" } else { "false" };
     [
+        // First: what an older skeleton wrote there names the tool.
+        ("{{when}}", tool.when.clone()),
+        ("{{desc}}", tool.desc.clone()),
         ("{{name}}", tool.text.clone()),
         ("{{crate}}", tool.snake()),
         ("{{env}}", agent_cli_runtime_pure::env_name(&tool.text, "")),
@@ -1097,7 +1159,7 @@ mod tests {
     /// nothing; one with either derives it on its types.
     #[test]
     fn only_a_tool_with_serve_or_a_store_has_schemars() {
-        let tool = Name::parse("demo").unwrap();
+        let tool = Name::parse("demo", "", None).unwrap();
         let pins = Pins::current();
         for chosen in choices() {
             let schema = chosen
@@ -1182,7 +1244,7 @@ mod tests {
     /// keeps `add` writes whole; a choice of both stores is none.
     #[test]
     fn a_capability_s_diff_applied_is_what_new_writes_with_it() {
-        let tool = Name::parse("demo").unwrap();
+        let tool = Name::parse("demo", "", None).unwrap();
         let pins = Pins::current();
         let choices = choices();
         for (release, in_repo) in [(true, false), (false, false), (false, true)] {

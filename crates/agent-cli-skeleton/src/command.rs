@@ -18,6 +18,8 @@ pub enum Request {
     /// `agent-cli new <name>`: a write, only decided with `dry_run`.
     New {
         name: String,
+        desc: String,
+        when: String,
         dir: PathBuf,
         with: Vec<String>,
         release: bool,

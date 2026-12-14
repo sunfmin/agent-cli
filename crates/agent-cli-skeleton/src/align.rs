@@ -63,8 +63,9 @@ impl Tool {
     /// directory.
     pub(crate) fn new_command(&self, with: &[&str]) -> String {
         format!(
-            "agent-cli new {}{} --dir <scratch>{}",
+            "agent-cli new {} --desc \"{}\" --when \"…\"{} --dir <scratch>{}",
             self.name.text,
+            self.name.desc,
             match with {
                 [] => String::new(),
                 names => format!(" --with {}", names.join(",")),
@@ -127,7 +128,7 @@ pub(crate) fn described(
         .name
         .as_deref()
         .or_else(|| crates::first_member(&manifest))
-        .and_then(Name::parse);
+        .and_then(|name| Name::parse(name, record.desc.as_deref().unwrap_or_default(), None));
     if name.is_none() {
         faults.push(Fault {
             code: Refusal::NoName,
@@ -581,7 +582,9 @@ fn owned(
 #[cfg(test)]
 mod tests {
     use super::align;
-    use crate::{File, History, Home, Lacking, Pins, Target, Written, drift, generated, plan};
+    use crate::{
+        File, History, Home, Lacking, Pins, Refusal, Target, Written, drift, generated, plan,
+    };
 
     /// A root manifest the tool made its own that lacks a dependency the
     /// skeleton's member manifests take from the workspace: `upgrade` writes
@@ -592,7 +595,7 @@ mod tests {
     fn a_workspace_dependency_the_tool_s_own_root_lacks_is_a_finding_naming_its_line() {
         let serve = [String::from("serve")];
         let made = plan(
-            "demo",
+            crate::DEMO,
             &serve,
             true,
             "demo",
@@ -671,9 +674,17 @@ mod tests {
         };
         let made = |pins: &Pins| {
             let db = [String::from("db")];
-            plan("demo", &db, true, "demo", Target::Missing, &Home::Own, pins)
-                .unwrap()
-                .files
+            plan(
+                crate::DEMO,
+                &db,
+                true,
+                "demo",
+                Target::Missing,
+                &Home::Own,
+                pins,
+            )
+            .unwrap()
+            .files
         };
         fn at<'f>(files: &'f mut [File], path: &str) -> &'f mut String {
             let file = files.iter_mut().find(|f| f.path == path);
@@ -736,7 +747,7 @@ mod tests {
         // fix of its own core manifest.
         let added = |with: &[String], capability| {
             let target = Target::Missing;
-            let made = plan("demo", with, true, "demo", target, &Home::Own, &pins);
+            let made = plan(crate::DEMO, with, true, "demo", target, &Home::Own, &pins);
             let mut files = made.unwrap().files;
             files
                 .iter_mut()
@@ -846,7 +857,7 @@ mod tests {
     fn an_own_file_of_an_older_skeleton_is_a_finding_only_where_this_one_changes_it() {
         let pins = Pins::current();
         let made = plan(
-            "demo",
+            crate::DEMO,
             &[],
             true,
             "demo",
@@ -923,7 +934,7 @@ mod tests {
     #[test]
     fn a_dependency_the_skeleton_s_manifest_drops_that_an_own_source_uses_is_a_finding() {
         let mut files = plan(
-            "demo",
+            crate::DEMO,
             &[],
             true,
             "demo",
@@ -1000,7 +1011,7 @@ mod tests {
     #[test]
     fn a_current_skeleton_s_file_without_its_header_is_the_tool_s_own() {
         let made = plan(
-            "demo",
+            crate::DEMO,
             &[],
             true,
             "demo",
@@ -1058,7 +1069,7 @@ mod tests {
     fn a_raise_that_changes_nothing_the_tool_has_is_no_finding_and_no_write() {
         let pins = Pins::current();
         let made = plan(
-            "demo",
+            crate::DEMO,
             &[],
             true,
             "demo",
@@ -1112,7 +1123,7 @@ mod tests {
     fn the_old_header_is_rewritten_while_its_hash_holds() {
         let pins = Pins::current();
         let made = plan(
-            "demo",
+            crate::DEMO,
             &[],
             true,
             "demo",
@@ -1276,7 +1287,7 @@ mod tests {
     fn a_seed_the_skeleton_changed_is_a_finding_with_its_diff_never_written() {
         let pins = Pins::current();
         let made = plan(
-            "demo",
+            crate::DEMO,
             &[],
             true,
             "demo",
@@ -1293,7 +1304,7 @@ mod tests {
             cluster: false,
         };
         let workflow = crate::written_at(
-            &crate::Name::parse("demo").unwrap(),
+            &crate::Name::parse("demo", "", None).unwrap(),
             &[],
             shape,
             &pins,
@@ -1409,7 +1420,7 @@ mod tests {
             ..pins.clone()
         };
         let made = plan(
-            "demo",
+            crate::DEMO,
             &[],
             true,
             "demo",
@@ -1425,7 +1436,7 @@ mod tests {
             cluster: false,
         };
         let older_workflow = crate::written_at(
-            &crate::Name::parse("demo").unwrap(),
+            &crate::Name::parse("demo", "", None).unwrap(),
             &[],
             shape,
             &made_at,
@@ -1485,7 +1496,7 @@ mod tests {
         assert_eq!(own[0].diff.as_deref(), Some(diff.as_str()));
         // The diff taken, with a line of the tool's own beside it.
         let now = plan(
-            "demo",
+            crate::DEMO,
             &[],
             true,
             "demo",
@@ -1528,7 +1539,7 @@ mod tests {
     fn a_seed_that_took_the_diff_in_its_own_words_is_no_finding_once_recorded_taken() {
         let pins = Pins::current();
         let made = plan(
-            "demo",
+            crate::DEMO,
             &[],
             true,
             "demo",
@@ -1621,7 +1632,16 @@ mod tests {
     /// A tool made at `pins`, its root Cargo.toml under a header whose hash
     /// names no content it holds, as a hand-set pin leaves it.
     fn stale_hash(pins: &Pins) -> Vec<File> {
-        let made = plan("demo", &[], true, "demo", Target::Missing, &Home::Own, pins).unwrap();
+        let made = plan(
+            crate::DEMO,
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            pins,
+        )
+        .unwrap();
         made.files
             .into_iter()
             .map(|file| match file.path.as_str() {
@@ -1666,7 +1686,7 @@ mod tests {
         assert!(upgraded.findings.is_empty(), "{:?}", upgraded.findings);
         let root = upgraded.files.iter().find(|f| f.path == "Cargo.toml");
         let expected = plan(
-            "demo",
+            crate::DEMO,
             &[],
             true,
             "demo",
@@ -1714,7 +1734,7 @@ mod tests {
             ..Pins::current()
         };
         let made = plan(
-            "demo",
+            crate::DEMO,
             &[],
             true,
             "demo",
@@ -1757,12 +1777,20 @@ mod tests {
 
     /// The root Cargo.toml `new` writes at `pins`.
     fn root_as_new(pins: &Pins) -> File {
-        plan("demo", &[], true, "demo", Target::Missing, &Home::Own, pins)
-            .unwrap()
-            .files
-            .into_iter()
-            .find(|f| f.path == "Cargo.toml")
-            .unwrap()
+        plan(
+            crate::DEMO,
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            pins,
+        )
+        .unwrap()
+        .files
+        .into_iter()
+        .find(|f| f.path == "Cargo.toml")
+        .unwrap()
     }
 
     /// The rules `doctor` answers for the root Cargo.toml, `history` at
@@ -1838,6 +1866,88 @@ mod tests {
     /// history says otherwise: `upgrade` answers the same finding for it,
     /// never drops it, and `doctor` gives no `pin` fix that would edit it
     /// by hand once more.
+    /// A `--desc` the files cannot quote as it is, or a `--when` over more
+    /// than one line, is refused, naming each.
+    #[test]
+    fn new_refuses_a_desc_it_cannot_quote_and_a_when_of_two_lines() {
+        let asked = crate::Asked {
+            desc: "Keeps \"demo\" entries",
+            when: "Use when\nit keeps entries",
+            ..crate::DEMO
+        };
+        let faults = plan(
+            asked,
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &Pins::current(),
+        )
+        .unwrap_err();
+        let codes: Vec<Refusal> = faults.iter().map(|fault| fault.code).collect();
+        assert_eq!(codes, [Refusal::BadDesc, Refusal::BadWhen], "{faults:?}");
+    }
+
+    /// `new` writes the tool's own words where they belong, none of the
+    /// skeleton's: `--desc` in `agent-cli.toml`, copied into the binary's
+    /// manifest, and `--when` as its skill's description; `upgrade` then
+    /// keeps the copy, read from the record.
+    #[test]
+    fn new_writes_the_desc_and_the_skill_s_when_and_upgrade_keeps_them() {
+        let pins = Pins::current();
+        let made = plan(
+            crate::DEMO,
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &pins,
+        )
+        .unwrap();
+        let read = |path: &str| {
+            made.files
+                .iter()
+                .find(|file| file.path == path)
+                .map(|file| file.contents.clone())
+                .unwrap_or_else(|| panic!("no {path}"))
+        };
+        let desc = format!("\"{}\"", crate::DEMO.desc);
+        assert!(read("agent-cli.toml").contains(&format!("\ndesc = {desc}\n")));
+        assert!(read("crates/demo/Cargo.toml").contains(&format!("\ndescription = {desc}\n")));
+        let skill = read("skills/demo/SKILL.md");
+        assert!(
+            skill.contains(&format!("\ndescription: {}\n", crate::DEMO.when)),
+            "{skill}"
+        );
+        for file in &made.files {
+            for stock in ["Say here what it is for", "binary: parses a command"] {
+                assert!(!file.contents.contains(stock), "{}: {stock}", file.path);
+            }
+        }
+        let upgraded = align(&Written(&made.files), None, &pins, &Lacking).unwrap();
+        for file in upgraded
+            .files
+            .iter()
+            .filter(|f| f.path.ends_with("Cargo.toml"))
+        {
+            assert!(
+                !file.contents.contains("description = \"\""),
+                "{}",
+                file.path
+            );
+        }
+        assert!(
+            !upgraded
+                .files
+                .iter()
+                .any(|f| f.path == "crates/demo/Cargo.toml"),
+            "{:?}",
+            upgraded.files.iter().map(|f| &f.path).collect::<Vec<_>>()
+        );
+    }
+
     #[test]
     fn upgrade_answers_each_file_doctor_calls_edited() {
         let files = hand_pinned();
@@ -1849,7 +1959,7 @@ mod tests {
         // At this skeleton, a gate edited under its header.
         let pins = Pins::current();
         let made = plan(
-            "demo",
+            crate::DEMO,
             &[],
             true,
             "demo",
@@ -1883,7 +1993,7 @@ mod tests {
     #[test]
     fn a_tool_of_a_newer_skeleton_is_refused_naming_both() {
         let made = plan(
-            "demo",
+            crate::DEMO,
             &[],
             true,
             "demo",

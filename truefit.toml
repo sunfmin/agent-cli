@@ -599,3 +599,9 @@ name = "doctor-asks-no-guard-of-a-hand-made-gate"
 says = "`doctor` does not ask a hand-made gate that runs `truefit check` for the guard"
 source = "docs/adr/0038-the-gate-runs-truefit-check-and-refuses-an-older-truefit.md:13"
 check = ["test a_fit_is_run_by_a_command_and_truefit_by_truefit_check"]
+
+[[promise]]
+name = "the-release-refuses-a-desc-that-breaks-a-rule-and-marks-agent-tools"
+says = "`packaging/release.sh` reads the `desc` from the binary crate's `Cargo.toml`, as before, so a tool made by hand needs no record of it; it refuses to build, cut or dry-run a release that breaks a rule, naming each, and writes `# audience: agent` and `# agent-when:` as the formula's first lines inside its class only when the skill is there."
+source = "docs/adr/0040-a-tool-s-desc-lives-in-agent-cli-toml-and-the-release-checks-it.md:9"
+kept = "tests/release.sh holds it (each rule refused, the required sentence passed, the marker with the skill and without it), which this repo's gate.sh runs: a shell script, so no cargo test lists it"

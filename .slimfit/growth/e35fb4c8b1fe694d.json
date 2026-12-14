@@ -1,0 +1,10 @@
+{
+  "tree": "fcdf1a44e1e787fee940d1f609b8c65aa6789b56+d1fba762150c532c",
+  "lines": 59,
+  "serves": "agent-cli#239",
+  "considered": "Keeping the desc only in the binary's Cargo.toml (upgrade rewrites that file whole, so it would have to read the sentence back out); validating the desc rules in new as well as release.sh (two homes of one rule); a separate Words struct threaded beside Name (more signatures than two fields on Name)",
+  "reviewer": "codex:01a27455-06c7-7ad3-8a77-edd38679ca89:default",
+  "author": "claude-code:a04f6a06-cb6e-5f76-adb0-f499358b81ba:opus",
+  "cut": "In crates/agent-cli-skeleton/src/lib.rs and align.rs, pass the descriptions into Name::parse so it constructs Name once and delete Name::described, preserving the legacy defaults for existing tools. In packaging/release.sh, print the class line and conditional skill comments directly in formula before its existing heredoc and delete opening. In crates/agent-cli/tests/binary.rs, use one argument builder for the repeated new fixtures, preserving each test’s name, extra flags, and real CLI invocation.",
+  "answer": "Made the first two cuts (Name::parse takes desc and when, Name::described deleted; the formula's class line and agent lines printed inline, opening deleted): 68 to 59 source lines net. Not the third: binary.rs is a test, not counted in the source growth, and each fixture keeps the real CLI arguments a reader sees as the agent types them"
+}

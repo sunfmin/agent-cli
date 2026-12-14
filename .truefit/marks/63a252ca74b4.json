@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "`packaging/release.sh check`, which every released tool's gate runs, does not check them: a tool that upgrades is not turned red by a sentence it has not been asked to write yet, and its next cut refuses instead, naming the fix.",
+  "source": "docs/adr/0040-a-tool-s-desc-lives-in-agent-cli-toml-and-the-release-checks-it.md:9",
+  "why": "the owner's words, an absence of a check, and considered options: no behaviour of the system to keep"
+}

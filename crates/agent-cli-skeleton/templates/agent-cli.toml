@@ -4,6 +4,10 @@ name = "{{name}}"
 skeleton = {{skeleton}}
 with = [{{with}}]
 release = {{release}}
+# What the tool does for an agent, the one sentence `brew` and `scoop` show:
+# a release refuses to publish one that breaks a rule `agent-cli help release`
+# names. The binary's Cargo.toml copies it.
+desc = "{{desc}}"
 # {{#in_repo}}
 # Written into a subdirectory of an existing repository, whose root keeps
 # the gate that runs this one's, slimfit's and docfit's configuration,

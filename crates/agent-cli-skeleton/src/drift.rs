@@ -2187,7 +2187,7 @@ mod tests {
         ] {
             let with: Vec<String> = with.iter().map(|it| String::from(*it)).collect();
             let made = crate::plan(
-                "demo",
+                crate::DEMO,
                 &with,
                 true,
                 "demo",
@@ -2641,7 +2641,7 @@ mod tests {
         for with in [&[][..], &["db", "serve", "jobs", "stream", "support"]] {
             let with: Vec<String> = with.iter().map(|it| String::from(*it)).collect();
             let made = crate::plan(
-                "demo",
+                crate::DEMO,
                 &with,
                 true,
                 "demo",
@@ -2688,7 +2688,7 @@ mod tests {
     #[test]
     fn a_tool_s_own_gate_beside_generated_files_is_asked_for_truefit_check() {
         let made = crate::plan(
-            "demo",
+            crate::DEMO,
             &[],
             true,
             "demo",
@@ -2723,7 +2723,7 @@ mod tests {
     fn a_tool_taking_the_runtime_s_cluster_keeps_tests_postgres_sh_at_its_pin() {
         let pins = Pins::current();
         let made = plan(
-            "demo",
+            crate::DEMO,
             &[],
             true,
             "demo",
@@ -2829,7 +2829,7 @@ mod tests {
         assert!(
             stale[0]
                 .fix
-                .contains("agent-cli new usales --with postgres,serve,operators --dir <scratch>"),
+                .contains("agent-cli new usales --desc \"\" --when \"…\" --with postgres,serve,operators --dir <scratch>"),
             "{stale:?}"
         );
         let edited = crate::generated::headed("tests/postgres.sh", ours).replacen(
@@ -3261,7 +3261,7 @@ mod tests {
         for with in [&["db"][..], &["db", "jobs"], &["postgres", "jobs"]] {
             let with: Vec<String> = with.iter().map(|w| String::from(*w)).collect();
             let made = plan(
-                "demo",
+                crate::DEMO,
                 &with,
                 false,
                 "demo",
