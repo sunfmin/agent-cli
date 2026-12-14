@@ -413,21 +413,16 @@ url_sha() {
     printf '      url "%s"\n      sha256 "%s"\n' "$base/$(archive "$1")" "$hash"
 }
 
-# opening: the formula's class line, then, for a tool made for agents, the
-# lines that mark it, with when to reach for it, its skill's description.
-opening() {
-    echo "class $CLASS < Formula"
-    [ -f "$SKILL" ] || return 0
-    echo "  # audience: agent"
-    echo "  # agent-when: $WHEN"
-}
 
 # formula <dir>: the formula, Linux's archives read from <dir>. macOS's url
 # and sha256 are the tap's to fill in. A CLI the tool runs, or what the
 # installer cannot install, is a depends_on or a caveats added here.
 formula() {
+    # The class line, then, for a tool made for agents, the lines that mark
+    # it, with when to reach for it, its skill's description.
+    echo "class $CLASS < Formula"
+    [ ! -f "$SKILL" ] || printf '  # audience: agent\n  # agent-when: %s\n' "$WHEN"
     cat <<FORMULA
-$(opening)
   desc "$DESC"
   homepage "$REPO"
   version "$version"

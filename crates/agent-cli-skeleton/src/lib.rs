@@ -472,8 +472,9 @@ struct Name {
 }
 
 impl Name {
-    /// `name`, if a tool can have it.
-    fn parse(name: &str) -> Option<Name> {
+    /// `name`, if a tool can have it, with its one sentence, `desc`, and,
+    /// given, its skill's `description`, `when`.
+    fn parse(name: &str, desc: &str, when: Option<&str>) -> Option<Name> {
         let mut previous = b'-';
         let mut length: usize = 0;
         for byte in name.bytes() {
@@ -492,20 +493,10 @@ impl Name {
             (len @ 1..=MAX_NAME, b'a'..=b'z' | b'0'..=b'9') => Some(Name {
                 text: name.to_owned(),
                 len,
-                desc: String::new(),
-                when: String::from(OLDER_WHEN),
+                desc: desc.to_owned(),
+                when: when.unwrap_or(OLDER_WHEN).to_owned(),
             }),
             _ => None,
-        }
-    }
-
-    /// The name with its one sentence, `desc`, and, given, its skill's
-    /// `description`, `when`.
-    fn described(self, desc: &str, when: Option<&str>) -> Name {
-        Name {
-            desc: String::from(desc),
-            when: String::from(when.unwrap_or(OLDER_WHEN)),
-            ..self
         }
     }
 
@@ -551,7 +542,7 @@ pub fn plan(
 ) -> Result<Plan, Vec<Fault>> {
     let Asked { name, desc, when } = asked;
     let mut faults = Vec::new();
-    let tool = Name::parse(name);
+    let tool = Name::parse(name, desc, Some(when));
     if tool.is_none() {
         faults.push(Fault {
             code: Refusal::BadName,
@@ -612,7 +603,6 @@ pub fn plan(
     };
     match tool {
         Some(tool) if faults.is_empty() => {
-            let tool = tool.described(desc, Some(when));
             let files = headed(files(&tool, &chosen, shape, pins));
             let mut findings = drift::of_new(&Written(&files), pins);
             if pins.tap.is_none() && files.iter().any(|file| file.path == WORKFLOW) {
@@ -1169,7 +1159,7 @@ mod tests {
     /// nothing; one with either derives it on its types.
     #[test]
     fn only_a_tool_with_serve_or_a_store_has_schemars() {
-        let tool = Name::parse("demo").unwrap();
+        let tool = Name::parse("demo", "", None).unwrap();
         let pins = Pins::current();
         for chosen in choices() {
             let schema = chosen
@@ -1254,7 +1244,7 @@ mod tests {
     /// keeps `add` writes whole; a choice of both stores is none.
     #[test]
     fn a_capability_s_diff_applied_is_what_new_writes_with_it() {
-        let tool = Name::parse("demo").unwrap();
+        let tool = Name::parse("demo", "", None).unwrap();
         let pins = Pins::current();
         let choices = choices();
         for (release, in_repo) in [(true, false), (false, false), (false, true)] {

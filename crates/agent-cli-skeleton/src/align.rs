@@ -128,8 +128,7 @@ pub(crate) fn described(
         .name
         .as_deref()
         .or_else(|| crates::first_member(&manifest))
-        .and_then(Name::parse)
-        .map(|name| name.described(record.desc.as_deref().unwrap_or_default(), None));
+        .and_then(|name| Name::parse(name, record.desc.as_deref().unwrap_or_default(), None));
     if name.is_none() {
         faults.push(Fault {
             code: Refusal::NoName,
@@ -1305,7 +1304,7 @@ mod tests {
             cluster: false,
         };
         let workflow = crate::written_at(
-            &crate::Name::parse("demo").unwrap(),
+            &crate::Name::parse("demo", "", None).unwrap(),
             &[],
             shape,
             &pins,
@@ -1437,7 +1436,7 @@ mod tests {
             cluster: false,
         };
         let older_workflow = crate::written_at(
-            &crate::Name::parse("demo").unwrap(),
+            &crate::Name::parse("demo", "", None).unwrap(),
             &[],
             shape,
             &made_at,
