@@ -459,14 +459,11 @@ fn nightly(gate: &str, pins: &Pins) -> Option<Drift> {
     ))
 }
 
-/// How a line of a pure crate opens a refinement: an attribute that states
-/// what Flux proves, not one that exempts a function from it.
-const REFINEMENTS: [&str; 4] = [
-    "#[flux_rs::sig(",
-    "#[flux_rs::spec(",
-    "#[flux_rs::refined_by(",
-    "#[flux_rs::invariant(",
-];
+/// The attributes that state what Flux proves, not one that exempts a
+/// function from it: a line of a pure crate opens a refinement with
+/// `#[flux_rs::<one>(`, or, in a file that imports Flux's (`use flux_rs::…`),
+/// with `#[<one>(`.
+const REFINEMENTS: [&str; 4] = ["sig", "spec", "refined_by", "invariant"];
 
 /// The skeleton's pure crate, as its template writes it: its refinements and
 /// public functions are no tool's own.
@@ -477,11 +474,29 @@ fn skeleton_core() -> &'static str {
         .map_or("", |(_, _, template, _)| template)
 }
 
-/// Each refinement of `text`, its line trimmed.
-fn refinements(text: &str) -> Vec<&str> {
+/// Each refinement of `text`, its line trimmed and written with the path
+/// `flux_rs::`, so the same refinement imported is the same line.
+fn refinements(text: &str) -> Vec<String> {
+    let imported = text
+        .lines()
+        .any(|line| line.trim_start().starts_with("use flux_rs::"));
     text.lines()
         .map(str::trim)
-        .filter(|line| REFINEMENTS.iter().any(|open| line.starts_with(open)))
+        .filter_map(|line| {
+            let rest = line.strip_prefix("#[")?;
+            let bare = match rest.strip_prefix("flux_rs::") {
+                Some(bare) => bare,
+                None if imported => rest,
+                None => return None,
+            };
+            REFINEMENTS
+                .iter()
+                .any(|name| {
+                    bare.strip_prefix(name)
+                        .is_some_and(|after| after.starts_with('('))
+                })
+                .then(|| format!("#[flux_rs::{bare}"))
+        })
         .collect()
 }
 
@@ -509,7 +524,7 @@ fn unrefined(tree: &impl Tree, crates: &[Crate]) -> Vec<Drift> {
         let sources = lexed::files(tree, format!("{dir}src"));
         // Each of the skeleton's refinements is matched once: the same line
         // written again is the tool's.
-        let mut skeleton_s: Vec<&str> = refinements(skeleton);
+        let mut skeleton_s: Vec<String> = refinements(skeleton);
         let own =
             sources
                 .iter()
@@ -1883,6 +1898,17 @@ mod tests {
         assert!(core(&format!("{plain}{REFINED}")).is_empty());
         // `#[flux_rs::trusted]` exempts; it refines nothing.
         assert_eq!(core("#[flux_rs::trusted]\npub fn add() {}\n").len(), 1);
+        // An attribute Flux's import brings in refines as the path does.
+        let imported = "use flux_rs::attrs::*;\n#[spec(fn(u32[@n]) -> u32{v: v <= n})]\npub fn cap(n: u32) -> u32 {\n    n\n}\n";
+        assert!(core(imported).is_empty());
+        // The same attribute with no import of Flux's is no refinement.
+        assert_eq!(core(&imported["use flux_rs::attrs::*;\n".len()..]).len(), 1);
+        // The skeleton's refinements imported are still the skeleton's.
+        let bare = skeleton.replace("#[flux_rs::", "#[");
+        assert_eq!(
+            super::refinements(&format!("use flux_rs::*;\n{bare}")),
+            super::refinements(skeleton)
+        );
     }
 
     #[test]
