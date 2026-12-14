@@ -287,7 +287,7 @@ check() {
     # fails <platform>: why, from cargo's stderr in $errs: cc-rs's mark when
     # the C compiler failed, else Rust that compiles only on unix.
     fails() {
-        if grep -q '^error occurred in cc-rs' "$errs"; then
+        if grep -q '^ *error occurred in cc-rs' "$errs"; then
             echo "release: $NAME does not compile for $1 ($(target "$1")): its C compiler failed, as cc-rs says above, not its Rust" >&2
         else
             echo "release: $NAME does not compile for $1 ($(target "$1")), as the cut builds it: what is used only on unix wants #[cfg(unix)]" >&2

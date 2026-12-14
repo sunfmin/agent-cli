@@ -41,7 +41,7 @@ echo "cargo $*" >>"$LOG"
 if [ "$1" = xwin ]; then
     echo "xwin cache $XWIN_CACHE_DIR, its xwin $(readlink "$XWIN_CACHE_DIR/xwin"), clang $(readlink "$(command -v clang)")" >>"$LOG"
     [ -z "${CC_FAILS:-}" ] || {
-        printf '\n\nerror occurred in cc-rs: command did not execute successfully (status code exit status: 1): "clang-cl" "-nologo" "-c" "sqlite3/sqlite3.c"\n\n' >&2
+        printf '  --- stderr\n\n\n  error occurred in cc-rs: command did not execute successfully (status code exit status: 1): "clang-cl" "-nologo" "-c" "sqlite3/sqlite3.c"\n\n' >&2
         exit 101
     }
 fi
