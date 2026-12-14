@@ -108,7 +108,8 @@ sample() {
     CARGO_TARGET_DIR="$PWD/target/sample" CARGO_NET_GIT_FETCH_WITH_CLI=true \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$PWD.insteadOf" \
         GIT_CONFIG_VALUE_0=https://github.com/sunfmin/agent-cli \
-        target/debug/agent-cli new demo --dir "$sample" "$@" >"$samples/new.json"
+        target/debug/agent-cli new demo --desc "Keeps a demo's entries for an agent" \
+        --when "Use when a task keeps a demo's entries" --dir "$sample" "$@" >"$samples/new.json"
     # Each program it runs ran: a run that failed is a finding naming it.
     if grep -q 'failed in' "$samples/new.json"; then
         echo "gate: agent-cli new left a program's run undone: $(cat "$samples/new.json")" >&2
@@ -121,6 +122,15 @@ sample() {
     fi
     sed -i.pinned "s|$pinned|\1 = { path = \"$PWD/crates/\1\" }|" "$sample/Cargo.toml"
     CARGO_TARGET_DIR="$PWD/target/sample" "$sample/gate.sh"
+    # A released sample's desc and skill pass the release's checks, and its
+    # formula is marked as a tool for agents.
+    if [ -f "$sample/packaging/release.sh" ]; then
+        formula=$(sh "$sample/packaging/release.sh" dry-run v0.0.0)
+        echo "$formula" | grep -qx '  # audience: agent' || {
+            echo "gate: the sample's release.sh dry-run does not mark its formula \`# audience: agent\`" >&2
+            exit 1
+        }
+    fi
 }
 for with in "" db,serve,jobs,stream,support postgres,serve,jobs,stream,session,operators,support; do
     sample "$samples/demo${with:+-${with%%,*}}" agent-help${with:+,agent-cli-runtime} ${with:+--with "$with"}

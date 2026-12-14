@@ -100,6 +100,10 @@ fn an_unknown_argument_is_one_json_error() {
 }
 
 /// The command that rewrites `skills/agent-cli/SKILL.md` from the binary.
+/// What every test's `new` says the tool does, and when to reach for it.
+const DESC: &str = "Keeps a demo's entries for an agent";
+const WHEN: &str = "Use when a task keeps a demo's entries";
+
 const REWRITE: &str = "AGENT_CLI_SKILL=write cargo test -p agent-cli --test binary";
 
 /// `agent-cli help all` answers every topic whole, and
@@ -110,7 +114,7 @@ fn the_skill_is_what_the_binary_writes() {
     let (manual, code) = run(&["help", "all"]);
     assert_eq!(code, 0, "agent-cli help all failed");
     let skill = format!(
-        "---\n# Generated from `agent-cli help all`; never edit it by hand: change the help, then run `{REWRITE}`.\nname: agent-cli\ndescription: How every command-line tool (CLI) is built here — in Rust, read first by an AI agent, with pure crates checked by Flux, a thin effect layer, help as the only manual, one JSON object on stdout, no state in the process, released for macOS, Linux and Windows through Homebrew and Scoop. Use whenever the user wants to build or design a new CLI or command-line tool, whatever it does and whether or not they mention agents or Rust, wants a new subcommand, or is deciding a CLI's output, errors, help or release. Load it together with any general design skill, since it fixes the language and structure those leave open.\n---\n\n{manual}"
+        "---\n# Generated from `agent-cli help all`; never edit it by hand: change the help, then run `{REWRITE}`.\nname: agent-cli\ndescription: Use when the user wants to build or design a new CLI or command-line tool, whatever it does and whether or not they mention agents or Rust, wants a new subcommand, or is deciding a CLI's output, errors, help or release. It says how every command-line tool (CLI) is built here — in Rust, read first by an AI agent, with pure crates checked by Flux, a thin effect layer, help as the only manual, one JSON object on stdout, no state in the process, released for macOS, Linux and Windows through Homebrew and Scoop. Load it together with any general design skill, since it fixes the language and structure those leave open.\n---\n\n{manual}"
     );
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/agent-cli/SKILL.md");
     if std::env::var("AGENT_CLI_SKILL").as_deref() == Ok("write") {
@@ -156,7 +160,16 @@ fn json((stdout, code): (String, i32)) -> (serde_json::Value, i32) {
 #[test]
 fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
     let dir = scratch("new");
-    let (answer, code) = run_json(&["new", "demo", "--dir", dir.to_str().unwrap()]);
+    let (answer, code) = run_json(&[
+        "new",
+        "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        dir.to_str().unwrap(),
+    ]);
     assert_eq!(code, 0, "{answer}");
     let written: Vec<&str> = answer["written"]
         .as_array()
@@ -232,16 +245,19 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
             "name = \"demo\"",
             &format!("skeleton = {}", agent_cli_skeleton::VERSION),
             "with = []",
-            "release = true"
+            "release = true",
+            &format!("desc = \"{DESC}\""),
         ]
     );
     let main = fs::read_to_string(dir.join("crates/demo/src/main.rs")).unwrap();
     assert_eq!(main.lines().count(), 4, "the header, then three: {main}");
     assert!(main.contains("demo::main(std::env::args_os())"), "{main}");
-    // The skill is the one `agent-cli help manual` shows whole, named.
+    // The skill is the one `agent-cli help manual` shows whole, named, its
+    // description `--when`.
     let skill = fs::read_to_string(dir.join("skills/demo/SKILL.md")).unwrap();
     let (manual, _) = run(&["help", "manual"]);
-    let shown = format!("```markdown\n{}```\n", skill.replace("demo", "<tool>"));
+    let skill = skill.replace(WHEN, "<--when>").replace("demo", "<tool>");
+    let shown = format!("```markdown\n{skill}```\n");
     assert!(manual.contains(&shown), "{shown}\nis not in:\n{manual}");
     // The release is this repo's own script, headed; the cut and the
     // formula are the tool's.
@@ -332,7 +348,7 @@ fn a_program_new_runs_that_fails_is_a_finding_with_its_fix() {
     ];
     let (answer, code) = json(run_with(
         Path::new("."),
-        &["new", "demo", "--dir", at],
+        &["new", "demo", "--desc", DESC, "--when", WHEN, "--dir", at],
         &faults,
     ));
     assert_eq!(code, 0, "{answer}");
@@ -377,7 +393,7 @@ fn a_tap_head_that_is_no_full_commit_is_a_finding() {
     let at = dir.to_str().unwrap();
     let (answer, code) = json(run_with(
         Path::new("."),
-        &["new", "demo", "--dir", at],
+        &["new", "demo", "--desc", DESC, "--when", WHEN, "--dir", at],
         &[("FAKE_BREW_FAULT", "short")],
     ));
     assert_eq!(code, 0, "{answer}");
@@ -445,7 +461,16 @@ fn new_names_every_program_the_gate_needs_and_the_machine_lacks() {
     let path = format!("{}:/usr/bin:/bin", bin.display());
     for dry in [true, false] {
         let dir = scratch(&format!("bare-{dry}"));
-        let mut args = vec!["new", "demo", "--dir", dir.to_str().unwrap()];
+        let mut args = vec![
+            "new",
+            "demo",
+            "--desc",
+            DESC,
+            "--when",
+            WHEN,
+            "--dir",
+            dir.to_str().unwrap(),
+        ];
         if dry {
             args.push("--dry-run");
         }
@@ -489,7 +514,16 @@ fn new_names_the_tools_slimfit_s_doctor_finds_missing() {
     let path = format!("{}:/usr/bin:/bin", bin.display());
     for dry in [true, false] {
         let dir = scratch(&format!("lacking-{dry}"));
-        let mut args = vec!["new", "demo", "--dir", dir.to_str().unwrap()];
+        let mut args = vec![
+            "new",
+            "demo",
+            "--desc",
+            DESC,
+            "--when",
+            WHEN,
+            "--dir",
+            dir.to_str().unwrap(),
+        ];
         if dry {
             args.push("--dry-run");
         }
@@ -533,10 +567,29 @@ fn new_names_the_tools_slimfit_s_doctor_finds_missing() {
 #[test]
 fn new_dry_run_writes_nothing_and_answers_the_same() {
     let dir = scratch("dry-run");
-    let (dry, code) = run_json(&["new", "demo", "--dir", dir.to_str().unwrap(), "--dry-run"]);
+    let (dry, code) = run_json(&[
+        "new",
+        "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        dir.to_str().unwrap(),
+        "--dry-run",
+    ]);
     assert_eq!(code, 0, "{dry}");
     assert!(!dir.exists(), "--dry-run wrote {}", dir.display());
-    let (wet, _) = run_json(&["new", "demo", "--dir", dir.to_str().unwrap()]);
+    let (wet, _) = run_json(&[
+        "new",
+        "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        dir.to_str().unwrap(),
+    ]);
     assert_eq!(dry["written"], wet["written"]);
     let found = |answer: &serde_json::Value| answer["findings"].as_array().unwrap().clone();
     assert_eq!(found(&dry)[..], found(&wet)[..1], "{dry}\n{wet}");
@@ -549,6 +602,10 @@ fn new_records_with_and_no_release_and_names_what_it_does_not_write() {
     let (answer, code) = run_json(&[
         "new",
         "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
         "--dir",
         dir.to_str().unwrap(),
         "--with",
@@ -577,6 +634,10 @@ fn new_records_with_and_no_release_and_names_what_it_does_not_write() {
     run_json(&[
         "new",
         "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
         "--dir",
         dir.to_str().unwrap(),
         "--with",
@@ -628,6 +689,10 @@ fn new_in_repo_writes_only_the_subdirectory_and_answers_what_the_root_needs() {
     let (answer, code) = run_json(&[
         "new",
         "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
         "--dir",
         server.to_str().unwrap(),
         "--in-repo",
@@ -735,7 +800,17 @@ fn new_in_repo_writes_only_the_subdirectory_and_answers_what_the_root_needs() {
 #[test]
 fn new_in_repo_outside_a_repository_is_refused() {
     let dir = scratch("in-no-repo").join("server");
-    let (answer, code) = run_json(&["new", "demo", "--dir", dir.to_str().unwrap(), "--in-repo"]);
+    let (answer, code) = run_json(&[
+        "new",
+        "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        dir.to_str().unwrap(),
+        "--in-repo",
+    ]);
     assert_eq!(code, 1, "{answer}");
     assert_eq!(answer["faults"][0]["code"], "not_in_repo", "{answer}");
     assert!(
@@ -756,6 +831,10 @@ fn new_refuses_every_fault_at_once_each_with_its_fix_and_writes_nothing() {
     let (answer, code) = run_json(&[
         "new",
         "Not_a-name-",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
         "--dir",
         dir.to_str().unwrap(),
         "--with",
@@ -776,7 +855,16 @@ fn new_refuses_every_fault_at_once_each_with_its_fix_and_writes_nothing() {
         "it wrote beside keep"
     );
     let file = dir.join("keep");
-    let (answer, _) = run_json(&["new", "demo", "--dir", file.to_str().unwrap()]);
+    let (answer, _) = run_json(&[
+        "new",
+        "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        file.to_str().unwrap(),
+    ]);
     assert_eq!(answer["faults"][0]["code"], "not_a_directory", "{answer}");
     assert_eq!(
         answer["error"], answer["faults"][0]["message"],
@@ -791,7 +879,18 @@ fn new_refuses_every_fault_at_once_each_with_its_fix_and_writes_nothing() {
 fn both_stores_are_refused_naming_the_choice() {
     let dir = scratch("two-stores");
     let at = dir.to_str().unwrap();
-    let (answer, code) = run_json(&["new", "demo", "--dir", at, "--with", "db,postgres"]);
+    let (answer, code) = run_json(&[
+        "new",
+        "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        at,
+        "--with",
+        "db,postgres",
+    ]);
     assert_eq!(code, 1, "{answer}");
     assert_eq!(answer["faults"].as_array().unwrap().len(), 1, "{answer}");
     let fault = &answer["faults"][0];
@@ -799,7 +898,9 @@ fn both_stores_are_refused_naming_the_choice() {
     let fix = fault["fix"].as_str().unwrap();
     assert!(fix.contains("`db`") && fix.contains("`postgres`"), "{fix}");
     assert!(!dir.exists(), "a refused new wrote {}", dir.display());
-    let (answer, code) = run_json(&["new", "demo", "--dir", at, "--with", "jobs"]);
+    let (answer, code) = run_json(&[
+        "new", "demo", "--desc", DESC, "--when", WHEN, "--dir", at, "--with", "jobs",
+    ]);
     assert_eq!(code, 0, "{answer}");
     let (refused, code) = run_json(&["add", "postgres", "--dir", at]);
     assert_eq!(code, 1, "{refused}");
@@ -820,7 +921,18 @@ fn postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script_and_cap() {
     let bare = scratch("postgres-added");
     let at = |dir: &Path| dir.to_str().unwrap().to_owned();
     let config = ".config/nextest.toml";
-    let (answer, code) = run_json(&["new", "demo", "--dir", &at(&dir), "--with", "jobs,postgres"]);
+    let (answer, code) = run_json(&[
+        "new",
+        "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        &at(&dir),
+        "--with",
+        "jobs,postgres",
+    ]);
     assert_eq!(code, 0, "{answer}");
     let record = fs::read_to_string(dir.join("agent-cli.toml")).unwrap();
     assert!(
@@ -852,7 +964,16 @@ fn postgres_is_the_store_jobs_takes_and_brings_its_cluster_s_script_and_cap() {
     ] {
         assert!(text.contains(line), "{line}: {text}");
     }
-    run_json(&["new", "demo", "--dir", &at(&bare)]);
+    run_json(&[
+        "new",
+        "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        &at(&bare),
+    ]);
     assert!(!bare.join(config).exists());
     let (answer, code) = run_json(&["add", "postgres", "--dir", &at(&bare)]);
     assert_eq!(code, 0, "{answer}");
@@ -895,7 +1016,17 @@ fn a_name_is_lowercase_letters_digits_and_single_dashes_up_to_40() {
         ("A", false),
         ("a_b", false),
     ] {
-        let (answer, code) = run_json(&["new", name, "--dir", "/nonexistent/x", "--dry-run"]);
+        let (answer, code) = run_json(&[
+            "new",
+            name,
+            "--desc",
+            DESC,
+            "--when",
+            WHEN,
+            "--dir",
+            "/nonexistent/x",
+            "--dry-run",
+        ]);
         assert_eq!(code == 0, takes, "{name:?}: {answer}");
     }
 }
@@ -960,8 +1091,13 @@ fn formatted(cases: &[(&str, usize)]) {
             with.join("+")
         };
         let dir = scratch(&format!("fmt-{}-{with}", name.len()));
-        let plan = agent_cli_skeleton::plan(
+        let asked = agent_cli_skeleton::Asked {
             name,
+            desc: DESC,
+            when: WHEN,
+        };
+        let plan = agent_cli_skeleton::plan(
+            asked,
             &chosen,
             true,
             dir.to_str().unwrap(),
@@ -1000,7 +1136,10 @@ fn formatted(cases: &[(&str, usize)]) {
 fn new_writes_into_dot_name_without_dir_and_into_the_current_directory_with_dir_dot() {
     let cwd = scratch("cwd");
     fs::create_dir_all(&cwd).unwrap();
-    let (answer, code) = json(run_in(&cwd, &["new", "demo"]));
+    let (answer, code) = json(run_in(
+        &cwd,
+        &["new", "demo", "--desc", DESC, "--when", WHEN],
+    ));
     assert_eq!(
         (code, &answer["written"][0]),
         (0, &serde_json::json!("demo/.gitignore"))
@@ -1009,7 +1148,10 @@ fn new_writes_into_dot_name_without_dir_and_into_the_current_directory_with_dir_
     let here = cwd.join("demo/crates/demo");
     fs::remove_dir_all(&here).unwrap();
     fs::create_dir_all(&here).unwrap();
-    let (answer, code) = json(run_in(&here, &["new", "inner", "--dir", "."]));
+    let (answer, code) = json(run_in(
+        &here,
+        &["new", "inner", "--desc", DESC, "--when", WHEN, "--dir", "."],
+    ));
     assert_eq!(code, 0, "{answer}");
     assert!(here.join("crates/inner/src/main.rs").is_file());
     fs::remove_dir_all(&cwd).unwrap();
@@ -1022,7 +1164,16 @@ fn new_after_a_kill_midway_starts_again_and_leaves_nothing_beside() {
     fs::create_dir_all(left.join("crates")).unwrap();
     fs::write(left.join("Cargo.toml"), "half").unwrap();
     let dir = parent.join("demo");
-    let (answer, code) = run_json(&["new", "demo", "--dir", dir.to_str().unwrap()]);
+    let (answer, code) = run_json(&[
+        "new",
+        "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        dir.to_str().unwrap(),
+    ]);
     assert_eq!(code, 0, "{answer}");
     assert!(!left.exists(), "the half-written files are still beside it");
     assert_ne!(fs::read_to_string(dir.join("Cargo.toml")).unwrap(), "half");
@@ -1038,8 +1189,18 @@ fn a_target_it_cannot_read_is_one_json_error_naming_it() {
     let at = under.to_str().unwrap();
     // A dry run writes nothing that would fail: it refuses what it read.
     for args in [
-        &["new", "demo", "--dir", at][..],
-        &["new", "demo", "--dir", at, "--dry-run"],
+        &["new", "demo", "--desc", DESC, "--when", WHEN, "--dir", at][..],
+        &[
+            "new",
+            "demo",
+            "--desc",
+            DESC,
+            "--when",
+            WHEN,
+            "--dir",
+            at,
+            "--dry-run",
+        ],
     ] {
         let (answer, code) = run_json(args);
         assert_eq!(code, 1, "{answer}");
@@ -1102,8 +1263,38 @@ fn upgrade_brings_a_skeleton_made_before_headers_to_this_one() {
     let current = scratch("upgrade-current");
     let at = |dir: &Path| dir.to_str().unwrap().to_owned();
     let with = ["--with", "db,serve,jobs,stream"];
-    run_json(&[&["new", "demo", "--dir", &at(&current)][..], &with].concat());
-    run_json(&[&["new", "demo", "--dir", &at(&dir)][..], &with].concat());
+    run_json(
+        &[
+            &[
+                "new",
+                "demo",
+                "--desc",
+                DESC,
+                "--when",
+                WHEN,
+                "--dir",
+                &at(&current),
+            ][..],
+            &with,
+        ]
+        .concat(),
+    );
+    run_json(
+        &[
+            &[
+                "new",
+                "demo",
+                "--desc",
+                DESC,
+                "--when",
+                WHEN,
+                "--dir",
+                &at(&dir),
+            ][..],
+            &with,
+        ]
+        .concat(),
+    );
     for (path, text) in tree(&dir) {
         let old = match path.as_str() {
             "agent-cli.toml" => text.replace("name = \"demo\"\n", "").replace(
@@ -1146,7 +1337,13 @@ fn upgrade_s_fix_for_a_tool_s_own_file_is_a_new_that_runs() {
     ] {
         let dir = scratch("own-fix");
         let at = dir.to_str().unwrap();
-        run_json(&[&["new", "demo", "--dir", at][..], with].concat());
+        run_json(
+            &[
+                &["new", "demo", "--desc", DESC, "--when", WHEN, "--dir", at][..],
+                with,
+            ]
+            .concat(),
+        );
         let record = fs::read_to_string(dir.join("agent-cli.toml")).unwrap();
         let older = format!("skeleton = {}", agent_cli_skeleton::VERSION - 1);
         let current = format!("skeleton = {}", agent_cli_skeleton::VERSION);
@@ -1180,16 +1377,25 @@ fn upgrade_s_fix_for_a_tool_s_own_file_is_a_new_that_runs() {
             .find(|part| part.starts_with("agent-cli new "))
             .unwrap_or_else(|| panic!("{fix}"));
         let expected = match named {
-            Some(names) => format!("agent-cli new demo --with {names} --dir <scratch>"),
-            None => String::from("agent-cli new demo --dir <scratch>"),
+            Some(names) => {
+                format!(
+                    "agent-cli new demo --desc \"{DESC}\" --when \"…\" --with {names} --dir <scratch>"
+                )
+            }
+            None => format!("agent-cli new demo --desc \"{DESC}\" --when \"…\" --dir <scratch>"),
         };
         assert_eq!(command, expected, "{fix}");
         let fresh = scratch("own-fix-new");
+        // Words as a shell reads them: what is in double quotes is one.
         let args: Vec<String> = command
             .replace("<scratch>", fresh.to_str().unwrap())
-            .split(' ')
+            .split('"')
+            .enumerate()
+            .flat_map(|(i, part)| match i % 2 {
+                0 => part.split_whitespace().map(String::from).collect(),
+                _ => vec![String::from(part)],
+            })
             .skip(1)
-            .map(String::from)
             .collect();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let (answer, code) = run_json(&args);
@@ -1233,7 +1439,7 @@ fn upgrade_answers_an_own_file_s_diff_from_the_older_skeleton_it_was_written_by(
     let dir = scratch("older-own");
     let cargo = scratch("older-own-cargo");
     let at = dir.to_str().unwrap();
-    run_json(&["new", "demo", "--dir", at]);
+    run_json(&["new", "demo", "--desc", DESC, "--when", WHEN, "--dir", at]);
     // The older commit: this tree's templates, but a root manifest that
     // wrote schemars for every tool.
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -1369,7 +1575,7 @@ fn upgrade_answers_a_seed_s_diff_where_the_skeleton_changed_it() {
     let dir = scratch("older-seed");
     let cargo = scratch("older-seed-cargo");
     let at = dir.to_str().unwrap();
-    run_json(&["new", "demo", "--dir", at]);
+    run_json(&["new", "demo", "--desc", DESC, "--when", WHEN, "--dir", at]);
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let work = scratch("older-seed-work");
     let templates = "crates/agent-cli-skeleton/templates";
@@ -1503,7 +1709,16 @@ fn the_flux_pin_is_the_installed_toolchain_s_else_this_agent_cli_s_with_a_findin
     let refused = scratch("flux-pin-refused");
     let (answer, code) = json(run_with(
         Path::new("."),
-        &["new", "demo", "--dir", refused.to_str().unwrap()],
+        &[
+            "new",
+            "demo",
+            "--desc",
+            DESC,
+            "--when",
+            WHEN,
+            "--dir",
+            refused.to_str().unwrap(),
+        ],
         &[("FAKE_BREW_FAULT", "refused")],
     ));
     assert_eq!(code, 0, "{answer}");
@@ -1511,7 +1726,7 @@ fn the_flux_pin_is_the_installed_toolchain_s_else_this_agent_cli_s_with_a_findin
     fs::remove_dir_all(&refused).unwrap();
     let (answer, code) = json(run_with(
         Path::new("."),
-        &["new", "demo", "--dir", at],
+        &["new", "demo", "--desc", DESC, "--when", WHEN, "--dir", at],
         &[("FAKE_BREW_FAULT", "no-toolchain")],
     ));
     assert_eq!(code, 0, "{answer}");
@@ -1555,7 +1770,17 @@ fn the_flux_pin_is_the_installed_toolchain_s_else_this_agent_cli_s_with_a_findin
 fn the_gate_runs_on_the_toolchain_s_nightly_and_one_set_by_hand_is_drift() {
     let dir = scratch("nightly");
     let at = dir.to_str().unwrap();
-    run_json(&["new", "demo", "--dir", at, "--no-release"]);
+    run_json(&[
+        "new",
+        "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        at,
+        "--no-release",
+    ]);
     let gate = dir.join("gate.sh");
     let text = fs::read_to_string(&gate).unwrap();
     assert!(
@@ -1618,8 +1843,28 @@ fn add_writes_what_new_with_writes_and_never_the_tool_s_own() {
     let dir = scratch("add");
     let jobs = scratch("add-jobs");
     let at = |dir: &Path| dir.to_str().unwrap().to_owned();
-    run_json(&["new", "demo", "--dir", &at(&dir)]);
-    run_json(&["new", "demo", "--dir", &at(&jobs), "--with", "jobs"]);
+    run_json(&[
+        "new",
+        "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        &at(&dir),
+    ]);
+    run_json(&[
+        "new",
+        "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        &at(&jobs),
+        "--with",
+        "jobs",
+    ]);
     let own = "crates/demo-core/src/lib.rs";
     let mine = format!(
         "{}// mine\n",
@@ -1660,9 +1905,35 @@ fn add_support_to_session_and_operators_writes_what_new_with_support_writes() {
     let support = scratch("add-support-new");
     let at = |dir: &Path| dir.to_str().unwrap().to_owned();
     let with = ["--with", "session,operators"];
-    let (made, code) = run_json(&[&["new", "demo", "--dir", &at(&dir)][..], &with].concat());
+    let (made, code) = run_json(
+        &[
+            &[
+                "new",
+                "demo",
+                "--desc",
+                DESC,
+                "--when",
+                WHEN,
+                "--dir",
+                &at(&dir),
+            ][..],
+            &with,
+        ]
+        .concat(),
+    );
     assert_eq!(code, 0, "{made}");
-    let (made, code) = run_json(&["new", "demo", "--dir", &at(&support), "--with", "support"]);
+    let (made, code) = run_json(&[
+        "new",
+        "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        &at(&support),
+        "--with",
+        "support",
+    ]);
     assert_eq!(code, 0, "{made}");
     let (answer, code) = run_json(&["add", "support", "--dir", &at(&dir)]);
     assert_eq!(code, 0, "{answer}");
@@ -1683,8 +1954,30 @@ fn add_answers_a_diff_for_each_file_the_tool_owns() {
     let dir = scratch("add-own");
     let serve = scratch("add-own-serve");
     let at = |dir: &Path| dir.to_str().unwrap().to_owned();
-    run_json(&["new", "demo", "--dir", &at(&dir), "--with", "db"]);
-    run_json(&["new", "demo", "--dir", &at(&serve), "--with", "db,serve"]);
+    run_json(&[
+        "new",
+        "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        &at(&dir),
+        "--with",
+        "db",
+    ]);
+    run_json(&[
+        "new",
+        "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        &at(&serve),
+        "--with",
+        "db,serve",
+    ]);
     let own = [
         "crates/demo-core/src/lib.rs",
         "crates/demo/src/lib.rs",
@@ -1738,7 +2031,17 @@ fn add_answers_a_diff_for_each_file_the_tool_owns() {
 fn an_edit_under_the_header_is_drift_and_next_answers_it_as_a_task() {
     let dir = scratch("edited");
     let at = dir.to_str().unwrap();
-    run_json(&["new", "demo", "--dir", at, "--no-release"]);
+    run_json(&[
+        "new",
+        "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        at,
+        "--no-release",
+    ]);
     let gate = dir.join("gate.sh");
     let edited = format!("{}slimfit check\n", fs::read_to_string(&gate).unwrap());
     fs::write(&gate, &edited).unwrap();
@@ -1799,7 +2102,17 @@ fn an_edit_under_the_header_is_drift_and_next_answers_it_as_a_task() {
 fn a_pure_crate_that_refines_none_of_its_own_decisions_is_drift() {
     let dir = scratch("unrefined");
     let at = dir.to_str().unwrap();
-    run_json(&["new", "todo", "--dir", at, "--no-release"]);
+    run_json(&[
+        "new",
+        "todo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
+        "--dir",
+        at,
+        "--no-release",
+    ]);
     let task = dir.join("crates/todo-core/src/task.rs");
     fs::write(
         &task,
@@ -2032,6 +2345,10 @@ fn the_served_gate_runs_its_binary_in_a_home_of_its_own() {
     let (answer, code) = run_json(&[
         "new",
         "demo",
+        "--desc",
+        DESC,
+        "--when",
+        WHEN,
         "--dir",
         at,
         "--no-release",

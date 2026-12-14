@@ -131,6 +131,46 @@ release DEFAULT_ONLY= serves "$tmp/out-dir/demo" && fail "serves took a default-
 tool '"db"'
 release DEFAULT_ONLY= serves "$tmp/out-dir/demo" || fail "serves refused a tool without serve"
 
+# The dry run refuses a desc that says nothing of what the tool does, naming
+# the rule each breaks, and builds nothing.
+desc() {
+    printf '[package]\nname = "demo"\ndescription = "%s"\n' "$1" >"$repo/crates/demo/Cargo.toml"
+}
+long=$(printf 'Keeps entries%070d' 0)
+for bad in "|is empty" "$long|more than Homebrew's 80" "Demo keeps entries|starts with the tool's name" \
+    "Keeps the binary's entries|says how the tool is built" "Parses a command into entries|says how the tool is built" \
+    "Keeps entries.|ends with a period"; do
+    desc "${bad%%|*}"
+    release DEFAULT_ONLY= dry-run v1.2.3 && fail "the dry run took the desc '${bad%%|*}'"
+    grep -qF "${bad#*|}" "$tmp/out" || fail "the dry run refused '${bad%%|*}' without saying it ${bad#*|}"
+    grep -q '^cargo ' "$tmp/log" && fail "the dry run built"
+    release DEFAULT_ONLY= build v1.2.3 "$tmp/out-dir" && fail "build took the desc '${bad%%|*}'"
+    grep -q '^cargo ' "$tmp/log" && fail "build built before refusing the desc '${bad%%|*}'"
+done
+good="Rules and generator for Rust CLIs whose help is the manual agents read first"
+desc "$good"
+
+# Without a skill the formula has no audience; with one it is marked a tool
+# for agents, with when to reach for it, the skill's description on one
+# line; a skill whose description does not begin `Use when` is refused.
+release DEFAULT_ONLY= dry-run v1.2.3 || fail "the dry run refused the desc '$good'"
+grep -qx "  desc \"$good\"" "$tmp/out" || fail "the dry run's formula has not the desc"
+grep -q 'audience' "$tmp/out" && fail "the formula of a tool without a skill is marked for agents"
+if command -v ruby >/dev/null; then ruby -c "$tmp/out" >/dev/null || fail "the formula is not Ruby"; fi
+mkdir -p "$repo/skills/demo"
+printf -- '---\nname: demo\ndescription: Use when a task keeps entries\n---\n\n# demo\n' >"$repo/skills/demo/SKILL.md"
+release DEFAULT_ONLY= dry-run v1.2.3 || fail "the dry run refused a tool with a skill"
+[ "$(sed -n 2,3p "$tmp/out")" = "$(printf '  # audience: agent\n  # agent-when: Use when a task keeps entries')" ] ||
+    fail "the formula of a tool with a skill is not marked for agents first in its class"
+printf -- '---\nname: demo\ndescription: >\n  Use when a task\n  keeps entries\n---\n' >"$repo/skills/demo/SKILL.md"
+release DEFAULT_ONLY= dry-run v1.2.3 || fail "the dry run refused a folded skill description"
+grep -qx '  # agent-when: Use when a task keeps entries' "$tmp/out" || fail "the folded description is not on one line"
+printf -- '---\nname: demo\ndescription: "Keeps entries. Use when a task needs it"\n---\n' >"$repo/skills/demo/SKILL.md"
+release DEFAULT_ONLY= dry-run v1.2.3 && fail "the dry run took a skill description not beginning Use when"
+grep -q "skills/demo/SKILL.md's description does not begin with \`Use when\`" "$tmp/out" ||
+    fail "the dry run refused the skill without naming the rule"
+rm -r "$repo/skills"
+
 # The cut, against a git origin of its own and a stand-in gh that answers as
 # GitHub does and applies --jq with jq. $GH/plan names how each dispatched run
 # goes, a line a run, the last line again for every run after it, and

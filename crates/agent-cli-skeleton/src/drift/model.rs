@@ -209,7 +209,7 @@ mod tests {
         // hoist at v0.1.80: a model declared, no `[gate] slow`, gate.sh the
         // skeleton's: a line added to gate.sh would be `edited`.
         let made = crate::plan(
-            "demo",
+            crate::DEMO,
             &[],
             true,
             "demo",

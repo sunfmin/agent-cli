@@ -1,4 +1,5 @@
-//! A tool's `agent-cli.toml`, the record of what it chose: its name, the
+//! A tool's `agent-cli.toml`, the record of what it chose: its name, the one
+//! sentence that says what it does, the
 //! skeleton it was made from, its capabilities, what it is released for and
 //! whether it lives in a subdirectory of an existing repository,
 //! each rule it departs from with the decision that says why, and each
@@ -14,6 +15,9 @@ pub const PATH: &str = "agent-cli.toml";
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Record {
     pub name: Option<String>,
+    /// The one sentence the installers show for the tool, as `desc` says:
+    /// its one home, which the binary's manifest copies.
+    pub desc: Option<String>,
     pub skeleton: Option<u32>,
     pub with: Vec<String>,
     pub release: Release,
@@ -86,6 +90,7 @@ pub fn parse(text: &str) -> Record {
             ("[[taken]]", "file", _, Some(taken)) => taken.file = string(value),
             ("[[taken]]", "skeleton", _, Some(taken)) => taken.skeleton = value.parse().ok(),
             ("", "name", ..) => record.name = Some(string(value)),
+            ("", "desc", ..) => record.desc = Some(string(value)),
             ("", "skeleton", ..) => record.skeleton = value.parse().ok(),
             ("", "with", ..) => record.with = list(value),
             ("", "release", ..) => {
@@ -176,11 +181,12 @@ mod tests {
 
     #[test]
     fn it_reads_what_agent_cli_writes_and_each_departure() {
-        let text = "# what\nname = \"plans\"\nskeleton = 2\nwith = [\"db\", \"jobs\"]\nrelease = false\n\n[[departure]]\nrule = \"flux\"\nadr = \"docs/adr/0001-x.md\"\n\n[[departure]]\nrule = \"fit\"\n\n[[taken]]\nfile = \"truefit.toml\"\nskeleton = 23\n\n[[taken]]\nfile = \"gate.sh\"\n";
+        let text = "# what\nname = \"plans\"\ndesc = \"Plans the week\"\nskeleton = 2\nwith = [\"db\", \"jobs\"]\nrelease = false\n\n[[departure]]\nrule = \"flux\"\nadr = \"docs/adr/0001-x.md\"\n\n[[departure]]\nrule = \"fit\"\n\n[[taken]]\nfile = \"truefit.toml\"\nskeleton = 23\n\n[[taken]]\nfile = \"gate.sh\"\n";
         assert_eq!(
             parse(text),
             Record {
                 name: Some("plans".into()),
+                desc: Some("Plans the week".into()),
                 skeleton: Some(2),
                 with: vec!["db".into(), "jobs".into()],
                 release: Release::Never,

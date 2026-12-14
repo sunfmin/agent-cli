@@ -1,6 +1,6 @@
 ---
 name: {{name}}
-description: Use when a task needs `{{name}}`. Say here what it is for, and when an agent should reach for it.
+description: {{when}}
 ---
 
 # {{name}}

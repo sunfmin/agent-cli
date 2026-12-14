@@ -29,7 +29,7 @@ mod tap;
 mod truefit;
 
 use agent_cli_skeleton::{
-    File, Finding, Home, Pins, Plan, Target, Tree,
+    Asked, File, Finding, Home, Pins, Plan, Target, Tree,
     command::{Answer, Refused, Request},
     drift::Drift,
 };
@@ -76,12 +76,18 @@ enum Command {
     ///
     /// `--with` writes each capability's code on agent-cli-runtime, pinned to the same commit, around a pattern to replace, each a finding naming the topic to follow: `db`, the migration steps of one table, `entry`, `add`, a write with `--dry-run` that appends its change, `get` and `db export`, reads that answer the store's cursor, `changes`, which answers the changes after one, `--follow` a stream, and a `doctor` that reads it; `postgres`, the same on Postgres in place of SQLite, for many servers sharing one database, `--db` its connection string, its write locking the table before it reads, `tests/postgres.sh`, agent-cli's own, which finds, starts and stops a throwaway cluster, a cluster of its own for each test, `.config/nextest.toml`, capping how many of them run at once, and a gate that says once when this machine lacks the Postgres it names; `serve`, `serve`, `help api`, `help openapi` and the binary's features `local`, `serve` and `remote`, whose client build, `--no-default-features --features remote`, has no store, and a gate that runs the tests against a server from it and from the all-in-one build; `jobs`, `fill`, a job of two checkpointed steps, and `job`; `stream`, `count`, which reads stdin. A kill midway leaves `--dir` as it was: the files are written beside it, then moved there whole.
     ///
-    /// To read the skeleton (how it words its `gate.sh`, `verify.sh`, `packaging/release.sh` or `factorium.toml`, how it wires a capability into `handle` and the binary, and tests it), write one in a scratch directory with only the system's programs on `PATH`: `env PATH=/usr/bin:/bin "$(command -v agent-cli)" new demo --dir "$(mktemp -d)/demo" --with db,serve`. It writes every file in under a second, building nothing: the fits, rolesmith and brew are not found, each a finding to ignore there, and its Flux pin is this agent-cli's own. `written` lists the files; delete the directory once read.
+    /// To read the skeleton (how it words its `gate.sh`, `verify.sh`, `packaging/release.sh` or `factorium.toml`, how it wires a capability into `handle` and the binary, and tests it), write one in a scratch directory with only the system's programs on `PATH`: `env PATH=/usr/bin:/bin "$(command -v agent-cli)" new demo --desc "Demonstrates the skeleton" --when "Use when reading the skeleton" --dir "$(mktemp -d)/demo" --with db,serve`. It writes every file in under a second, building nothing: the fits, rolesmith and brew are not found, each a finding to ignore there, and its Flux pin is this agent-cli's own. `written` lists the files; delete the directory once read.
     #[command(next_help_heading = "Run by the agent", verbatim_doc_comment)]
     New {
         /// The tool's name: its binary's, and its crates' prefix, such as `plans`.
         #[arg(verbatim_doc_comment)]
         name: String,
+        /// What the tool does for an agent, the one sentence `brew` and `scoop` show: English, at most 80 characters, not starting with its name, without implementation words, no period at its end, as [release](help:release) says. `agent-cli.toml` records it as `desc`, its one home, and the binary's `Cargo.toml` copies it.
+        #[arg(long, value_name = "SENTENCE", verbatim_doc_comment)]
+        desc: String,
+        /// When an agent should reach for the tool, beginning `Use when`: `skills/<name>/SKILL.md`'s `description`, its one home after, which the release copies into the formula.
+        #[arg(long, value_name = "USE WHEN …", verbatim_doc_comment)]
+        when: String,
         /// Where to write it, a directory that is missing or empty; `./<name>` when not given.
         #[arg(long, value_name = "PATH", verbatim_doc_comment)]
         dir: Option<PathBuf>,
@@ -233,6 +239,8 @@ fn run(help: &Help, args: impl IntoIterator<Item = OsString>) -> Result<Printed,
         }
         Command::New {
             name,
+            desc,
+            when,
             dir,
             with,
             dry_run: DryRun { dry_run },
@@ -241,6 +249,8 @@ fn run(help: &Help, args: impl IntoIterator<Item = OsString>) -> Result<Printed,
         } => Request::New {
             dir: dir.unwrap_or_else(|| PathBuf::from(&name)),
             name,
+            desc,
+            when,
             with,
             release: !no_release,
             in_repo,
@@ -273,12 +283,21 @@ pub fn handle(request: Request) -> Answer {
     let answer = match request {
         Request::New {
             name,
+            desc,
+            when,
             dir,
             with,
             release,
             in_repo,
             dry_run,
-        } => new(&name, &dir, &with, release, in_repo, dry_run),
+        } => {
+            let asked = Asked {
+                name: &name,
+                desc: &desc,
+                when: &when,
+            };
+            new(asked, &dir, &with, release, in_repo, dry_run)
+        }
         Request::Add {
             capability,
             dir,
@@ -297,7 +316,7 @@ pub fn handle(request: Request) -> Answer {
 /// `agent-cli new`: plans the skeleton for what is at `dir`, in an existing
 /// repository with `in_repo`, then writes it unless `dry_run`.
 fn new(
-    name: &str,
+    asked: Asked,
     dir: &Path,
     with: &[String],
     release: bool,
@@ -316,7 +335,7 @@ fn new(
         tap: tap::rev(),
         ..pins
     };
-    let mut plan = agent_cli_skeleton::plan(name, with, release, &shown, target, &home, &pins)?;
+    let mut plan = agent_cli_skeleton::plan(asked, with, release, &shown, target, &home, &pins)?;
     plan.findings.extend(unpinned);
     plan.findings.extend(needs::missing(dir, &plan.files));
     if !dry_run {

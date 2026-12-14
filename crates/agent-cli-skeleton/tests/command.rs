@@ -22,13 +22,15 @@ fn a_request_is_its_command_s_name_beside_its_fields() {
     same(
         Request::New {
             name: "plans".into(),
+            desc: "Plans the week".into(),
+            when: "Use when planning".into(),
             dir: "plans".into(),
             with: vec!["db".into()],
             release: true,
             in_repo: false,
             dry_run: true,
         },
-        json!({"command": "new", "name": "plans", "dir": "plans", "with": ["db"], "release": true, "in_repo": false, "dry_run": true}),
+        json!({"command": "new", "name": "plans", "desc": "Plans the week", "when": "Use when planning", "dir": "plans", "with": ["db"], "release": true, "in_repo": false, "dry_run": true}),
     );
     same(
         Request::Next {
