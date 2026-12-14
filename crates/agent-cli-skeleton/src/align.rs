@@ -583,7 +583,9 @@ fn owned(
 #[cfg(test)]
 mod tests {
     use super::align;
-    use crate::{File, History, Home, Lacking, Pins, Target, Written, drift, generated, plan};
+    use crate::{
+        File, History, Home, Lacking, Pins, Refusal, Target, Written, drift, generated, plan,
+    };
 
     /// A root manifest the tool made its own that lacks a dependency the
     /// skeleton's member manifests take from the workspace: `upgrade` writes
@@ -1865,6 +1867,29 @@ mod tests {
     /// history says otherwise: `upgrade` answers the same finding for it,
     /// never drops it, and `doctor` gives no `pin` fix that would edit it
     /// by hand once more.
+    /// A `--desc` the files cannot quote as it is, or a `--when` over more
+    /// than one line, is refused, naming each.
+    #[test]
+    fn new_refuses_a_desc_it_cannot_quote_and_a_when_of_two_lines() {
+        let asked = crate::Asked {
+            desc: "Keeps \"demo\" entries",
+            when: "Use when\nit keeps entries",
+            ..crate::DEMO
+        };
+        let faults = plan(
+            asked,
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &Pins::current(),
+        )
+        .unwrap_err();
+        let codes: Vec<Refusal> = faults.iter().map(|fault| fault.code).collect();
+        assert_eq!(codes, [Refusal::BadDesc, Refusal::BadWhen], "{faults:?}");
+    }
+
     /// `new` writes the tool's own words where they belong, none of the
     /// skeleton's: `--desc` in `agent-cli.toml`, copied into the binary's
     /// manifest, and `--when` as its skill's description; `upgrade` then
