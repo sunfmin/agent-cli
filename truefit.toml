@@ -52,7 +52,7 @@ check = ["test a_command_alone_keeps_its_sections_as_written, a_topic_alone_keep
 [[promise]]
 name = "help-all-answers-the-whole-manual"
 says = "`Help::topic_help(\"all\")` answers the whole manual"
-source = "docs/adr/0007-help-answers-the-index-and-help-all-the-whole-manual.md:5"
+source = "docs/adr/0007-help-answers-the-index-and-help-all-the-whole-manual.md:7"
 check = ["test help_all_answers_the_whole_manual, a_topic_named_all_is_a_fault, a_topic_that_does_not_open_with_a_sentence_is_a_fault_naming_it"]
 
 [[promise]]
