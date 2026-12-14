@@ -24,8 +24,10 @@ formula = "sunfmin/tap/agent-cli"
 limit = 2700
 
 # What finds debt, not regressions: each fit files its tasks as issues here,
-# and agent-cli, built from this tree, its drift from its own rules.
+# and agent-cli, built from this tree, its drift from its own rules. Under
+# scratch.sh, as the gate is: what its mutants' tests make in TMPDIR goes
+# with the run.
 [idle]
-tasks = "slimfit --version && truefit --version && docfit --version && slimfit next --all --sample 5 && truefit next --all && docfit next --all && cargo build --quiet -p agent-cli && target/debug/agent-cli next --all"
+tasks = "./scratch.sh sh -c 'slimfit --version && truefit --version && docfit --version && slimfit next --all --sample 5 && truefit next --all && docfit next --all && cargo build --quiet -p agent-cli && target/debug/agent-cli next --all'"
 every = 86400
 limit = 3600

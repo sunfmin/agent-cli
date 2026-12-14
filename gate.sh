@@ -4,6 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# Every step runs with a TMPDIR of the run's own, removed as it ends
+# (scratch.sh): the gate leaves nothing in the host's temp dir.
+[ -n "${SCRATCH_HOST:-}" ] || exec ./scratch.sh ./gate.sh "$@"
+
 # The whole gate runs on rustup's nightly that the installed flux-toolchain
 # names, the one Flux runs on, whatever the shell that started it has on its
 # PATH: a Homebrew `cargo` ahead of rustup's lacks rustup's components. It
@@ -23,6 +27,10 @@ sh tests/manifests.sh
 # No build script reads CARGO_MANIFEST_DIR with env!, whose path is stale in a
 # tree moved with its target/.
 sh tests/build-scripts.sh
+
+# That scratch.sh leaves nothing in the host's temp dir, as a run passes,
+# fails or is stopped.
+sh tests/scratch.sh
 
 # What verify.sh does with the toolchain, with a stand-in brew and cargo-flux.
 sh tests/verify.sh
@@ -92,8 +100,9 @@ slimfit check
 # cargo cargo-flux runs keeps its build directory under ~/.cargo/targets by
 # the workspace's path, whatever CARGO_TARGET_DIR says, so a sample at a new
 # path each run builds every dependency again under Flux, and leaves one more
-# of those directories behind.
-samples="${TMPDIR:-/tmp}/agent-cli-gate-$(printf %s "$PWD" | shasum | cut -c1-12)"
+# of those directories behind. So they are in the host's temp dir, not the
+# run's (scratch.sh), and this gate removes them itself.
+samples="$SCRATCH_HOST/agent-cli-gate-$(printf %s "$PWD" | shasum | cut -c1-12)"
 rm -rf "$samples"
 mkdir -p "$samples"
 trap 'rm -rf "$samples"' EXIT
