@@ -2872,7 +2872,9 @@ mod tests {
     /// as the skeleton's, as `tests/postgres.sh` with `postgres` chosen, has
     /// it read against what its pins write: stale or edited is drift naming
     /// the file, its fix what `new` writes there; a missing file or one of
-    /// its own is not.
+    /// its own is not. That `new`'s `--desc` is the binary crate's
+    /// `description`, the sentence's home for a tool made by hand, else a
+    /// placeholder, never the empty one `vet` refuses.
     #[test]
     fn a_tool_made_by_hand_keeps_its_headed_files_at_its_pin() {
         let pins = Pins::current();
@@ -2882,7 +2884,7 @@ mod tests {
             "[workspace]\nmembers = [\"crates/usales\"]\n\n[workspace.dependencies]\nagent-help = {{ git = \"https://github.com/sunfmin/agent-cli\", rev = \"{}\" }}\n",
             pins.agent_cli
         );
-        let on_script = |script: Option<&str>| -> Vec<super::Drift> {
+        let drifts = |script: Option<&str>, binary: &[(&str, &str)]| -> Vec<super::Drift> {
             let mut files = tree(&[
                 (
                     "agent-cli.toml",
@@ -2890,20 +2892,40 @@ mod tests {
                 ),
                 ("Cargo.toml", &root),
             ]);
+            files.extend(tree(binary));
             files.extend(script.map(|script| tree(&[("tests/postgres.sh", script)]).remove(0)));
             doctor(&Written(&files), &pins, &Lacking)
                 .into_iter()
                 .filter(|drift| drift.files.iter().any(|f| f == "tests/postgres.sh"))
                 .collect()
         };
-        let stale = on_script(Some(&crate::generated::headed("tests/postgres.sh", &older)));
+        let on_script = |script: Option<&str>| drifts(script, &[]);
+        let stale_script = crate::generated::headed("tests/postgres.sh", &older);
+        let stale = on_script(Some(&stale_script));
         assert_eq!(stale.len(), 1, "{stale:?}");
         assert_eq!(stale[0].rule, Rule::Skeleton);
         assert!(
             stale[0]
                 .fix
-                .contains("agent-cli new usales --desc \"\" --when \"…\" --with postgres,serve,operators --dir <scratch>"),
+                .contains("agent-cli new usales --desc \"…\" --when \"…\" --with postgres,serve,operators --dir <scratch>"),
             "{stale:?}"
+        );
+        let described = drifts(
+            Some(&stale_script),
+            &[
+                (
+                    "crates/usales/Cargo.toml",
+                    "[package]\nname = \"usales\"\nversion = \"0.1.0\"\ndescription = \"Reads and writes usales\"\n",
+                ),
+                ("crates/usales/src/main.rs", "fn main() {}\n"),
+            ],
+        );
+        assert_eq!(described.len(), 1, "{described:?}");
+        assert!(
+            described[0]
+                .fix
+                .contains("agent-cli new usales --desc \"Reads and writes usales\" --when \"…\""),
+            "{described:?}"
         );
         let edited = crate::generated::headed("tests/postgres.sh", ours).replacen(
             "set -",

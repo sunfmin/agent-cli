@@ -140,6 +140,17 @@ pub fn first_member(manifest: &str) -> Option<&str> {
 
 /// The `name` the first table headed `header` in `manifest` gives.
 fn named(manifest: &str, header: &str) -> Option<String> {
+    field(manifest, header, "name")
+}
+
+/// The package's `description` in `manifest`: for a tool made by hand, the
+/// one home of its one sentence (`agent-cli help release`).
+pub fn description(manifest: &str) -> Option<String> {
+    field(manifest, "[package]", "description")
+}
+
+/// The one-line string `key` of the table under `header` in `manifest`.
+fn field(manifest: &str, header: &str, key: &str) -> Option<String> {
     let (_, table) = manifest.split_once(header)?;
     // The header's own line is left empty; the table ends at the next one.
     for line in table.lines() {
@@ -147,9 +158,12 @@ fn named(manifest: &str, header: &str) -> Option<String> {
         if line.starts_with('[') {
             return None;
         }
-        if line.starts_with("name") {
-            let (_, name) = line.split_once('"')?;
-            return name.split_once('"').map(|(name, _)| String::from(name));
+        if line
+            .strip_prefix(key)
+            .is_some_and(|rest| rest.trim_start().starts_with('='))
+        {
+            let (_, value) = line.split_once('"')?;
+            return value.split_once('"').map(|(value, _)| String::from(value));
         }
     }
     None
