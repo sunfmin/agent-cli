@@ -2657,7 +2657,7 @@ mod tests {
             ["packaging/release.sh: packaging/release.sh answers no mode `build`"]
         );
         // dsh-usales-cli's: bare `cargo xwin` shares the host's clang-cl
-        // link; through a wrapper with a cache of the tree's own it does not.
+        // link (wrappers with a cache of their own: `xwin`'s tests).
         let modes = RELEASED[1].1;
         assert_eq!(
             with(
@@ -2667,15 +2667,6 @@ mod tests {
             [
                 "packaging/release.sh: packaging/release.sh runs `cargo xwin` with the cache every tree on the host shares (no XWIN_CACHE_DIR of the tree's own), on line 10: whichever run's PATH finds a clang that fails as clang-cl breaks every tree's Windows C"
             ]
-        );
-        assert_eq!(
-            with(
-                "packaging/release.sh",
-                &format!(
-                    "{modes}xwin() {{\n    XWIN_CACHE_DIR=\"$PWD/target/cargo-xwin\" cargo xwin \"$@\"\n}}\nxwin check --locked\n"
-                )
-            ),
-            Vec::<String>::new()
         );
         // `serves` is asked of a tool with `serve` alone.
         let mut served = RELEASED.to_vec();

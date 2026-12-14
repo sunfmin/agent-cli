@@ -34,28 +34,21 @@ pub fn unsheltered(script: &str) -> Option<Drift> {
                 runs: Vec::new(),
             });
         }
-        let runs = runs_xwin(code);
-        match function.as_mut() {
-            Some(open) => {
-                open.cached |= code.contains(CACHE);
-                if runs {
-                    open.runs.push(at + 1);
-                }
-            }
-            None if runs => bare.push(at + 1),
-            None => {}
-        }
+        let runs = runs_xwin(code).then_some(at + 1);
         let opens = code.matches('{').count();
-        let closes = code.matches('}').count();
-        depth = (depth + opens).saturating_sub(closes);
-        if let Some(open) = function.as_mut() {
-            open.opened |= opens > 0;
-            if open.opened && depth <= open.depth {
-                if !open.cached {
-                    bare.append(&mut open.runs);
-                }
-                function = None;
+        depth = (depth + opens).saturating_sub(code.matches('}').count());
+        let Some(open) = function.as_mut() else {
+            bare.extend(runs);
+            continue;
+        };
+        open.cached |= code.contains(CACHE);
+        open.runs.extend(runs);
+        open.opened |= opens > 0;
+        if open.opened && depth <= open.depth {
+            if !open.cached {
+                bare.append(&mut open.runs);
             }
+            function = None;
         }
     }
     if let Some(open) = function
