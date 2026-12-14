@@ -1,0 +1,29 @@
+{
+  "tip": "b7676dae49c333a3e74dcedd3180881a284e27f0",
+  "from": "0c2323ca1aaa90b0f80f6f536e1192ff93692a09",
+  "pool": 11,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/crates.rs:154:5: replace field -> Option<String> with Some(\"xyzzy\".into())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/crates.rs:149:5: replace description -> Option<String> with None",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/crates.rs:143:5: replace named -> Option<String> with Some(String::new())",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:66:9: replace Tool::new_command -> String with String::new()",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/crates.rs:154:5: replace field -> Option<String> with Some(String::new())",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
