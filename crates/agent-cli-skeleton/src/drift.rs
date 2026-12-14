@@ -17,6 +17,7 @@ use crate::{
 
 mod changes;
 mod model;
+mod xwin;
 
 /// Each rule `agent-cli doctor` checks, by the code its findings carry and a
 /// `[[departure]]` names.
@@ -57,7 +58,7 @@ pub enum Rule {
     Readme,
     /// There is no `skills/<name>/SKILL.md`.
     Skill,
-    /// The tool is released, and there is no `packaging/release.sh`; or the `packaging/release.sh` it owns (not headed as the skeleton's) has no `case` arm for a mode `agent-cli help release` names, `build`, `check`, and `serves` with `serve` in `agent-cli.toml`; or the `gate.sh` it owns runs no `packaging/release.sh check`. With `release = "macos"` in `agent-cli.toml`, macOS released alone, neither is asked for `check`.
+    /// The tool is released, and there is no `packaging/release.sh`; or the `packaging/release.sh` it owns (not headed as the skeleton's) has no `case` arm for a mode `agent-cli help release` names, `build`, `check`, and `serves` with `serve` in `agent-cli.toml`, or runs `cargo xwin` on a line that is no comment outside a function that sets `XWIN_CACHE_DIR`, a cache of the tree's own as the skeleton's `xwin()` gives it; or the `gate.sh` it owns runs no `packaging/release.sh check`. With `release = "macos"` in `agent-cli.toml`, macOS released alone, neither is asked for `check`.
     Release,
     /// A source of the tool answers `changed` (a field `changed: bool`, but one of a row, a struct the sources hold only as the element of another answer's `Vec`; a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()`, a local the source binds by `let` to no bool, or a field, `w.new.changed`, that structs of the tool's sources, of any crate, declare and none as a `bool`), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
@@ -323,7 +324,8 @@ const RELEASE: &str = "packaging/release.sh";
 
 /// The drift of a released tool's release: no `packaging/release.sh`; or,
 /// for each of it and `gate` the tool owns, not in `generated`, a mode the
-/// script answers no `case` arm for, and a gate that runs no `check`. A tool
+/// script answers no `case` arm for, a run of `cargo xwin` with no cache of
+/// the tree's own, and a gate that runs no `check`. A tool
 /// released for macOS alone has no platform to `check`, and is asked for none.
 fn released<T: Tree>(
     tree: &T,
@@ -347,6 +349,7 @@ fn released<T: Tree>(
     let mut drifts = Vec::new();
     if owned(RELEASE) {
         drifts.extend(unanswered(&script, check, serve));
+        drifts.extend(xwin::unsheltered(&script));
     }
     if let Some(gate) = gate
         && check
@@ -2627,6 +2630,27 @@ mod tests {
         assert_eq!(
             with("packaging/release.sh", unbuilt),
             ["packaging/release.sh: packaging/release.sh answers no mode `build`"]
+        );
+        // dsh-usales-cli's: bare `cargo xwin` shares the host's clang-cl
+        // link; through a wrapper with a cache of the tree's own it does not.
+        let modes = RELEASED[1].1;
+        assert_eq!(
+            with(
+                "packaging/release.sh",
+                &format!("{modes}cargo xwin check --locked\n")
+            ),
+            [
+                "packaging/release.sh: packaging/release.sh runs `cargo xwin` with the cache every tree on the host shares (no XWIN_CACHE_DIR of the tree's own), on line 10: whichever run's PATH finds a clang that fails as clang-cl breaks every tree's Windows C"
+            ]
+        );
+        assert_eq!(
+            with(
+                "packaging/release.sh",
+                &format!(
+                    "{modes}xwin() {{\n    XWIN_CACHE_DIR=\"$PWD/target/cargo-xwin\" cargo xwin \"$@\"\n}}\nxwin check --locked\n"
+                )
+            ),
+            Vec::<String>::new()
         );
         // `serves` is asked of a tool with `serve` alone.
         let mut served = RELEASED.to_vec();
