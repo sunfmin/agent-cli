@@ -35,6 +35,16 @@ tool() {
 cat >"$tmp/bin/cargo" <<'MOCK'
 #!/bin/sh
 echo "cargo $*" >>"$LOG"
+# cargo-xwin: the cache it runs with, that cache's MSVC CRT and SDK, and the
+# clang PATH finds for it; $CC_FAILS fails it as cc-rs does when the C
+# compiler fails.
+if [ "$1" = xwin ]; then
+    echo "xwin cache $XWIN_CACHE_DIR, its xwin $(readlink "$XWIN_CACHE_DIR/xwin"), clang $(readlink "$(command -v clang)")" >>"$LOG"
+    [ -z "${CC_FAILS:-}" ] || {
+        printf '\n\nerror occurred in cc-rs: command did not execute successfully (status code exit status: 1): "clang-cl" "-nologo" "-c" "sqlite3/sqlite3.c"\n\n' >&2
+        exit 101
+    }
+fi
 [ "$1" = build ] || exit 0
 serve=
 case " $* " in *" --all-features "*) [ -n "${DEFAULT_ONLY:-}" ] || serve=yes ;; esac
@@ -86,6 +96,31 @@ tool '"db", "serve"'
 release DEFAULT_ONLY= check || fail "check failed"
 [ "$(grep -c -- '^cargo .*check -p demo --all-features ' "$tmp/log")" = 3 ] ||
     fail "check did not check -p demo --all-features for each of the three platforms"
+
+# The Windows check's C compiler is the clang xcrun finds, even when a clang
+# that fails (mise's shim of a clang it does not have) comes first on PATH,
+# and cargo-xwin's link to it is in this tree's own cache, not the host's,
+# whose MSVC CRT and SDK it shares: no other run's PATH repoints it.
+mkdir -p "$tmp/shims" "$tmp/xcode"
+printf '#!/bin/sh\necho "mise ERROR clang-cl is not a valid shim" >&2\nexit 1\n' >"$tmp/shims/clang"
+printf '#!/bin/sh\nexit 0\n' >"$tmp/xcode/clang"
+printf '#!/bin/sh\n[ "$*" = "--find clang" ] && echo %s/xcode/clang\n' "$tmp" >"$tmp/bin/xcrun"
+chmod +x "$tmp/shims/clang" "$tmp/xcode/clang" "$tmp/bin/xcrun"
+shimmed() {
+    : >"$tmp/log"
+    env HOME="$tmp/home" PATH="$tmp/shims:$tmp/bin:/usr/bin:/bin" LOG="$tmp/log" DEFAULT_ONLY= "$@" \
+        sh "$repo/packaging/release.sh" check >"$tmp/out" 2>&1
+}
+shimmed || fail "check failed with a failing clang first on PATH"
+grep -qx "xwin cache $repo/target/cargo-xwin, its xwin $tmp/home/Library/Caches/cargo-xwin/xwin, clang $tmp/xcode/clang" "$tmp/log" ||
+    fail "the Windows check did not run in the tree's own cargo-xwin cache with xcrun's clang"
+
+# A Windows check whose C compiler fails says so, not that unix code wants
+# #[cfg(unix)].
+shimmed CC_FAILS=yes && fail "check passed with a failing C compiler"
+grep -q "^release: demo does not compile for windows-x86_64 (x86_64-pc-windows-msvc): its C compiler failed" "$tmp/out" ||
+    fail "check did not say the C compiler failed"
+grep -q 'cfg(unix)' "$tmp/out" && fail "check blamed #[cfg(unix)] for a failing C compiler"
 
 # check needs of the cut's tools only zig (Linux's C compiler) and cargo-xwin:
 # without the others it checks; without either it refuses, naming it.
