@@ -1,0 +1,16 @@
+{
+  "tree": "b7676dae49c333a3e74dcedd3180881a284e27f0+d1fba762150c532c",
+  "picker": "codex:01a2755c-b7b2-7a02-8bab-6cb0aa604752:default",
+  "author": "claude-code:ec56251a-92c6-5e20-a69d-a446ecf18441:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/crates.rs:143:5: replace named -> Option<String> with Some(\"xyzzy\".into())",
+        "why": "The new drift assertion can get `usales` from the workspace member and still find the description in the sole binary crate even if manifest name lookup returns the wrong name.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "added_lines": 29
+}
