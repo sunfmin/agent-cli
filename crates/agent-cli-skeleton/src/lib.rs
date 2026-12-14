@@ -720,13 +720,13 @@ fn filled(
 /// of them while the record lacks it.
 fn quoting_desc(tool: &Name, chosen: &[Capability], shape: Shape, pins: &Pins) -> Vec<String> {
     let values = values(tool, chosen, shape, pins, VERSION);
-    TEMPLATES
-        .iter()
-        .filter(|(path, _, template, mode)| {
-            *path != record::PATH && template.contains("{{desc}}") && has(chosen, shape, *mode)
-        })
-        .map(|(path, ..)| fill(path, &values))
-        .collect()
+    let mut quoting = Vec::new();
+    for (path, _, template, mode) in TEMPLATES {
+        if path != record::PATH && template.contains("{{desc}}") && has(chosen, shape, mode) {
+            quoting.push(fill(path, &values));
+        }
+    }
+    quoting
 }
 
 /// Whether a tool choosing `chosen`, of `shape`, has a file written as
