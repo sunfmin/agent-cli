@@ -344,7 +344,8 @@ pub fn align(
     pins: &Pins,
     history: &impl History,
 ) -> Result<Plan, Vec<Fault>> {
-    raise(tree, add, pins, history).map(|(plan, _)| plan)
+    let (plan, _) = raise(tree, add, pins, history)?;
+    Ok(plan)
 }
 
 /// Each file of the tool's own in `tree` that lacks what this skeleton
