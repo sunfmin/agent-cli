@@ -60,12 +60,16 @@ impl Tool {
     }
 
     /// The `agent-cli new` that writes it, `with` chosen, into a scratch
-    /// directory.
+    /// directory; its `--desc` a placeholder, as `--when` is, when it has no
+    /// sentence, never the empty one `vet` refuses.
     pub(crate) fn new_command(&self, with: &[&str]) -> String {
         format!(
             "agent-cli new {} --desc \"{}\" --when \"…\"{} --dir <scratch>{}",
             self.name.text,
-            self.name.desc,
+            match self.name.desc.as_str() {
+                "" => "…",
+                desc => desc,
+            },
             match with {
                 [] => String::new(),
                 names => format!(" --with {}", names.join(",")),
@@ -124,11 +128,24 @@ pub(crate) fn described(
     mut faults: Vec<Fault>,
 ) -> Result<Tool, Vec<Fault>> {
     let manifest = tree.read("Cargo.toml").unwrap_or_default();
+    let read = crates::read(tree);
+    // Its one sentence: the record's, else, made by hand, its binary
+    // crate's `description`, that sentence's home then.
+    let desc = record
+        .desc
+        .clone()
+        .or_else(|| {
+            crates::binary(&read)
+                .ok()
+                .flatten()
+                .and_then(|krate| crates::description(&krate.manifest))
+        })
+        .unwrap_or_default();
     let name = record
         .name
         .as_deref()
         .or_else(|| crates::first_member(&manifest))
-        .and_then(|name| Name::parse(name, record.desc.as_deref().unwrap_or_default(), None));
+        .and_then(|name| Name::parse(name, &desc, None));
     if name.is_none() {
         faults.push(Fault {
             code: Refusal::NoName,
@@ -144,9 +161,7 @@ pub(crate) fn described(
             name,
             record,
             chosen,
-            cluster: crates::read(tree)
-                .iter()
-                .any(|krate| crates::clustered(&krate.manifest)),
+            cluster: read.iter().any(|krate| crates::clustered(&krate.manifest)),
         }),
         _ => Err(faults),
     }
