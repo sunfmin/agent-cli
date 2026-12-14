@@ -60,12 +60,16 @@ impl Tool {
     }
 
     /// The `agent-cli new` that writes it, `with` chosen, into a scratch
-    /// directory.
+    /// directory; its `--desc` a placeholder, as `--when` is, when it has no
+    /// sentence, never the empty one `vet` refuses.
     pub(crate) fn new_command(&self, with: &[&str]) -> String {
         format!(
             "agent-cli new {} --desc \"{}\" --when \"…\"{} --dir <scratch>{}",
             self.name.text,
-            self.name.desc,
+            match self.name.desc.as_str() {
+                "" => "…",
+                desc => desc,
+            },
             match with {
                 [] => String::new(),
                 names => format!(" --with {}", names.join(",")),
@@ -124,11 +128,24 @@ pub(crate) fn described(
     mut faults: Vec<Fault>,
 ) -> Result<Tool, Vec<Fault>> {
     let manifest = tree.read("Cargo.toml").unwrap_or_default();
+    let read = crates::read(tree);
+    // Its one sentence: the record's, else, made by hand, its binary
+    // crate's `description`, that sentence's home then.
+    let desc = record
+        .desc
+        .clone()
+        .or_else(|| {
+            crates::binary(&read)
+                .ok()
+                .flatten()
+                .and_then(|krate| crates::description(&krate.manifest))
+        })
+        .unwrap_or_default();
     let name = record
         .name
         .as_deref()
         .or_else(|| crates::first_member(&manifest))
-        .and_then(|name| Name::parse(name, record.desc.as_deref().unwrap_or_default(), None));
+        .and_then(|name| Name::parse(name, &desc, None));
     if name.is_none() {
         faults.push(Fault {
             code: Refusal::NoName,
@@ -144,9 +161,7 @@ pub(crate) fn described(
             name,
             record,
             chosen,
-            cluster: crates::read(tree)
-                .iter()
-                .any(|krate| crates::clustered(&krate.manifest)),
+            cluster: read.iter().any(|krate| crates::clustered(&krate.manifest)),
         }),
         _ => Err(faults),
     }
@@ -344,6 +359,33 @@ pub fn align(
     pins: &Pins,
     history: &impl History,
 ) -> Result<Plan, Vec<Fault>> {
+    let (plan, _) = raise(tree, add, pins, history)?;
+    Ok(plan)
+}
+
+/// Each file of the tool's own in `tree` that lacks what this skeleton
+/// changes there, by its path, with the finding `upgrade` answers for it:
+/// what `doctor` reads of `upgrade` (`drift::untaken`). None for a tool
+/// `upgrade` refuses.
+pub(crate) fn lacking(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Lack> {
+    match raise(tree, None, pins, history) {
+        Ok((_, lacks)) => lacks,
+        Err(_) => Vec::new(),
+    }
+}
+
+/// A file of the tool's own, by its path, and `upgrade`'s finding of what
+/// this skeleton changes there that it lacks.
+pub(crate) type Lack = (String, Finding);
+
+/// [`align`]'s plan, and beside it each of its findings of a file of the
+/// tool's own that lacks what the raise changes there, by the file's path.
+fn raise(
+    tree: &impl Tree,
+    add: Option<&str>,
+    pins: &Pins,
+    history: &impl History,
+) -> Result<(Plan, Vec<Lack>), Vec<Fault>> {
     let text = tree.read(record::PATH);
     let record = text.as_deref().map(record::parse).unwrap_or_default();
     let manifest = tree.read("Cargo.toml").unwrap_or_default();
@@ -373,6 +415,7 @@ pub fn align(
     // Whether a file of the tool's own took what this skeleton changes
     // there: a change the raise made to the tool, as a file it writes is.
     let mut took = false;
+    let mut lacks = Vec::new();
     let mut surveyed = survey(tree, &tool, &now, pins, history);
     let mut workspace = drift::workspace(tree, &surveyed);
     workspace.extend(drift::dropped(tree, &tool, &surveyed));
@@ -437,6 +480,7 @@ pub fn align(
                     Owned::Took => took = true,
                     Owned::Lacks(finding, holds) => {
                         held |= holds;
+                        lacks.push((file.path.clone(), finding.clone()));
                         plan.findings.push(finding);
                     }
                 }
@@ -478,7 +522,7 @@ pub fn align(
             seed: true,
         });
     }
-    Ok(plan)
+    Ok((plan, lacks))
 }
 
 /// What [`align`] reads of a file of the tool's own: what the older
@@ -1627,6 +1671,119 @@ mod tests {
         files.retain(|f| f.path != "agent-cli.toml");
         files.extend(written);
         assert_eq!(upgrade(&files), (Vec::new(), Vec::new()));
+    }
+
+    /// agent-cli's history at one commit: the templates this binary embeds,
+    /// but `packaging/release.sh`, as the older skeleton wrote it without
+    /// the line `.1`.
+    struct ReleaseWithout(String, &'static str);
+
+    impl History for ReleaseWithout {
+        fn read(&self, commit: &str, path: &str) -> Option<String> {
+            if commit != self.0 {
+                return None;
+            }
+            if path == crate::VERSION_FILE {
+                return Some(version_file(crate::VERSION - 1));
+            }
+            let (_, template, text, _) = crate::TEMPLATES
+                .iter()
+                .find(|(_, template, ..)| *template == path)?;
+            match *template {
+                "packaging/release.sh" => Some(text.replacen(self.1, "", 1)),
+                _ => Some(String::from(*text)),
+            }
+        }
+
+        fn changes(&self, commit: &str, _: &str) -> Vec<String> {
+            only(commit, &self.0)
+        }
+    }
+
+    /// A released tool at an older skeleton whose `packaging/release.sh` is
+    /// its own, as that skeleton wrote it, lacking a line this one writes
+    /// (lightbox at 24 before 25's desc checks): `doctor` answers an
+    /// `untaken` finding naming it with `upgrade`'s fix, and `next` a task
+    /// for it; once `[[taken]]` records it, or the file holds the diff, both
+    /// answer none for it.
+    #[test]
+    fn doctor_and_next_answer_an_own_file_lacking_a_newer_skeleton_s_change() {
+        let pins = Pins::current();
+        let made = plan(
+            crate::DEMO,
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &pins,
+        )
+        .unwrap();
+        let line = "#                             the desc and the skill are as vet says; then\n";
+        let history = ReleaseWithout(pins.agent_cli.clone(), line);
+        let (now, before) = (crate::VERSION, crate::VERSION - 1);
+        let release = "packaging/release.sh";
+        let applied = made.files.iter().find(|f| f.path == release).unwrap();
+        let applied = generated::state(&applied.contents).1;
+        let mut files: Vec<File> = made
+            .files
+            .into_iter()
+            .map(|file| {
+                let contents = match file.path.as_str() {
+                    "agent-cli.toml" => file.contents.replace(
+                        &format!("skeleton = {now}\n"),
+                        &format!("skeleton = {before}\n"),
+                    ),
+                    path if path == release => {
+                        let own = generated::state(&file.contents).1;
+                        assert!(own.contains(line));
+                        own.replacen(line, "", 1)
+                    }
+                    _ => file.contents,
+                };
+                File { contents, ..file }
+            })
+            .collect();
+        let untaken = |files: &[File]| -> Vec<drift::Drift> {
+            drift::doctor(&Written(files), &pins, &history)
+                .into_iter()
+                .filter(|d| d.rule == drift::Rule::Untaken)
+                .collect()
+        };
+        let found = untaken(&files);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].files, [release]);
+        assert!(
+            found[0]
+                .finding
+                .starts_with("packaging/release.sh is the tool's own")
+        );
+        let entry = format!("`[[taken]]` with `file = \"{release}\"` and `skeleton = {now}`");
+        assert!(found[0].fix.contains(&entry), "{}", found[0].fix);
+        assert!(found[0].fix.contains("`agent-cli upgrade --dry-run`"));
+        let tasks = drift::tasks(&found);
+        let kinds: Vec<_> = tasks
+            .iter()
+            .map(|t| (t.kind.as_str(), t.files.clone()))
+            .collect();
+        assert_eq!(kinds, [("drift-untaken", vec![String::from(release)])]);
+        // Without the older template there is no diff, and no finding.
+        let lacking = drift::doctor(&Written(&files), &pins, &Lacking);
+        assert!(lacking.iter().all(|d| d.rule != drift::Rule::Untaken));
+
+        let mut recorded = files.clone();
+        let record = recorded
+            .iter_mut()
+            .find(|f| f.path == "agent-cli.toml")
+            .unwrap();
+        record.contents.push_str(&format!(
+            "\n[[taken]]\nfile = \"{release}\"\nskeleton = {now}\n"
+        ));
+        assert_eq!(untaken(&recorded), []);
+
+        let own = files.iter_mut().find(|f| f.path == release).unwrap();
+        own.contents = applied;
+        assert_eq!(untaken(&files), []);
     }
 
     /// A tool made at `pins`, its root Cargo.toml under a header whose hash
