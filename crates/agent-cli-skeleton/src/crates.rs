@@ -79,12 +79,44 @@ impl Crate {
     }
 }
 
-/// The tool's name, as `crates` give it: its binary's, the first `[[bin]]`'s
-/// or the package's that has `src/main.rs`, never a pure crate's, which has
-/// neither; else the root's first member's, else the root package's. Of
-/// several packages with `src/main.rs`, the one whose name is the prefix of
+/// The tool's binary crate, of the crates with `src/main.rs` that are not
+/// pure: the one; of several, the one whose package's name is the prefix of
 /// every pure crate's (`x` of `x-core`); when none or more than one is, the
-/// error lists them all, for none to be named.
+/// error lists them all, by package (else directory), for none to be named.
+pub fn binary(crates: &[Crate]) -> Result<Option<&Crate>, Vec<String>> {
+    let binaries: Vec<&Crate> = crates.iter().filter(|krate| krate.binary()).collect();
+    if binaries.len() < 2 {
+        return Ok(binaries.first().copied());
+    }
+    let pure: Vec<String> = crates
+        .iter()
+        .filter_map(|krate| krate.pure().then(|| krate.package()).flatten())
+        .collect();
+    let prefixing: Vec<&Crate> = binaries
+        .iter()
+        .copied()
+        .filter(|krate| {
+            krate.package().is_some_and(|binary| {
+                !pure.is_empty()
+                    && pure
+                        .iter()
+                        .all(|name| name.starts_with(&format!("{binary}-")))
+            })
+        })
+        .collect();
+    match prefixing[..] {
+        [one] => Ok(Some(one)),
+        _ => Err(binaries
+            .iter()
+            .map(|krate| krate.package().unwrap_or_else(|| krate.dir.clone()))
+            .collect()),
+    }
+}
+
+/// The tool's name, as `crates` give it: the first `[[bin]]`'s, else the
+/// package's of its `binary` crate, never a pure crate's; else the root's
+/// first member's, else the root package's. When `binary` names none of
+/// several, the error lists them.
 pub fn tool_name(crates: &[Crate]) -> Result<Option<String>, Vec<String>> {
     if let Some(bin) = crates
         .iter()
@@ -92,33 +124,9 @@ pub fn tool_name(crates: &[Crate]) -> Result<Option<String>, Vec<String>> {
     {
         return Ok(Some(bin));
     }
-    let binaries: Vec<String> = crates
-        .iter()
-        .filter_map(|krate| krate.main.as_ref().and_then(|_| krate.package()))
-        .collect();
-    if binaries.len() > 1 {
-        let pure: Vec<String> = crates
-            .iter()
-            .filter_map(|krate| krate.pure().then(|| krate.package()).flatten())
-            .collect();
-        let prefixing: Vec<&String> = binaries
-            .iter()
-            .filter(|binary| {
-                !pure.is_empty()
-                    && pure
-                        .iter()
-                        .all(|name| name.starts_with(&format!("{binary}-")))
-            })
-            .collect();
-        return match prefixing[..] {
-            [one] => Ok(Some(one.clone())),
-            _ => Err(binaries),
-        };
-    }
     let root = crates.iter().find(|krate| krate.dir.is_empty());
-    Ok(binaries
-        .into_iter()
-        .next()
+    Ok(binary(crates)?
+        .and_then(Crate::package)
         .or_else(|| root.and_then(|root| first_member(&root.manifest).map(String::from)))
         .or_else(|| root.and_then(Crate::package)))
 }
