@@ -2,7 +2,7 @@
 
 The prover is Flux, and a pure crate opts in with `[package.metadata.flux]`: the gate requires `0 trusted; 0 ignored`.
 
-- A refinement is a `#[flux_rs::sig]`, `spec`, `refined_by` or `invariant`; `agent-cli doctor`'s `refinement` names a pure crate whose every one is the skeleton's.
+- A refinement is a `#[flux_rs::sig]`, `spec`, `refined_by` or `invariant`, or the same written bare (`#[spec(…)]`) in a file that imports Flux's (`use flux_rs::attrs::*;`); `agent-cli doctor`'s `refinement` names a pure crate whose every one is the skeleton's.
 - `str::len` has no Flux spec: bound a text by a type refined by its length (`#[flux_rs::refined_by(len: int)]`, an invariant on `len`, and a `usize[len]` field beside the text).
 - What Flux cannot say, say with `proptest`.
 
