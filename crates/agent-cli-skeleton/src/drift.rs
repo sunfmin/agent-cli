@@ -399,11 +399,12 @@ fn unanswered(script: &str, check: bool, serve: bool) -> Option<Drift> {
 /// with a skill: a text match, since the script is the tool's own shell,
 /// naming each it lacks.
 fn unmarked(script: &str) -> Option<Drift> {
-    let named: Vec<String> = ["# agent-when:", "Use when"]
-        .into_iter()
-        .filter(|text| !script.contains(text))
-        .map(|text| format!("`{text}`"))
-        .collect();
+    let mut named = Vec::new();
+    for text in ["# agent-when:", "Use when"] {
+        if !script.contains(text) {
+            named.push(format!("`{text}`"));
+        }
+    }
     if named.is_empty() {
         return None;
     }
