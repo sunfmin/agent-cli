@@ -71,6 +71,8 @@ pub enum Rule {
     Departure,
     /// A `[[taken]]` names no file of the repository, or no `skeleton`, or one newer than this agent-cli writes: it records nothing.
     Taken,
+    /// A file of the tool's own (unheaded, a seed among them), of a tool at an older skeleton, lacks what this skeleton changes there against the one the tool records, as `agent-cli upgrade --dry-run` answers it with its `diff`: read from the template of the older skeleton at the commit the tool's `Cargo.toml` pins agent-help to, where this machine holds it. It is none once the file holds that change, or `agent-cli.toml` records it taken in the file's own words (`[[taken]]` with the file and this skeleton). Where the older template is not at hand, so `upgrade` says only that the skeleton may change the file, it is none: no diff says what it lacks.
+    Untaken,
 }
 
 impl Rule {
@@ -86,7 +88,7 @@ impl Rule {
 }
 
 /// Every rule, in the order `doctor` answers them.
-const RULES: [Rule; 24] = [
+const RULES: [Rule; 25] = [
     Rule::Record,
     Rule::Skeleton,
     Rule::Edited,
@@ -111,6 +113,7 @@ const RULES: [Rule; 24] = [
     Rule::RemoteShell,
     Rule::Departure,
     Rule::Taken,
+    Rule::Untaken,
 ];
 
 /// The fits every gate runs.
@@ -175,6 +178,9 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
     let departed = departures(tree, &record, &mut drifts);
     drifts.extend(taken(tree, &record));
     let generated = skeleton(tree, &record, pins, history, &mut drifts);
+    if record.skeleton.is_some() {
+        drifts.extend(untaken(tree, pins, history));
+    }
     drifts.extend(self::pins(&crates, &generated, pins));
     let gate = tree.read("gate.sh");
     if gate.is_none() {
@@ -1171,6 +1177,25 @@ fn taken(tree: &impl Tree, record: &Record) -> Vec<Drift> {
         ))
     };
     record.taken.iter().filter_map(flawed).collect()
+}
+
+/// A drift for each file of the tool's own in `tree` that lacks what this
+/// skeleton changes there, as `upgrade` answers it with a diff: its finding,
+/// and its fix with where to read the diff.
+fn untaken(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drift> {
+    // A loop, not an iterator chain of closures, which Flux cannot read.
+    let mut drifts = Vec::new();
+    for (path, lack) in align::lacking(tree, pins, history) {
+        if lack.diff.is_none() {
+            continue;
+        }
+        let fix = format!(
+            "`agent-cli upgrade --dry-run` answers its `diff`: {}",
+            lack.fix
+        );
+        drifts.push(Drift::new(Rule::Untaken, lack.finding, fix, &[&path]));
+    }
+    drifts
 }
 
 /// The drift of the files of the skeleton of a tool `agent-cli new` made;
