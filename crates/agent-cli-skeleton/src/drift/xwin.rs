@@ -160,6 +160,12 @@ mod tests {
         // A comment naming the cache sets none.
         let script = "b() {\n  # XWIN_CACHE_DIR is shared\n  cargo xwin build\n}\n";
         assert!(lines(script).unwrap().contains("on line 3:"));
+        // A function the script never closes still names its runs.
+        assert!(
+            lines("b() {\n  cargo xwin build\n")
+                .unwrap()
+                .contains("on line 2:")
+        );
     }
 
     /// Words that are not a run of cargo-xwin.
