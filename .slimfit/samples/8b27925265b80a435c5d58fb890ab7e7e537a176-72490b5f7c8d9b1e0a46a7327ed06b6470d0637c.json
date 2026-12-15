@@ -1,0 +1,34 @@
+{
+  "tip": "8b27925265b80a435c5d58fb890ab7e7e537a176",
+  "from": "72490b5f7c8d9b1e0a46a7327ed06b6470d0637c",
+  "pool": 9,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:1377:5: replace pins -> Vec<Drift> with vec![]",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:1419:34: replace && with || in others",
+        "outcome": "killed",
+        "at": "6:34"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:1419:37: delete ! in others",
+        "outcome": "killed",
+        "at": "6:37"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:1415:5: replace others -> Vec<&'a str> with vec![\"\"]",
+        "outcome": "killed",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:1415:5: replace others -> Vec<&'a str> with vec![]",
+        "outcome": "killed",
+        "at": "2:5"
+      }
+    ]
+  }
+}
