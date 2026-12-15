@@ -426,20 +426,11 @@ fn raise(
             });
         }
     }
-    let surveyed = undescribed(
-        &tool,
-        &now,
-        pins,
-        surveyed,
-        &mut generated,
-        &mut plan.findings,
-    );
     // Whether a file of the tool's own still lacks what this skeleton
-    // changes there against the older one, or one is kept back for the
-    // `desc`: the record keeps the older skeleton then, the diff's base on
-    // the next run.
-    let mut held = surveyed.held;
-    for Surveyed { kind, file } in surveyed.rest {
+    // changes there against the older one, or one waits for the `desc`: the
+    // record keeps the older skeleton then, the diff's base on the next run.
+    let (surveyed, mut held) = undescribed(&tool, &now, pins, surveyed, &mut generated, &mut plan);
+    for Surveyed { kind, file } in surveyed {
         if !matches!(kind, Kind::Own | Kind::Edited) {
             generated.push(file.path.clone());
         }
@@ -534,31 +525,23 @@ fn raise(
     Ok((plan, lacks))
 }
 
-/// What [`undescribed`] leaves of a survey for [`align`] to write or diff.
-struct Undescribed {
-    rest: Vec<Surveyed>,
-    /// Whether it kept back a file not current, which the record waits for.
-    held: bool,
-}
-
 /// `surveyed` but the files of the skeleton that quote the tool's `desc`
-/// while `agent-cli.toml` has none: each named in `findings`, as
-/// `generated` where it is the skeleton's, and never written nor diffed. One
-/// the tool's own is its sentence's home, and needs none.
+/// while `agent-cli.toml` has none, and whether one of them is not current:
+/// each named in `plan`, as `generated` where it is the skeleton's, never
+/// written nor diffed. One the tool's own is its sentence's home.
 fn undescribed(
     tool: &Tool,
     now: &[Capability],
     pins: &Pins,
     surveyed: Vec<Surveyed>,
     generated: &mut Vec<String>,
-    findings: &mut Vec<Finding>,
-) -> Undescribed {
+    plan: &mut Plan,
+) -> (Vec<Surveyed>, bool) {
     let quoting = match tool.record.desc.as_deref() {
         None | Some("") => crate::quoting_desc(tool.name(), now, tool.shape(), pins),
         Some(_) => Vec::new(),
     };
-    let mut rest = Vec::new();
-    let mut held = false;
+    let (mut rest, mut held) = (Vec::new(), false);
     for Surveyed { kind, file } in surveyed {
         if kind == Kind::Own || !quoting.contains(&file.path) {
             rest.push(Surveyed { kind, file });
@@ -568,24 +551,14 @@ fn undescribed(
             generated.push(file.path.clone());
         }
         held |= kind != Kind::Current;
-        findings.push(undescribed_finding(&file.path));
+        let path = &file.path;
+        plan.findings.push(Finding {
+            finding: format!("agent-cli.toml has no `desc`, which the skeleton copies into {path}: upgrade leaves {path} as it is"),
+            fix: String::from("add `desc = \"<what it does for an agent>\"` to agent-cli.toml under `name` (`agent-cli help release`), then run `agent-cli upgrade` again"),
+            diff: None,
+        });
     }
-    Undescribed { rest, held }
-}
-
-/// What [`align`] answers for `path`, a file that quotes the tool's `desc`,
-/// when `agent-cli.toml` has none: the `desc` to add, never a diff.
-fn undescribed_finding(path: &str) -> Finding {
-    Finding {
-        finding: format!(
-            "agent-cli.toml has no `desc`, which the skeleton copies into {path}: upgrade leaves {path} as it is"
-        ),
-        fix: format!(
-            "add `desc = \"<what it does for an agent>\"` to {} under `name` (`agent-cli help release`), then run `agent-cli upgrade` again",
-            record::PATH
-        ),
-        diff: None,
-    }
+    (rest, held)
 }
 
 /// What [`align`] reads of a file of the tool's own: what the older
