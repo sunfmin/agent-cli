@@ -1,0 +1,10 @@
+{
+  "tree": "b3ff1217a6f8f8988694875c7d051b266e11756c+43ba23dd7e6336b2",
+  "lines": 60,
+  "serves": "agent-cli#259",
+  "considered": "runs_xwin and header, reworked into around, runs and header rather than kept beside new scans; the Source link between a cargo $x and what gives it xwin, weighed against a plain 'any xwin string plus any cargo $' match, which would flag a script already moved to xwin()",
+  "reviewer": "codex:01a277c7-a7ca-7b52-a41b-f403050519c3:default",
+  "author": "claude-code:a7f38317-5bf9-5e01-a7c2-ded575b77136:opus",
+  "cut": "In crates/agent-cli-skeleton/src/drift/xwin.rs, make `around` yield matches directly, using the offsets from `match_indices` to slice the surrounding text. In `runs`, reuse one scan for the whole word `cargo` to check both the exact ` xwin` suffix with its existing word boundary and the variable and function forms. In `gives`, yield sources directly to the caller’s `extend` and drop the temporary vector.",
+  "answer": "All three made: around and gives are iterators, runs scans once for cargo; 63 net lines became 60"
+}

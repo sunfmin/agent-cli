@@ -140,37 +140,34 @@ fn variable(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
-/// What stands before and after each `words` in `code` that begins no
-/// longer word and ends none (`cargo-xwin`, `xwin-cache`).
-fn around<'a>(code: &'a str, words: &str) -> Vec<(&'a str, &'a str)> {
-    code.match_indices(words)
-        .filter_map(|(at, found)| {
-            let (before, from) = code.split_at_checked(at)?;
-            let after = from.strip_prefix(found)?;
-            let whole = !before.ends_with(named) && !after.starts_with(named);
-            whole.then_some((before, after))
-        })
-        .collect()
+/// What stands before and after each `word` in `code` that is no part of a
+/// longer one (`cargo-xwin`, `xwin-cache`).
+fn around<'a>(code: &'a str, word: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+    code.match_indices(word).filter_map(move |(at, _)| {
+        let (before, from) = code.split_at_checked(at)?;
+        let after = from.strip_prefix(word)?;
+        (!before.ends_with(named) && !after.starts_with(named)).then_some((before, after))
+    })
 }
 
-/// The runs of cargo-xwin in `code`, the script's `line`: one for
-/// `cargo xwin`, and one for each `cargo` whose subcommand is a variable's
+/// The runs of cargo-xwin in `code`, the script's `line`: each
+/// `cargo xwin`, and each `cargo` whose subcommand is a variable's
 /// (`cargo $b`, `cargo "${b[@]}"`) or a function's answer (`cargo $(f …)`).
 fn runs(code: &str, line: usize) -> Vec<Run<'_>> {
     let mut runs = Vec::new();
-    if !around(code, "cargo xwin").is_empty() {
-        runs.push(Run { line, of: None });
-    }
     for (_, after) in around(code, "cargo") {
         let word = after.trim_start();
-        let Some(from) = word.strip_prefix('"').unwrap_or(word).strip_prefix('$') else {
+        let of = if leading(word, named) == "xwin" {
+            None
+        } else if let Some(from) = word.strip_prefix('"').unwrap_or(word).strip_prefix('$') {
+            Some(match from.strip_prefix('(') {
+                Some(call) => Source::Function(leading(call.trim_start(), named)),
+                None => Source::Variable(leading(from.strip_prefix('{').unwrap_or(from), variable)),
+            })
+        } else {
             continue;
         };
-        let of = match from.strip_prefix('(') {
-            Some(call) => Source::Function(leading(call.trim_start(), named)),
-            None => Source::Variable(leading(from.strip_prefix('{').unwrap_or(from), variable)),
-        };
-        runs.push(Run { line, of: Some(of) });
+        runs.push(Run { line, of });
     }
     runs
 }
@@ -179,19 +176,19 @@ fn runs(code: &str, line: usize) -> Vec<Run<'_>> {
 /// variable it assigns it to (`b="xwin build"`, `b=(xwin build)`), or the
 /// `function` it is in, which answers it (`echo "xwin build"`, or any other
 /// string that begins so).
-fn gives<'a>(code: &'a str, function: Option<&'a str>) -> Vec<Source<'a>> {
-    let mut given = Vec::new();
-    for (before, _) in around(code, "xwin") {
+fn gives<'a>(code: &'a str, function: Option<&'a str>) -> impl Iterator<Item = Source<'a>> {
+    around(code, "xwin").filter_map(move |(before, _)| {
         let head = before.strip_suffix(['"', '\'']).unwrap_or(before);
         let value = head.strip_suffix('(').unwrap_or(head);
         if let Some(target) = value.strip_suffix('=') {
-            let name = target.rsplit(|c: char| !variable(c)).next().unwrap_or("");
-            given.extend((!name.is_empty()).then_some(Source::Variable(name)));
+            let name = target.rsplit(|c: char| !variable(c)).next()?;
+            (!name.is_empty()).then_some(Source::Variable(name))
         } else if head.len() < before.len() || head.trim_end().ends_with("echo") {
-            given.extend(function.map(Source::Function));
+            function.map(Source::Function)
+        } else {
+            None
         }
-    }
-    given
+    })
 }
 
 #[cfg(test)]
