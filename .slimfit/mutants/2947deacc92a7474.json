@@ -1,0 +1,7 @@
+{
+  "tree": "8b27925265b80a435c5d58fb890ab7e7e537a176+d1fba762150c532c",
+  "picker": "codex:01a27bdf-21c9-76f0-b09c-55ed21482054:default",
+  "author": "claude-code:06d18cf3-33c4-5466-bb09-a31436e65a3f:opus",
+  "none": "The shown tests require stale-pin drift and accept the current revision for both URL spellings, so they should catch every listed mutant that builds.",
+  "added_lines": 6
+}
