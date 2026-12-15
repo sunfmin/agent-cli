@@ -16,9 +16,13 @@ const CACHE: &str = "XWIN_CACHE_DIR";
 /// comment outside a function that sets `XWIN_CACHE_DIR`, naming each such
 /// line by its number. A function is read from its header (`name()`,
 /// `function name`) until its braces close again; it sets the cache when a
-/// line of it, no comment, names `XWIN_CACHE_DIR`.
+/// line of it, no comment, names `XWIN_CACHE_DIR`. A run is spelled
+/// `cargo xwin`, or composed: `cargo $b` or `cargo $(f …)`, where the script
+/// gives that variable or function the word `xwin` ([`gives`]). One composed
+/// any other way (`cargo "$@"`, a variable set from another) is not read.
 pub fn unsheltered(script: &str) -> Option<Drift> {
-    let mut bare = Vec::new();
+    let mut bare: Vec<Run> = Vec::new();
+    let mut given: Vec<Source> = Vec::new();
     let mut depth = 0usize;
     let mut function: Option<Function> = None;
     for (at, line) in script.lines().enumerate() {
@@ -26,15 +30,19 @@ pub fn unsheltered(script: &str) -> Option<Drift> {
         if code.starts_with('#') {
             continue;
         }
-        if function.is_none() && header(code) {
+        if function.is_none()
+            && let Some(name) = header(code)
+        {
             function = Some(Function {
+                name,
                 depth,
                 opened: false,
                 cached: false,
                 runs: Vec::new(),
             });
         }
-        let runs = runs_xwin(code).then_some(at + 1);
+        given.extend(gives(code, function.as_ref().map(|open| open.name)));
+        let runs = runs(code, at + 1);
         let opens = code.matches('{').count();
         depth = (depth + opens).saturating_sub(code.matches('}').count());
         let Some(open) = function.as_mut() else {
@@ -56,10 +64,20 @@ pub fn unsheltered(script: &str) -> Option<Drift> {
     {
         bare.extend(open.runs);
     }
-    if bare.is_empty() {
+    let mut lines = Vec::new();
+    for run in bare {
+        let certain = match run.of {
+            None => true,
+            Some(source) => given.contains(&source),
+        };
+        if certain {
+            lines.push(run.line.to_string());
+        }
+    }
+    lines.dedup();
+    if lines.is_empty() {
         return None;
     }
-    let lines: Vec<String> = bare.iter().map(ToString::to_string).collect();
     Some(Drift::new(
         Rule::Release,
         format!(
@@ -67,28 +85,49 @@ pub fn unsheltered(script: &str) -> Option<Drift> {
             lines.join(", ")
         ),
         format!(
-            "run cargo-xwin through a function like `xwin()` in the skeleton's {RELEASE} (agent-cli's own), which sets {CACHE} to the tree's target/cargo-xwin with xcrun's clang first on PATH, as `agent-cli help release` says"
+            "run cargo-xwin through a function like `xwin()` in the skeleton's {RELEASE} (agent-cli's own), which sets {CACHE} to the tree's target/cargo-xwin with xcrun's clang first on PATH, as `agent-cli help release` says; a line that does not spell `cargo xwin` composes it (`cargo $b` with `b=\"xwin build\"`), so look for other composed runs too, as through `cargo \"$@\"`, which doctor does not read"
         ),
         &[RELEASE],
     ))
 }
 
-/// A function being read: the brace depth at its header, whether its braces
-/// opened yet, whether it sets the cache, and the lines it runs cargo-xwin.
-struct Function {
+/// A function being read: its name, the brace depth at its header, whether
+/// its braces opened yet, whether it sets the cache, and its runs.
+struct Function<'a> {
+    name: &'a str,
     depth: usize,
     opened: bool,
     cached: bool,
-    runs: Vec<usize>,
+    runs: Vec<Run<'a>>,
 }
 
-/// Whether `code` is a shell function's header: `name()` or `function name`.
-fn header(code: &str) -> bool {
+/// A line that runs cargo-xwin: for certain, or when the script gives `of`,
+/// what the line takes cargo's subcommand from, the word `xwin`.
+struct Run<'a> {
+    line: usize,
+    of: Option<Source<'a>>,
+}
+
+/// What a script composes a command from, by its name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source<'a> {
+    Variable(&'a str),
+    Function(&'a str),
+}
+
+/// The name in a shell function's header, `name()` or `function name`.
+fn header(code: &str) -> Option<&str> {
     if let Some(rest) = code.strip_prefix("function ") {
-        return rest.trim_start().starts_with(named);
+        return Some(leading(rest.trim_start(), named)).filter(|name| !name.is_empty());
     }
-    let end = code.find(|c: char| !named(c)).unwrap_or(code.len());
-    end > 0 && code[end..].trim_start().starts_with("()")
+    let name = leading(code, named);
+    let rest = code.strip_prefix(name)?;
+    (!name.is_empty() && rest.trim_start().starts_with("()")).then_some(name)
+}
+
+/// The longest head of `text` whose every character is `of`.
+fn leading(text: &str, of: fn(char) -> bool) -> &str {
+    text.split(|c: char| !of(c)).next().unwrap_or("")
 }
 
 /// Whether `c` may be in a shell function's name.
@@ -96,17 +135,59 @@ fn named(c: char) -> bool {
     c.is_ascii_alphanumeric() || ['_', '-', '.', ':'].contains(&c)
 }
 
-/// Whether `code` runs `cargo xwin`: the words `cargo` and `xwin`, neither
-/// part of a longer word (`cargo-xwin`, `xwin-cache`).
-fn runs_xwin(code: &str) -> bool {
-    const RUN: &str = "cargo xwin";
-    code.match_indices(RUN).any(|(at, _)| {
-        let before = code.get(..at).and_then(|head| head.chars().next_back());
-        let after = code
-            .get(at..)
-            .and_then(|from| from.strip_prefix(RUN))
-            .and_then(|rest| rest.chars().next());
-        before.is_none_or(|c| !named(c)) && after.is_none_or(|c| !named(c))
+/// Whether `c` may be in a shell variable's name.
+fn variable(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// What stands before and after each `word` in `code` that is no part of a
+/// longer one (`cargo-xwin`, `xwin-cache`).
+fn around<'a>(code: &'a str, word: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+    code.match_indices(word).filter_map(move |(at, _)| {
+        let (before, from) = code.split_at_checked(at)?;
+        let after = from.strip_prefix(word)?;
+        (!before.ends_with(named) && !after.starts_with(named)).then_some((before, after))
+    })
+}
+
+/// The runs of cargo-xwin in `code`, the script's `line`: each
+/// `cargo xwin`, and each `cargo` whose subcommand is a variable's
+/// (`cargo $b`, `cargo "${b[@]}"`) or a function's answer (`cargo $(f …)`).
+fn runs(code: &str, line: usize) -> Vec<Run<'_>> {
+    let mut runs = Vec::new();
+    for (_, after) in around(code, "cargo") {
+        let word = after.trim_start();
+        let of = if leading(word, named) == "xwin" {
+            None
+        } else if let Some(from) = word.strip_prefix('"').unwrap_or(word).strip_prefix('$') {
+            Some(match from.strip_prefix('(') {
+                Some(call) => Source::Function(leading(call.trim_start(), named)),
+                None => Source::Variable(leading(from.strip_prefix('{').unwrap_or(from), variable)),
+            })
+        } else {
+            continue;
+        };
+        runs.push(Run { line, of });
+    }
+    runs
+}
+
+/// What `code` gives a command that begins with the word `xwin`: the
+/// variable it assigns it to (`b="xwin build"`, `b=(xwin build)`), or the
+/// `function` it is in, which answers it (`echo "xwin build"`, or any other
+/// string that begins so).
+fn gives<'a>(code: &'a str, function: Option<&'a str>) -> impl Iterator<Item = Source<'a>> {
+    around(code, "xwin").filter_map(move |(before, _)| {
+        let head = before.strip_suffix(['"', '\'']).unwrap_or(before);
+        let value = head.strip_suffix('(').unwrap_or(head);
+        if let Some(target) = value.strip_suffix('=') {
+            let name = target.rsplit(|c: char| !variable(c)).next()?;
+            (!name.is_empty()).then_some(Source::Variable(name))
+        } else if head.len() < before.len() || head.trim_end().ends_with("echo") {
+            function.map(Source::Function)
+        } else {
+            None
+        }
     })
 }
 
@@ -182,6 +263,54 @@ mod tests {
             let script = format!("{head}\ncargo xwin build\n");
             assert!(lines(&script).unwrap().contains("on line 2:"), "{head}");
         }
+    }
+
+    /// Runs that never spell `cargo xwin`: lightbox's, whose subcommand is a
+    /// variable's, and inspectvideo's, a function's answer. Each is named by
+    /// the line that says `cargo`, and the fix says what to look for there.
+    #[test]
+    fn a_composed_run_is_named_by_its_cargo_line() {
+        let script = "build_line() {\n    case \"$1\" in\n    *-linux-*) b=zigbuild ;;\n    *-windows-*) b=\"xwin build\" ;;\n    *) b=build ;;\n    esac\n    echo \"cargo $b --release --locked --quiet -p $NAME $FEATURES --target $1\"\n}\n$(build_line \"$(target \"$p\")\")\n";
+        let drift = unsheltered(script).unwrap();
+        assert!(drift.finding.contains("on line 7:"), "{}", drift.finding);
+        assert!(drift.fix.contains("`cargo $b`"), "{}", drift.fix);
+        let builder = "builder() {\n    case \"$1\" in\n    linux-*) echo zigbuild ;;\n    windows-*) echo \"xwin build\" ;;\n    esac\n}\n";
+        let script = format!("{builder}cargo $(builder \"$p\") --release\n");
+        assert!(lines(&script).unwrap().contains("on line 7:"));
+        for composed in [
+            "b=xwin\ncargo \"$b\" build\n",
+            "b='xwin build'\ncargo ${b} --release\n",
+            "b=(xwin build)\ncargo \"${b[@]}\"\n",
+            "b() { echo xwin; }\ncargo \"$(b)\" build\n",
+        ] {
+            assert!(
+                lines(composed).unwrap().contains("on line 2:"),
+                "{composed}"
+            );
+        }
+        // A line that runs it twice is named once.
+        let script = "b=xwin\ncargo xwin check && cargo $b build\n";
+        assert!(lines(script).unwrap().contains("on line 2:"));
+    }
+
+    /// A `cargo $…` that is given no `xwin`, beside the words of a script
+    /// moved to an `xwin()` as the fix says; and a composed run in a
+    /// function that sets the cache.
+    #[test]
+    fn a_cargo_of_another_subcommand_is_no_run() {
+        let builder = "builder() {\n    case \"$1\" in\n    windows-*) echo \"xwin build\" ;;\n    *) b=build; echo \"cargo $b\" ;;\n    esac\n}\n";
+        for other in [
+            "$(builder \"$p\") --release\n",
+            "cargo $(target) build\n",
+            "cargo $builder build\n",
+            "cargo \"$@\"\n",
+            "b[0]=xwin\ncargo \"$@\"\n",
+            "c=\"xwin-cache\"\ncargo $c\n",
+        ] {
+            assert_eq!(lines(&format!("{builder}{other}")), None, "{other}");
+        }
+        let cached = "x() {\n  b=\"xwin build\"\n  XWIN_CACHE_DIR=$PWD/target/x cargo $b\n}\n";
+        assert_eq!(lines(cached), None);
     }
 
     /// The skeleton's own release.sh, as `new` writes it.
