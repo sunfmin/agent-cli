@@ -23,6 +23,10 @@ A release is a pushed version tag: `packaging/release.sh` builds all five platfo
 
 `packaging/release.sh cut <vX.Y.Z>` makes the release. `agent-cli new` writes it; a tool whose `release.sh` is its own writes a `cut` that does the same, leaving out Linux, Windows and Scoop where it releases macOS alone.
 
+To give a tool its first `cut`, or a `release.sh` of its own a mode it lacks, take the code from the skeleton this agent-cli holds, not from a repository of agent-cli or of a sibling: write one in a scratch directory ("To read the skeleton" in `agent-cli new --help`), where `packaging/release.sh` is agent-cli's own, its modes the arms of the `case` at its end, and `factorium.toml` holds `[gate]`, `[cut]` and `[idle]` as a released tool has them.
+
+To change a `release.sh` headed as the skeleton's, delete the header line first: the file is then the tool's own, `agent-cli upgrade` never writes it again and answers what the skeleton changes in it as a finding. Edited under the line, it is a finding of `agent-cli doctor`, `edited` ([alignment](help:alignment)). A change every tool needs is agent-cli's: file it there, and keep the header.
+
 factorium runs it, as the step of `factorium.toml`'s `[cut]`, in a tree at the base's tip: `packaging/release.sh cut $FACTORIUM_VERSION`. `[cut]`'s keys, where the version comes from and who tags it are in `factorium help factorium-toml`.
 
 In order, the first failure ending the cut:

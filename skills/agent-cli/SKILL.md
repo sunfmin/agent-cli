@@ -10,7 +10,7 @@ How every command-line tool (CLI) is built here: in Rust, read first by an AI ag
 
 An agent knows a tool by three things: its `--help`, its stdout, its exit code. Those are the interface, and every rule in this manual exists to make them trustworthy. Each topic below is one part of the rules: run `agent-cli help <topic>` for one, or `agent-cli help all` for every one, in the order to read them, before you design or change a tool. A new tool starts from `agent-cli new`: run `agent-cli new --help` first.
 
-What you would open agent-cli's repository for is here: moving a tool's pin, and what changed between two, [bump](help:bump); a file of the skeleton as it is written, "To read the skeleton" in `agent-cli new --help`; the libraries' API at the commit a tool pins, "The libraries' API" in [capabilities](help:capabilities); what `doctor` reads for each rule, `agent-cli doctor --help` and [alignment](help:alignment).
+What you would open agent-cli's repository for is here: moving a tool's pin, and what changed between two, [bump](help:bump); moving to a newer Flux, "When the toolchain moves" in [flux](help:flux); a file of the skeleton as it is written, such as the `release.sh` and `factorium.toml` a tool without a `cut` copies from, "To read the skeleton" in `agent-cli new --help`; the libraries' API at the commit a tool pins, "The libraries' API" in [capabilities](help:capabilities); what `doctor` reads for each rule, `agent-cli doctor --help` and [alignment](help:alignment).
 
 `agent-cli` answers its help in Markdown on stdout rather than as a JSON object: the one exception it makes to [the output contract](help:output). Every other command answers one JSON object. A failure is one JSON object, `{"error": "…"}`, and exit 1. Its skill is this whole manual, not a few lines sending the agent here, so an agent without the tool installed still has every rule.
 
@@ -307,6 +307,15 @@ It needs four things, each as the skeleton writes it ("To read the skeleton" in 
 - Flux cannot see through `RangeInclusive::contains`, and clippy refuses the comparison written out: state a bound as a range pattern (`let 1..=12 = m else`, `Some(k @ 1..=5)`) or a helper refined `-> bool[lo <= x && x <= hi]`, which both accept.
 - Under strict overflow checking, prefer `saturating_sub`, `saturating_add` and `split_once` to index arithmetic (a `-= 1` under `while x > 0` with a `?` in the body is refused).
 - Where Flux crashes or cannot read a construct (an iterator chain with closures, a slice pattern, a macro that unwraps such as `json!`, a derive on a struct with an invariant), write a loop, `Map::insert`, a hand-written impl.
+
+##### When the toolchain moves
+
+`verify.sh` refuses a tree whose Flux pins are not the installed toolchain's, so each move of it asks every tool this, in order:
+
+1. The pins: a tool `agent-cli new` made runs `agent-cli upgrade`. One made by hand runs `agent-cli doctor`: each `pin` finding's fix is the `rev` to write, of Flux's crates and of agent-help and agent-cli-runtime, all to be moved together: the libraries bring Flux at a revision of their own ([bump](help:bump), "What reaches a tool"), so moving Flux's alone leaves `Cargo.lock` two. Then `cargo update --workspace`.
+2. The key of `[package.metadata.flux]` is `check-overflow`, in every Flux crate: Flux 6f28665 (flux-toolchain 2026.12.06) and later refuse the older `check_overflow`, in a library still pinned at a commit that spells it so too.
+3. `verify.sh` and the gate's nightly: a tool whose `verify.sh` pins or builds a `fixpoint`, `z3` or `cargo-flux` of its own, or whose `gate.sh` writes a nightly in, takes the skeleton's `verify.sh` whole, its header with it, and `gate.sh`'s lines that set `RUSTUP_TOOLCHAIN` and run `./verify.sh --gate`. A tool made by hand reads both in a skeleton written in a scratch directory ("To read the skeleton" in `agent-cli new --help`).
+4. `./verify.sh`, then adapt what the new Flux finds, as "When a function does not verify" says.
 
 ##### The toolchain
 
@@ -1094,6 +1103,7 @@ done
   git -C "$d" diff "$old" "$new" -- crates/agent-cli-rules/src/help/release.md packaging/release.sh tests/release.sh
   ```
 - Whether the libraries' Flux revision moved is the same `diff` of `Cargo.toml`, agent-cli's root manifest: a moved `rev` on the `flux-rs.git` lines asks the tool's own Flux pin to move with it, as `agent-cli upgrade` does for a tool `new` made, after `brew upgrade sunfmin/tap/flux-toolchain`.
+- Whether the skeleton's number moved: `agent-cli --help` names the installed one's beside `agent-cli upgrade` ("this agent-cli's skeleton, <n>"), `agent-cli.toml`'s `skeleton` the tool's. It asks nothing by itself: what `upgrade` and `doctor` answer, steps 2 and 6, is all it brings, and a tool made by hand has none.
 - A rule of `doctor` added or changed: the cut's `agent-cli doctor --help` names each rule and what it reads, and whether one applies to the tool is the cut's `doctor` itself, step 6: its source under `crates/agent-cli-skeleton/src/drift/` needs no reading.
 - The rules that changed are the same `diff` of `'crates/agent-cli-rules/src/help/*'`: a generator for another language, which pins the rules that hold in any language, reads `'crates/agent-cli-rules/src/help/common/*'`.
 - The skeleton that changed is the same `diff` of `crates/agent-cli-skeleton/templates`, each template named for the file it becomes (`skill/SKILL.md` is `skills/<name>/SKILL.md`, `gitignore` is `.gitignore`, `core/` is `crates/<name>-core/`), and of `packaging/release.sh` and `tests/postgres.sh`, which the skeleton copies whole. A seed, a file `new` writes unheaded (`README.md`, `skills/<name>/SKILL.md`, `.gitignore`, the gate's workflow), is the tool's own from then on: no bump writes it, and `upgrade` answers what the newer skeleton writes there as a finding with its `diff`. A tool made by hand reads that `diff` here instead, and takes into its own file what it lacks.
@@ -1262,6 +1272,10 @@ A release is a pushed version tag: `packaging/release.sh` builds all five platfo
 #### What a cut does
 
 `packaging/release.sh cut <vX.Y.Z>` makes the release. `agent-cli new` writes it; a tool whose `release.sh` is its own writes a `cut` that does the same, leaving out Linux, Windows and Scoop where it releases macOS alone.
+
+To give a tool its first `cut`, or a `release.sh` of its own a mode it lacks, take the code from the skeleton this agent-cli holds, not from a repository of agent-cli or of a sibling: write one in a scratch directory ("To read the skeleton" in `agent-cli new --help`), where `packaging/release.sh` is agent-cli's own, its modes the arms of the `case` at its end, and `factorium.toml` holds `[gate]`, `[cut]` and `[idle]` as a released tool has them.
+
+To change a `release.sh` headed as the skeleton's, delete the header line first: the file is then the tool's own, `agent-cli upgrade` never writes it again and answers what the skeleton changes in it as a finding. Edited under the line, it is a finding of `agent-cli doctor`, `edited` ([alignment](help:alignment)). A change every tool needs is agent-cli's: file it there, and keep the header.
 
 factorium runs it, as the step of `factorium.toml`'s `[cut]`, in a tree at the base's tip: `packaging/release.sh cut $FACTORIUM_VERSION`. `[cut]`'s keys, where the version comes from and who tags it are in `factorium help factorium-toml`.
 
