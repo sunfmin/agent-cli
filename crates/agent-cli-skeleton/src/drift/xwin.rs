@@ -164,8 +164,24 @@ mod tests {
     /// Words that are not a run of cargo-xwin.
     #[test]
     fn cargo_xwin_s_name_is_no_run() {
-        let script = "command -v cargo-xwin || cargo install cargo-xwin\n# cargo xwin build\nmycargo xwinx\n";
+        let script = "command -v cargo-xwin || cargo install cargo-xwin\n# cargo xwin build\nmycargo xwinx\nmycargo xwin\ncargo xwin-cache\n";
         assert_eq!(lines(script), None);
+        // A run after another word on the line is still a run.
+        assert!(
+            lines("env cargo xwin build\n")
+                .unwrap()
+                .contains("on line 1:")
+        );
+    }
+
+    /// Lines that are no function's header open none, so a cache named
+    /// outside any function shelters no run after it.
+    #[test]
+    fn a_cache_outside_a_function_shelters_nothing() {
+        for head in ["XWIN_CACHE_DIR=x", "() XWIN_CACHE_DIR=x"] {
+            let script = format!("{head}\ncargo xwin build\n");
+            assert!(lines(&script).unwrap().contains("on line 2:"), "{head}");
+        }
     }
 
     /// The skeleton's own release.sh, as `new` writes it.

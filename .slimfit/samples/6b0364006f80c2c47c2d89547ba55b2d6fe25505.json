@@ -1,0 +1,37 @@
+{
+  "tip": "6b0364006f80c2c47c2d89547ba55b2d6fe25505",
+  "from": "47d2801cfbd2d258ce57601c52b923a73fd26c57",
+  "pool": 31,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/xwin.rs:46:21: replace |= with &= in unsheltered",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/xwin.rs:91:9: replace > with >= in header",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/xwin.rs:55:9: replace && with || in unsheltered",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/xwin.rs:21:5: replace unsheltered -> Option<Drift> with Some(Default::default())",
+        "outcome": "unviable"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/xwin.rs:109:31: delete ! in runs_xwin",
+        "outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/xwin.rs:46:30: replace > with < in unsheltered",
+        "outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/xwin.rs:96:5: replace named -> bool with true",
+        "outcome": "killed"
+      }
+    ]
+  }
+}
