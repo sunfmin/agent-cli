@@ -144,6 +144,9 @@ pin "$built" "$other"
 verify && fail "a run checked a tree that pins Flux at another revision than the toolchain's"
 said "Cargo.toml pins Flux at $other, and sunfmin/tap/flux-toolchain was built from $built"
 said "rev = \"$built\""
+# upgrade rewrites only a manifest headed as the skeleton's: the run says
+# so, naming the finding of one of the tool's own.
+said "rewrites only a manifest still headed as the skeleton's; for one of the tool's own, its \`pin\` finding names the rev to write"
 grep -q "tap cargo-flux" "$tmp/log" && fail "a tree pinned at another Flux was checked"
 pin "$built" "$built"
 # A toolchain that records no revision is compared with nothing: the run

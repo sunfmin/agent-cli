@@ -1763,6 +1763,71 @@ fn the_flux_pin_is_the_installed_toolchain_s_else_this_agent_cli_s_with_a_findin
     fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A root `Cargo.toml` the tool made its own (its header deleted), pinning
+/// Flux at another revision than the installed toolchain's, is a finding of
+/// `upgrade` and of `doctor`, naming the rev to write: `upgrade` rewrites no
+/// manifest of the tool's own. At the toolchain's rev there is none.
+#[test]
+fn an_own_root_manifest_pinning_flux_elsewhere_is_a_finding_of_upgrade_and_doctor() {
+    let dir = scratch("own-flux-pin");
+    let at = dir.to_str().unwrap();
+    let (answer, code) = run_json(&["new", "demo", "--desc", DESC, "--when", WHEN, "--dir", at]);
+    assert_eq!(code, 0, "{answer}");
+    let (toolchain, old) = ("3".repeat(40), "6".repeat(40));
+    let manifest = dir.join("Cargo.toml");
+    let headed = fs::read_to_string(&manifest).unwrap();
+    let own = headed.split_once('\n').unwrap().1;
+    assert!(own.contains(&toolchain), "{own}");
+    let flux = |answer: &serde_json::Value| -> Vec<serde_json::Value> {
+        answer["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|finding| {
+                finding["finding"]
+                    .as_str()
+                    .unwrap()
+                    .contains("pins Flux at")
+            })
+            .cloned()
+            .collect()
+    };
+    fs::write(&manifest, own.replace(&toolchain, &old)).unwrap();
+    let (upgraded, code) = run_json(&["upgrade", "--dry-run", "--dir", at]);
+    assert_eq!(code, 0, "{upgraded}");
+    let (doctored, code) = run_json(&["doctor", at]);
+    assert_eq!(code, 0, "{doctored}");
+    for answer in [&upgraded, &doctored] {
+        let found = flux(answer);
+        assert_eq!(found.len(), 1, "{answer}");
+        let finding = found[0]["finding"].as_str().unwrap();
+        assert!(
+            finding.starts_with(&format!("Cargo.toml pins Flux at {old}")),
+            "{finding}"
+        );
+        assert!(
+            finding.contains(&format!("built from {toolchain}")),
+            "{finding}"
+        );
+        let fix = found[0]["fix"].as_str().unwrap();
+        assert!(
+            fix.starts_with(&format!("write `rev = \"{toolchain}\"`")),
+            "{fix}"
+        );
+        assert!(
+            fix.ends_with("then run `cargo update --workspace`"),
+            "{fix}"
+        );
+    }
+    assert_eq!(doctored["counts"]["pin"], 1, "{doctored}");
+    fs::write(&manifest, own).unwrap();
+    let (upgraded, _) = run_json(&["upgrade", "--dry-run", "--dir", at]);
+    let (doctored, _) = run_json(&["doctor", at]);
+    assert!(flux(&upgraded).is_empty(), "{upgraded}");
+    assert!(flux(&doctored).is_empty(), "{doctored}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The gate runs on the nightly the installed flux-toolchain names, read
 /// when it runs: `new` writes no date into the tool. A gate of the tool's own
 /// that sets one by hand is drift naming both nightlies and the fix.

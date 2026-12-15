@@ -29,7 +29,7 @@ pub enum Rule {
     Skeleton,
     /// A file headed as the skeleton's was edited under its header, its rest what this skeleton writes neither at this agent-cli's pins nor at the tool's, so `agent-cli upgrade` neither rewrites it nor counts it the tool's own.
     Edited,
-    /// A manifest the tool owns pins agent-help or agent-cli-runtime to a commit other than this agent-cli's.
+    /// A manifest the tool owns pins agent-help or agent-cli-runtime to a commit other than this agent-cli's, or a flux-rs.git dependency at a revision other than the one the installed flux-toolchain was built from, which `verify.sh` requires and `agent-cli new` pins: `agent-cli upgrade` rewrites neither, its fix the `rev = "…"` to write.
     Pin,
     /// A manifest of the skeleton's takes a dependency from the workspace (`<dep>.workspace = true`) that the root `Cargo.toml`, the tool's own, lacks in `[workspace.dependencies]`, so the tree does not build.
     WorkspaceDependency,
@@ -1324,7 +1324,11 @@ pub(crate) fn edited(path: &str, back: &str) -> Drift {
 
 /// A drift for each manifest the tool owns, none of `generated` nor one
 /// headed as the skeleton's, that pins agent-help or agent-cli-runtime to a
-/// commit other than `pins`'. A headed manifest's pin is the skeleton's to
+/// commit other than `pins'`, and one for each that pins a flux-rs.git
+/// dependency at a revision other than `pins`' Flux, the installed
+/// flux-toolchain's, which `verify.sh` requires: compared only where the
+/// toolchain was read (`pins.toolchain`), as no other Flux revision is one
+/// a tool can be held to. A headed manifest's pins are the skeleton's to
 /// move: a pin set by hand there is one more edit under its header.
 pub(crate) fn pins(crates: &[Crate], generated: &[String], pins: &Pins) -> Vec<Drift> {
     let current = &pins.agent_cli;
@@ -1334,18 +1338,38 @@ pub(crate) fn pins(crates: &[Crate], generated: &[String], pins: &Pins) -> Vec<D
         if generated.contains(&path) || generated::state(text).0 != generated::State::Own {
             continue;
         }
-        let stale = text.lines().any(|line| {
-            line.contains("git = \"https://github.com/sunfmin/agent-cli\"")
-                && line
-                    .split_once("rev = \"")
-                    .and_then(|(_, rev)| rev.split_once('"'))
-                    .is_some_and(|(rev, _)| rev != current.as_str())
-        });
-        if stale {
+        let others = |git: &str, rev: &str| {
+            let mut others: Vec<&str> = text
+                .lines()
+                .filter(|line| line.contains(git))
+                .filter_map(|line| line.split_once("rev = \"")?.1.split_once('"'))
+                .map(|(other, _)| other)
+                .filter(|other| *other != rev)
+                .collect();
+            others.sort_unstable();
+            others.dedup();
+            others
+        };
+        if !others("git = \"https://github.com/sunfmin/agent-cli\"", current).is_empty() {
             drifts.push(Drift::new(
                 Rule::Pin,
                 format!("{path} pins agent-cli's crates to another commit than {current}"),
                 format!("set `rev = \"{current}\"` on each, then fix what the build says"),
+                &[&path],
+            ));
+        }
+        let flux = &pins.flux;
+        let stale = others("git = \"https://github.com/flux-rs/flux.git\"", flux);
+        if pins.toolchain.is_some() && !stale.is_empty() {
+            drifts.push(Drift::new(
+                Rule::Pin,
+                format!(
+                    "{path} pins Flux at {}, and the installed flux-toolchain was built from {flux}, the revision verify.sh requires; agent-cli upgrade rewrites only a manifest headed as the skeleton's",
+                    stale.join(", ")
+                ),
+                format!(
+                    "write `rev = \"{flux}\"` on each flux-rs.git dependency of {path}, then run `cargo update --workspace`"
+                ),
                 &[&path],
             ));
         }
@@ -1858,6 +1882,51 @@ mod tests {
         );
         assert!(gate("RUSTUP_TOOLCHAIN=$(./verify.sh --toolchain)", Some("n")).is_empty());
         assert!(gate("cargo test", Some("n")).is_empty());
+    }
+
+    /// A root `Cargo.toml` of the tool's own pinning Flux at another
+    /// revision than the installed toolchain's is a `pin` drift: `upgrade`
+    /// rewrites no manifest of the tool's own, so its fix is the rev to write.
+    #[test]
+    fn a_manifest_of_the_tool_s_own_pinning_flux_elsewhere_is_drift_naming_the_rev() {
+        let flux = |rev: &str, toolchain: Option<&str>| {
+            let root = format!(
+                "[workspace]\nmembers = [\"crates/*\"]\n[workspace.dependencies]\nflux-rs = {{ git = \"https://github.com/flux-rs/flux.git\", rev = \"{rev}\" }}\nflux-core = {{ git = \"https://github.com/flux-rs/flux.git\", rev = \"{rev}\" }}\n"
+            );
+            let mut files = HAND_MADE.to_vec();
+            files.retain(|(path, _)| *path != "Cargo.toml");
+            files.push(("Cargo.toml", &root));
+            let pins = Pins {
+                flux: "a".repeat(40),
+                toolchain: toolchain.map(String::from),
+                ..Pins::current()
+            };
+            doctor(&Written(&tree(&files)), &pins, &Lacking)
+                .into_iter()
+                .filter(|drift| drift.rule == Rule::Pin)
+                .collect::<Vec<_>>()
+        };
+        let old = "6".repeat(40);
+        let drifts = flux(&old, Some("nightly-2026-11-23"));
+        assert_eq!(drifts.len(), 1, "{drifts:?}");
+        assert_eq!(
+            drifts[0].finding,
+            format!(
+                "Cargo.toml pins Flux at {old}, and the installed flux-toolchain was built from {}, the revision verify.sh requires; agent-cli upgrade rewrites only a manifest headed as the skeleton's",
+                "a".repeat(40)
+            )
+        );
+        assert!(
+            drifts[0]
+                .fix
+                .starts_with(&format!("write `rev = \"{}\"`", "a".repeat(40))),
+            "{}",
+            drifts[0].fix
+        );
+        assert!(drifts[0].fix.ends_with("`cargo update --workspace`"));
+        assert_eq!(drifts[0].files, ["Cargo.toml"]);
+        assert!(flux(&"a".repeat(40), Some("n")).is_empty());
+        assert!(flux(&old, None).is_empty(), "no toolchain read");
     }
 
     /// A decision of the tool's own, refined as a tool refines one.
