@@ -21,13 +21,20 @@ A release is a pushed version tag: `packaging/release.sh` builds all five platfo
 
 ## What a cut does
 
-`packaging/release.sh cut <vX.Y.Z>` makes the release. `agent-cli new` writes it; a tool whose `release.sh` is its own writes a `cut` that does the same, leaving out Linux, Windows and Scoop where it releases macOS alone.
+A cut is two modes of `packaging/release.sh`, run one after the other in one tree: `prepare <vX.Y.Z>`, steps 1 to 3 below, is all that uses the host; `publish <vX.Y.Z>`, steps 4 to 7, builds nothing and waits for the tap. `agent-cli new` writes them; a tool whose `release.sh` is its own writes two modes that do the same, leaving out Linux, Windows and Scoop where it releases macOS alone. `cut <vX.Y.Z>` runs both, for a release by hand and for a `factorium.toml` from before the two.
 
 To give a tool its first `cut`, or a `release.sh` of its own a mode it lacks, take the code from the skeleton this agent-cli holds, not from a repository of agent-cli or of a sibling: write one in a scratch directory ("To read the skeleton" in `agent-cli new --help`), where `packaging/release.sh` is agent-cli's own, its modes the arms of the `case` at its end, and `factorium.toml` holds `[gate]`, `[cut]` and `[idle]` as a released tool has them.
 
 To change a `release.sh` headed as the skeleton's, delete the header line first: the file is then the tool's own, `agent-cli upgrade` never writes it again and answers what the skeleton changes in it as a finding. Edited under the line, it is a finding of `agent-cli doctor`, `edited` ([alignment](help:alignment)). A change every tool needs is agent-cli's: file it there, and keep the header.
 
-factorium runs it, as the step of `factorium.toml`'s `[cut]`, in a tree at the base's tip: `packaging/release.sh cut $FACTORIUM_VERSION`. `[cut]`'s keys, where the version comes from and who tags it are in `factorium help factorium-toml`.
+factorium runs them from `factorium.toml`'s `[cut]`, in a tree at the base's tip:
+
+```toml
+steps = ["packaging/release.sh prepare $FACTORIUM_VERSION"]
+wait = "packaging/release.sh publish $FACTORIUM_VERSION"
+```
+
+A step holds the host's heavy queue and is ended by its hold bound, so a cut that waits for GitHub in one holds up everything queued behind it and may be ended before its own limit; `wait` is in no queue, and only its limit ends it. A factorium from before the key refuses the whole `factorium.toml`: write `wait` once `factorium help factorium-toml` names it on every host that cuts the tool. To move a tool there: one whose `release.sh` is headed as the skeleton's has the modes from `agent-cli upgrade`, which answers the two lines above as the `diff` of its `factorium.toml`; one whose `release.sh` is its own splits its `cut` first. `[cut]`'s keys, where the version comes from and who tags it are in `factorium help factorium-toml`.
 
 In order, the first failure ending the cut:
 
@@ -39,7 +46,8 @@ In order, the first failure ending the cut:
 6. Check what the tap published: its formula says the version, the macOS archive the formula names downloads at the formula's sha256, and the binary in it is universal with a valid Developer ID Application signature (`release.sh signed <file>` runs that last check alone).
 7. Push the Scoop manifest to the bucket.
 
-- **The wait is bounded**: `RELEASE_WAIT_LIMIT` seconds, counted from the cut's start, so the builds and every run dispatched again are in it. A run still queued is waited for until then: GitHub has given a runner after 973 seconds, and gives up by itself, at 900 or later. The default, 2400, holds builds of 200 seconds, two runs never started and a green one. `[cut]`'s `limit` must be longer, with room for steps 6 and 7: the cut then gives up by itself and undoes what it did, before factorium ends it.
+- **The wait is bounded**: `RELEASE_WAIT_LIMIT` seconds, counted from the start of `publish`, so every run dispatched again is in it and the builds are not (`cut` counts from its own start, the builds in it). A run still queued is waited for until then: GitHub has given a runner after 973 seconds, and gives up by itself, at 900 or later. The default, 2400, holds two runs never started and a green one, and in `cut` builds of 200 seconds. `[cut]`'s `limit`, which bounds the step and the wait each from its own start, must be longer, with room for steps 6 and 7: the cut then gives up by itself and undoes what it did, before factorium ends it.
 - **A cut that ends early undoes**, in this order: it cancels the run it last dispatched, if that has not completed, then takes away the tag it pushed, so no run is left building a tag that is gone. The archives on the tap's release stay; the cut run again replaces them.
+- **A `publish` ended by TERM** has 2 seconds before factorium kills it, its limit up or its daemon stopping: too short to cancel a run and then take its tag away. While the run it last dispatched goes on, or once it is green, it leaves both the run and the tag, and factorium waits for the version the tag names, installing it once the tap's formula has it; steps 6 and 7 are then not done, so the bucket keeps the version before until the next cut. With no such run, none dispatched yet or the last one red, nothing would publish the tag, and it takes the tag away: the version is cut again. A `release.sh` of the tool's own does the same: never the one left without the other.
 - **A cut that succeeds takes away the tag it pushed too**: factorium tags `HEAD` after the cut, and fails on a tag origin already has.
 - **`gh` must be allowed** to push the tool's tags, upload to the tap's releases, run the tap's workflow and push to the bucket. This Mac holds no signing secret: the tap's are the only copies.
