@@ -1381,13 +1381,7 @@ pub(crate) fn pins(crates: &[Crate], generated: &[String], pins: &Pins) -> Vec<D
         if generated.contains(&path) || generated::state(text).0 != generated::State::Own {
             continue;
         }
-        if !others(
-            text,
-            "git = \"https://github.com/sunfmin/agent-cli\"",
-            current,
-        )
-        .is_empty()
-        {
+        if !others(text, "https://github.com/sunfmin/agent-cli", current).is_empty() {
             drifts.push(Drift::new(
                 Rule::Pin,
                 format!("{path} pins agent-cli's crates to another commit than {current}"),
@@ -1396,7 +1390,7 @@ pub(crate) fn pins(crates: &[Crate], generated: &[String], pins: &Pins) -> Vec<D
             ));
         }
         let flux = &pins.flux;
-        let stale = others(text, "git = \"https://github.com/flux-rs/flux.git\"", flux);
+        let stale = others(text, "https://github.com/flux-rs/flux", flux);
         if pins.toolchain.is_some() && !stale.is_empty() {
             drifts.push(Drift::new(
                 Rule::Pin,
@@ -1415,11 +1409,14 @@ pub(crate) fn pins(crates: &[Crate], generated: &[String], pins: &Pins) -> Vec<D
 }
 
 /// The revisions other than `rev`, each once, that the lines of `manifest`
-/// naming `git` pin (`rev = "…"`).
-fn others<'a>(manifest: &'a str, git: &str, rev: &str) -> Vec<&'a str> {
+/// taking a dependency from `repository` pin (`rev = "…"`), its URL written
+/// with `.git` or without, as Cargo takes both.
+fn others<'a>(manifest: &'a str, repository: &str, rev: &str) -> Vec<&'a str> {
+    let bare = format!("git = \"{repository}\"");
+    let suffixed = format!("git = \"{repository}.git\"");
     let mut others = Vec::new();
     for line in manifest.lines() {
-        if !line.contains(git) {
+        if !line.contains(&bare) && !line.contains(&suffixed) {
             continue;
         }
         let Some((_, rest)) = line.split_once("rev = \"") else {
@@ -1944,14 +1941,45 @@ mod tests {
         assert!(gate("cargo test", Some("n")).is_empty());
     }
 
+    /// Cargo takes a repository's URL with `.git` and without.
+    #[test]
+    fn a_manifest_pinning_agent_help_elsewhere_is_drift_by_either_url() {
+        let pins = Pins {
+            agent_cli: "a".repeat(40),
+            ..Pins::current()
+        };
+        for url in [
+            "https://github.com/sunfmin/agent-cli",
+            "https://github.com/sunfmin/agent-cli.git",
+        ] {
+            let found = |rev: &str| {
+                let root = format!("agent-help = {{ git = \"{url}\", rev = \"{rev}\" }}\n");
+                doctor(&Written(&tree(&[("Cargo.toml", &root)])), &pins, &Lacking)
+                    .into_iter()
+                    .filter(|drift| drift.rule == Rule::Pin)
+                    .map(|drift| drift.finding)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                found(&"6".repeat(40)),
+                [format!(
+                    "Cargo.toml pins agent-cli's crates to another commit than {}",
+                    pins.agent_cli
+                )],
+                "{url}"
+            );
+            assert!(found(&pins.agent_cli).is_empty(), "{url}");
+        }
+    }
+
     /// A root `Cargo.toml` of the tool's own pinning Flux at another
     /// revision than the installed toolchain's is a `pin` drift: `upgrade`
     /// rewrites no manifest of the tool's own, so its fix is the rev to write.
     #[test]
     fn a_manifest_of_the_tool_s_own_pinning_flux_elsewhere_is_drift_naming_the_rev() {
-        let flux = |rev: &str, toolchain: Option<&str>| {
+        let at = |url: &str, rev: &str, toolchain: Option<&str>| {
             let root = format!(
-                "[workspace]\nmembers = [\"crates/*\"]\n[workspace.dependencies]\nflux-rs = {{ git = \"https://github.com/flux-rs/flux.git\", rev = \"{rev}\" }}\nflux-core = {{ git = \"https://github.com/flux-rs/flux.git\", rev = \"{rev}\" }}\n"
+                "[workspace]\nmembers = [\"crates/*\"]\n[workspace.dependencies]\nflux-rs = {{ git = \"{url}\", rev = \"{rev}\" }}\nflux-core = {{ git = \"{url}\", rev = \"{rev}\" }}\n"
             );
             let mut files = HAND_MADE.to_vec();
             files.retain(|(path, _)| *path != "Cargo.toml");
@@ -1965,6 +1993,13 @@ mod tests {
                 .into_iter()
                 .filter(|drift| drift.rule == Rule::Pin)
                 .collect::<Vec<_>>()
+        };
+        let flux = |rev: &str, toolchain: Option<&str>| {
+            let drifts = at("https://github.com/flux-rs/flux.git", rev, toolchain);
+            // Cargo takes the repository's URL without `.git` too.
+            let bare = at("https://github.com/flux-rs/flux", rev, toolchain);
+            assert_eq!(bare, drifts);
+            drifts
         };
         let old = "6".repeat(40);
         let drifts = flux(&old, Some("nightly-2026-11-23"));
