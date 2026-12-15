@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 
 /// The skeleton's version, recorded in each new tool's `agent-cli.toml`:
 /// raised whenever a template changes what a new tool gets.
-pub const VERSION: u32 = 25;
+pub const VERSION: u32 = 26;
 
 /// The oldest truefit whose `truefit check` the skeleton's `gate.sh` runs:
 /// the release that brought it. The gate refuses an older one, naming the

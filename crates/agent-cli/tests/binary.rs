@@ -267,7 +267,8 @@ fn new_writes_the_skeleton_and_answers_every_file_and_finding() {
     let factorium = fs::read_to_string(dir.join("factorium.toml")).unwrap();
     for line in [
         "fast = \"./gate.sh\"",
-        "steps = [\"packaging/release.sh cut $FACTORIUM_VERSION\"]",
+        "steps = [\"packaging/release.sh prepare $FACTORIUM_VERSION\"]",
+        "wait = \"packaging/release.sh publish $FACTORIUM_VERSION\"",
         "formula = \"sunfmin/tap/demo\"",
         "regenerated = [\".slimfit/baseline.json\", \".docfit/baseline.json\"]",
     ] {

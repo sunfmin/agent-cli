@@ -4,7 +4,9 @@
 # crate, and for a tool with `serve` the universal binary is refused unless
 # its --help lists `<name> serve`, as a default-features build does not.
 # Then its cut, with a stand-in gh: which of the tap's runs it runs again,
-# what it undoes, and that the tap's release serves the archives before. Nothing is fetched or built.
+# what it undoes, that the tap's release serves the archives before, what each
+# of its two parts does alone, and TERM in the second. Nothing is fetched or
+# built.
 set -eu
 root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d)
@@ -216,8 +218,11 @@ rm -r "$repo/skills"
 #   lost    GitHub gives it no runner, and fails it 903s after, as it does
 #   stopped someone cancels it in the queue, 60s after
 #   nojobs  its workflow does not start, so it has no job
+#   unsent  TERM comes as it is dispatched, and GitHub never has it
 # Time is $GH/clock: `sleep` moves it and `date +%s` reads it, so a cut waits
-# its real limits in no time.
+# its real limits in no time. TERM comes in the first sleep that ends at
+# $GH/term or later: factorium sends it to every process of the session, so to
+# the sleep and the script both.
 cat >"$tmp/bin/gh" <<'MOCK'
 #!/bin/sh
 echo "gh $*" >>"$LOG"
@@ -272,6 +277,10 @@ case "$1 $2" in
 "workflow run")
     n=$(($(echo "$runs" | grep -c .) + 1))
     kind=$(sed -n "${n}p" "$GH/plan")
+    [ "$kind" != unsent ] || {
+        kill -TERM "$PPID"
+        exit 143
+    }
     echo "${kind:-$(tail -n1 "$GH/plan")} $now" >"$GH/runs/$n"
     ;;
 "run list")
@@ -327,6 +336,9 @@ MOCK
 cat >"$tmp/bin/sleep" <<'MOCK'
 #!/bin/sh
 echo $(($(cat "$GH/clock") + $1)) >"$GH/clock"
+[ -f "$GH/term" ] && [ "$(cat "$GH/clock")" -ge "$(cat "$GH/term")" ] || exit 0
+kill -TERM "$PPID"
+exit 143
 MOCK
 cat >"$tmp/bin/date" <<'MOCK'
 #!/bin/sh
@@ -401,16 +413,13 @@ git -C "$repo" add packaging crates Cargo.toml
 git -C "$repo" commit --quiet -m demo
 git -C "$repo" remote add origin "$tmp/origin.git"
 
-# cut_demo <RELEASE_WAIT_LIMIT, or nothing for the default> <kind of run>...:
-# `release.sh cut v1.2.3`, its runs going as the kinds say, the tap's release
-# as $RELEASE says (draft, published, or nothing: not there), the archive
-# $LOST names never served.
+# github <kind of run>...: GitHub before a cut, its runs to go as the kinds
+# say, the tap's release as $RELEASE says (draft, published, or nothing: not
+# there), the archive $LOST names never served.
 GH=$tmp/gh
 # A poll of a minute, not 15s: fewer stand-ins run.
 export GH RELEASE_POLL=60
-cut_demo() {
-    wait=$1
-    shift
+github() {
     rm -rf "$GH"
     mkdir -p "$GH/runs"
     echo 1000 >"$GH/clock"
@@ -420,6 +429,13 @@ cut_demo() {
     echo macos >"$GH/demo"
     tar -czf "$GH/macos.tar.gz" -C "$GH" demo
     git init --quiet --bare "$GH/bucket.git"
+}
+# cut_demo <RELEASE_WAIT_LIMIT, or nothing for the default> <kind of run>...:
+# `release.sh cut v1.2.3` on that GitHub.
+cut_demo() {
+    wait=$1
+    shift
+    github "$@"
     release RELEASE_WAIT_LIMIT="$wait" cut v1.2.3
 }
 # logged <n> <pattern> <what>: the log holds <n> lines of <pattern>.
@@ -505,4 +521,63 @@ logged 0 '^gh workflow run ' "dispatches with an archive not served"
 logged 0 '^pushed ' "pushes with an archive not served"
 grep -q 'https://github.com/sunfmin/homebrew-tap/releases/download/demo-v1.2.3/demo-1.2.3-windows-x86_64.zip cannot be downloaded' "$tmp/out" ||
     fail "the cut did not name the URL it could not download"
+
+# The cut's two parts, as factorium.toml's [cut] runs them. prepare, its step,
+# builds and puts the archives on the tap's release, and neither tags nor
+# dispatches. An assignment before a function outlives its call in a POSIX sh.
+unset LOST RELEASE
+github lost lost ok
+release DEFAULT_ONLY= prepare v1.2.3 || fail "prepare failed"
+logged 2 '^cargo build ' "macOS slices prepare built"
+logged 1 '^gh release create ' "releases prepare made"
+logged 0 '^pushed ' "tags prepare pushed"
+logged 0 '^gh workflow run ' "runs prepare dispatched"
+
+# publish, its wait, builds nothing, and its limit counts from its own start,
+# however long ago the cut's was.
+echo 9000 >"$GH/clock"
+release DEFAULT_ONLY= publish v1.2.3 || fail "publish failed after prepare"
+logged 0 '^cargo ' "cargo runs of publish"
+logged 0 '^gh release ' "changes publish made to the tap's release"
+logged 3 '^gh workflow run ' "runs publish dispatched"
+undone
+git -C "$GH/bucket.git" show HEAD:bucket/demo.json | grep -q '"version": "1.2.3"' ||
+    fail "publish did not push the Scoop manifest"
+
+# publish takes only what prepare left for this version at this commit.
+publish_refused() {
+    release DEFAULT_ONLY= publish "$1" && fail "publish passed $2"
+    grep -q "packaging/release.sh prepare $1" "$tmp/out" || fail "publish did not name prepare $2"
+    logged 0 '^pushed ' "tags pushed $2"
+}
+publish_refused v1.2.4 "for a version not prepared"
+git -C "$repo" commit --quiet --allow-empty -m later
+publish_refused v1.2.3 "at a commit not prepared"
+
+# terminated <clock, or nothing> <kind of run>...: publish, TERM sent at that
+# time.
+terminated() {
+    at=$1
+    shift
+    github "$@"
+    release DEFAULT_ONLY= prepare v1.2.3 || fail "prepare failed"
+    [ -z "$at" ] || echo "$at" >"$GH/term"
+    release DEFAULT_ONLY= publish v1.2.3 && fail "publish passed though TERM ended it"
+    logged 0 '^gh run cancel ' "runs cancelled on TERM"
+    logged 1 '^pushed refs/tags/v1.2.3$' "the tag's pushes before TERM"
+}
+
+# TERM with a run going leaves the tag and the run both, and says so.
+terminated 1060 ok
+logged 0 '^took away ' "the times TERM took away the tag of a run going"
+grep -q "^release: stopped: .*v1.2.3.*/actions/runs/1" "$tmp/out" || fail "publish did not say what it left"
+git -C "$tmp/origin.git" update-ref -d refs/tags/v1.2.3
+
+# TERM with no run going, after one never given a runner or before the first
+# was dispatched, takes the tag away: nothing would ever publish it.
+terminated 2000 lost ok
+logged 1 '^gh workflow run ' "dispatches before TERM"
+undone
+terminated '' unsent
+undone
 exit 0
