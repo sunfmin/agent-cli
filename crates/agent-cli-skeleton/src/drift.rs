@@ -57,7 +57,7 @@ pub enum Rule {
     Readme,
     /// There is no `skills/<name>/SKILL.md`.
     Skill,
-    /// The tool is released, and there is no `packaging/release.sh`; or the `packaging/release.sh` it owns (not headed as the skeleton's) has no `case` arm for a mode `agent-cli help release` names, `build`, `check`, and `serves` with `serve` in `agent-cli.toml`; or the `gate.sh` it owns runs no `packaging/release.sh check`. With `release = "macos"` in `agent-cli.toml`, macOS released alone, neither is asked for `check`.
+    /// The tool is released, and there is no `packaging/release.sh`; or the `packaging/release.sh` it owns (not headed as the skeleton's) has no `case` arm for a mode `agent-cli help release` names, `build`, `check`, and `serves` with `serve` in `agent-cli.toml`; or, with a `skills/<name>/SKILL.md`, it names no `# agent-when:` or no `Use when`, read as a script that neither writes the formula's agent lines nor checks the skill's description; or the `gate.sh` it owns runs no `packaging/release.sh check`. With `release = "macos"` in `agent-cli.toml`, macOS released alone, neither is asked for `check`.
     Release,
     /// A source of the tool answers `changed` (a field `changed: bool`, but one of a row, a struct the sources hold only as the element of another answer's `Vec`; a key `"changed":` but one whose value is a number literal, a `.len()`, a `.count()`, a local the source binds by `let` to no bool, or a field, `w.new.changed`, that structs of the tool's sources, of any crate, declare and none as a `bool`), and no source builds an `undo` or an `irreversible`, or no command takes `--dry-run`, which every write answers and takes.
     State,
@@ -248,7 +248,13 @@ pub fn doctor(tree: &impl Tree, pins: &Pins, history: &impl History) -> Vec<Drif
         ));
     }
     if record.release != Release::Never {
-        drifts.extend(released(tree, &record, gate.as_deref(), &generated));
+        drifts.extend(released(
+            tree,
+            &record,
+            gate.as_deref(),
+            &generated,
+            skilled,
+        ));
     }
     let code = lexed::sources(tree);
     drifts.extend(unhandled(&record, &crates, &code));
@@ -329,13 +335,16 @@ const RELEASE: &str = "packaging/release.sh";
 
 /// The drift of a released tool's release: no `packaging/release.sh`; or,
 /// for each of it and `gate` the tool owns, not in `generated`, a mode the
-/// script answers no `case` arm for, and a gate that runs no `check`. A tool
-/// released for macOS alone has no platform to `check`, and is asked for none.
+/// script answers no `case` arm for, and a gate that runs no `check`; for a
+/// tool with a skill, a script of its own that does not mark the formula an
+/// agent tool. A tool released for macOS alone has no platform to `check`,
+/// and is asked for none.
 fn released<T: Tree>(
     tree: &T,
     record: &Record,
     gate: Option<&str>,
     generated: &[String],
+    skilled: bool,
 ) -> Vec<Drift> {
     let Some(script) = tree.read(RELEASE) else {
         return vec![Drift::new(
@@ -353,6 +362,9 @@ fn released<T: Tree>(
     let mut drifts = Vec::new();
     if owned(RELEASE) {
         drifts.extend(unanswered(&script, check, serve));
+        if skilled {
+            drifts.extend(unmarked(&script));
+        }
     }
     if let Some(gate) = gate
         && check
@@ -382,6 +394,34 @@ fn unanswered(script: &str, check: bool, serve: bool) -> Option<Drift> {
         format!("{RELEASE} answers no mode {named}"),
         String::from(
             "add each mode as `agent-cli help release` says, or adopt the skeleton's: agent-cli's own packaging/release.sh, which reads the tool's name from agent-cli.toml",
+        ),
+        &[RELEASE],
+    ))
+}
+
+/// The drift of a `script` of the tool's own that names neither the line
+/// `# agent-when:` it writes into the formula nor the `Use when` its skill's
+/// description is checked for, as `agent-cli help release` asks of a tool
+/// with a skill: a text match, since the script is the tool's own shell,
+/// naming each it lacks.
+fn unmarked(script: &str) -> Option<Drift> {
+    let mut named = Vec::new();
+    for text in ["# agent-when:", "Use when"] {
+        if !script.contains(text) {
+            named.push(format!("`{text}`"));
+        }
+    }
+    if named.is_empty() {
+        return None;
+    }
+    Some(Drift::new(
+        Rule::Release,
+        format!(
+            "{RELEASE} names no {}: it neither marks the formula an agent tool nor checks the skill's description",
+            named.join(" or ")
+        ),
+        String::from(
+            "write the desc and `Use when` checks and the formula's `# audience: agent` and `# agent-when:` lines into it, as `agent-cli help release`'s paragraph on a tool made before these checks says, or adopt the skeleton's",
         ),
         &[RELEASE],
     ))
@@ -459,14 +499,11 @@ fn nightly(gate: &str, pins: &Pins) -> Option<Drift> {
     ))
 }
 
-/// How a line of a pure crate opens a refinement: an attribute that states
-/// what Flux proves, not one that exempts a function from it.
-const REFINEMENTS: [&str; 4] = [
-    "#[flux_rs::sig(",
-    "#[flux_rs::spec(",
-    "#[flux_rs::refined_by(",
-    "#[flux_rs::invariant(",
-];
+/// The attributes that state what Flux proves, not one that exempts a
+/// function from it: a line of a pure crate opens a refinement with
+/// `#[flux_rs::<one>(`, or, in a file that imports Flux's (`use flux_rs::…`),
+/// with `#[<one>(`.
+const REFINEMENTS: [&str; 4] = ["sig", "spec", "refined_by", "invariant"];
 
 /// The skeleton's pure crate, as its template writes it: its refinements and
 /// public functions are no tool's own.
@@ -477,11 +514,29 @@ fn skeleton_core() -> &'static str {
         .map_or("", |(_, _, template, _)| template)
 }
 
-/// Each refinement of `text`, its line trimmed.
-fn refinements(text: &str) -> Vec<&str> {
+/// Each refinement of `text`, its line trimmed and written with the path
+/// `flux_rs::`, so the same refinement imported is the same line.
+fn refinements(text: &str) -> Vec<String> {
+    let imported = text
+        .lines()
+        .any(|line| line.trim_start().starts_with("use flux_rs::"));
     text.lines()
         .map(str::trim)
-        .filter(|line| REFINEMENTS.iter().any(|open| line.starts_with(open)))
+        .filter_map(|line| {
+            let rest = line.strip_prefix("#[")?;
+            let bare = match rest.strip_prefix("flux_rs::") {
+                Some(bare) => bare,
+                None if imported => rest,
+                None => return None,
+            };
+            REFINEMENTS
+                .iter()
+                .any(|name| {
+                    bare.strip_prefix(name)
+                        .is_some_and(|after| after.starts_with('('))
+                })
+                .then(|| format!("#[flux_rs::{bare}"))
+        })
         .collect()
 }
 
@@ -509,7 +564,7 @@ fn unrefined(tree: &impl Tree, crates: &[Crate]) -> Vec<Drift> {
         let sources = lexed::files(tree, format!("{dir}src"));
         // Each of the skeleton's refinements is matched once: the same line
         // written again is the tool's.
-        let mut skeleton_s: Vec<&str> = refinements(skeleton);
+        let mut skeleton_s: Vec<String> = refinements(skeleton);
         let own =
             sources
                 .iter()
@@ -1609,7 +1664,9 @@ mod tests {
                 (Rule::Pin, String::from("crates/tool-core/Cargo.toml")),
                 (Rule::Fit, String::from("gate.sh")),
                 (Rule::Fit, String::from("gate.sh")),
-                // A release.sh answering no mode, a gate running no check.
+                // A release.sh answering no mode and marking no agent tool,
+                // a gate running no check.
+                (Rule::Release, String::from("packaging/release.sh")),
                 (Rule::Release, String::from("packaging/release.sh")),
                 (Rule::Release, String::from("gate.sh")),
             ]
@@ -1883,6 +1940,17 @@ mod tests {
         assert!(core(&format!("{plain}{REFINED}")).is_empty());
         // `#[flux_rs::trusted]` exempts; it refines nothing.
         assert_eq!(core("#[flux_rs::trusted]\npub fn add() {}\n").len(), 1);
+        // An attribute Flux's import brings in refines as the path does.
+        let imported = "use flux_rs::attrs::*;\n#[spec(fn(u32[@n]) -> u32{v: v <= n})]\npub fn cap(n: u32) -> u32 {\n    n\n}\n";
+        assert!(core(imported).is_empty());
+        // The same attribute with no import of Flux's is no refinement.
+        assert_eq!(core(&imported["use flux_rs::attrs::*;\n".len()..]).len(), 1);
+        // The skeleton's refinements imported are still the skeleton's.
+        let bare = skeleton.replace("#[flux_rs::", "#[");
+        assert_eq!(
+            super::refinements(&format!("use flux_rs::*;\n{bare}")),
+            super::refinements(skeleton)
+        );
     }
 
     #[test]
@@ -2698,6 +2766,43 @@ mod tests {
         assert_eq!(release_drift(&tree(&bare)), Vec::<String>::new());
     }
 
+    /// factorium's: a tool with a skill whose release.sh is its own, and
+    /// lacks both, is asked to mark the formula an agent tool and to check
+    /// the skill's `Use when`; one without a skill is asked for neither.
+    #[test]
+    fn a_hand_made_release_sh_of_a_tool_with_a_skill_marks_it_for_agents() {
+        let script = |extra: &str| format!("{}{extra}", RELEASED[1].1);
+        let drift = |script: &str, skill: bool| {
+            let mut files = RELEASED.to_vec();
+            files[1].1 = script;
+            if skill {
+                files.push((
+                    "skills/usales/SKILL.md",
+                    "---\ndescription: Use when x\n---\n",
+                ));
+            }
+            release_drift(&tree(&files))
+        };
+        assert_eq!(
+            drift(&script(""), true),
+            [
+                "packaging/release.sh: packaging/release.sh names no `# agent-when:` or `Use when`: it neither marks the formula an agent tool nor checks the skill's description"
+            ]
+        );
+        let checked = script("case \"$WHEN\" in \"Use when\"*) ;; *) exit 1 ;; esac\n");
+        assert_eq!(
+            drift(&checked, true),
+            [
+                "packaging/release.sh: packaging/release.sh names no `# agent-when:`: it neither marks the formula an agent tool nor checks the skill's description"
+            ]
+        );
+        let marked = format!(
+            "{checked}formula=\"class U < Formula\n  # audience: agent\n  # agent-when: $WHEN\"\n"
+        );
+        assert_eq!(drift(&marked, true), Vec::<String>::new());
+        assert_eq!(drift(&script(""), false), Vec::<String>::new());
+    }
+
     /// sesame's: macOS released alone, its release.sh with no `check` and its
     /// gate running none; what else the rule asks is asked still.
     #[test]
@@ -2764,6 +2869,9 @@ mod tests {
             if with.iter().any(|it| it == "serve") {
                 expected[0].push_str(", `serves`");
             }
+            expected.push(String::from(
+                "packaging/release.sh: packaging/release.sh names no `# agent-when:` or `Use when`: it neither marks the formula an agent tool nor checks the skill's description",
+            ));
             assert_eq!(release_drift(&mixed), expected, "{with:?}, mixed");
             for file in &mut files {
                 if file.path == "gate.sh" || file.path == RELEASE {
