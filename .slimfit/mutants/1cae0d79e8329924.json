@@ -1,0 +1,28 @@
+{
+  "tree": "6b0364006f80c2c47c2d89547ba55b2d6fe25505+be03bf39abdf8ca8",
+  "picker": "codex:01a27755-1409-7143-b4e4-be4d4e86b50a:default",
+  "author": "claude-code:015311a8-6441-5f68-9152-c389b4a271c2:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/xwin.rs:109:42: replace && with || in runs_xwin",
+        "why": "The negative example attaches text on both sides, so it misses false positives with just one attached side, such as `cargo xwin-cache`.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/xwin.rs:46:30: replace > with == in unsheltered",
+        "why": "The one-line cached wrapper is followed by a wrapper invocation, leaving a bare `cargo xwin` on the next line untested when the scanner delays closing the function.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/xwin.rs:91:13: replace && with || in header",
+        "why": "An ordinary command could start a phantom function, letting a top-level cache assignment hide a subsequent bare run.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "added_lines": 86
+}
