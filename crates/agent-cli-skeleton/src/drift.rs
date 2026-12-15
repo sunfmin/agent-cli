@@ -1338,19 +1338,13 @@ pub(crate) fn pins(crates: &[Crate], generated: &[String], pins: &Pins) -> Vec<D
         if generated.contains(&path) || generated::state(text).0 != generated::State::Own {
             continue;
         }
-        let others = |git: &str, rev: &str| {
-            let mut others: Vec<&str> = text
-                .lines()
-                .filter(|line| line.contains(git))
-                .filter_map(|line| line.split_once("rev = \"")?.1.split_once('"'))
-                .map(|(other, _)| other)
-                .filter(|other| *other != rev)
-                .collect();
-            others.sort_unstable();
-            others.dedup();
-            others
-        };
-        if !others("git = \"https://github.com/sunfmin/agent-cli\"", current).is_empty() {
+        if !others(
+            text,
+            "git = \"https://github.com/sunfmin/agent-cli\"",
+            current,
+        )
+        .is_empty()
+        {
             drifts.push(Drift::new(
                 Rule::Pin,
                 format!("{path} pins agent-cli's crates to another commit than {current}"),
@@ -1359,7 +1353,7 @@ pub(crate) fn pins(crates: &[Crate], generated: &[String], pins: &Pins) -> Vec<D
             ));
         }
         let flux = &pins.flux;
-        let stale = others("git = \"https://github.com/flux-rs/flux.git\"", flux);
+        let stale = others(text, "git = \"https://github.com/flux-rs/flux.git\"", flux);
         if pins.toolchain.is_some() && !stale.is_empty() {
             drifts.push(Drift::new(
                 Rule::Pin,
@@ -1375,6 +1369,27 @@ pub(crate) fn pins(crates: &[Crate], generated: &[String], pins: &Pins) -> Vec<D
         }
     }
     drifts
+}
+
+/// The revisions other than `rev`, each once, that the lines of `manifest`
+/// naming `git` pin (`rev = "…"`).
+fn others<'a>(manifest: &'a str, git: &str, rev: &str) -> Vec<&'a str> {
+    let mut others = Vec::new();
+    for line in manifest.lines() {
+        if !line.contains(git) {
+            continue;
+        }
+        let Some((_, rest)) = line.split_once("rev = \"") else {
+            continue;
+        };
+        let Some((other, _)) = rest.split_once('"') else {
+            continue;
+        };
+        if other != rev && !others.contains(&other) {
+            others.push(other);
+        }
+    }
+    others
 }
 
 /// A drift for each dependency that a member manifest still the skeleton's,
