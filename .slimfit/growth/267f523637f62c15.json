@@ -1,0 +1,10 @@
+{
+  "tree": "11151f2075b24b319c1c13b4d12025588a2545d0+d1fba762150c532c",
+  "lines": 86,
+  "serves": "agent-cli#250",
+  "considered": "unanswered()'s case-arm reader in drift.rs (reads modes, not functions or runs); runs_xwin's prefix check",
+  "reviewer": "codex:01a276b2-e0bd-7452-98e5-98b290b16747:default",
+  "author": "claude-code:3ec696c0-8d48-5bea-b21c-6bd1eabda7e4:opus",
+  "cut": "In crates/agent-cli-skeleton/src/drift/xwin.rs, update brace depth after recognizing the function header, then handle cache detection, run collection, and function closure in one branch. In runs_xwin, use the byte boundaries returned by match_indices to read the neighboring characters directly and drop the redundant prefix check. In crates/agent-cli-skeleton/src/drift.rs, keep the bare-call integration assertion to verify doctor wiring and drop the cached-wrapper assertion already covered by the scanner tests.",
+  "answer": "Made the loop cut (depth first, one let-else branch) and dropped drift.rs's wrapper assertion (-16 lines). Kept runs_xwin's get/strip_prefix: commit 4d9e43e replaced the direct code[at + RUN.len()..] slice because Flux cannot bound that arithmetic."
+}
