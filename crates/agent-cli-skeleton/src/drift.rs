@@ -496,7 +496,7 @@ fn nightly(gate: &str, pins: &Pins) -> Option<Drift> {
             "gate.sh runs on {own}, written in by hand, and the installed flux-toolchain names {toolchain}"
         ),
         format!(
-            "set `RUSTUP_TOOLCHAIN={NIGHTLY}` in gate.sh, with the verify.sh `agent-cli upgrade` writes, so the gate runs on the nightly the toolchain names"
+            "set `RUSTUP_TOOLCHAIN={NIGHTLY}` in gate.sh, with the skeleton's verify.sh (`agent-cli help flux`, \"When the toolchain moves\"), so the gate runs on the nightly the toolchain names"
         ),
         &["gate.sh"],
     ))
