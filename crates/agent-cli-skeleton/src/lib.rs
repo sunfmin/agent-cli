@@ -716,6 +716,20 @@ fn filled(
     filled
 }
 
+/// Where the files of the skeleton a tool choosing `chosen`, of `shape`, has
+/// quote its `desc`, `agent-cli.toml` the record aside: `upgrade` writes none
+/// of them while the record lacks it.
+fn quoting_desc(tool: &Name, chosen: &[Capability], shape: Shape, pins: &Pins) -> Vec<String> {
+    let values = values(tool, chosen, shape, pins, VERSION);
+    let mut quoting = Vec::new();
+    for (path, _, template, mode) in TEMPLATES {
+        if path != record::PATH && template.contains("{{desc}}") && has(chosen, shape, mode) {
+            quoting.push(fill(path, &values));
+        }
+    }
+    quoting
+}
+
 /// Whether a tool choosing `chosen`, of `shape`, has a file written as
 /// `mode`.
 fn has(chosen: &[Capability], shape: Shape, mode: Mode) -> bool {
