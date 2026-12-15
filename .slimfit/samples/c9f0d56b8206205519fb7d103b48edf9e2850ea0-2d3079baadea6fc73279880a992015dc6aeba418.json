@@ -1,0 +1,19 @@
+{
+  "tip": "c9f0d56b8206205519fb7d103b48edf9e2850ea0",
+  "from": "2d3079baadea6fc73279880a992015dc6aeba418",
+  "pool": 2,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:485:5: replace nightly -> Option<Drift> with Some(Default::default())",
+        "outcome": "unviable",
+        "at": "2:5"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift.rs:485:5: replace nightly -> Option<Drift> with None",
+        "outcome": "killed",
+        "at": "2:5"
+      }
+    ]
+  }
+}
