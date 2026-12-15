@@ -1,0 +1,7 @@
+{
+  "tree": "c9f0d56b8206205519fb7d103b48edf9e2850ea0+d1fba762150c532c",
+  "picker": "grok:01a27b1b-835d-72b3-9dcb-da7b1b533cd1:grok-4.7-build",
+  "author": "claude-code:6f177662-3ae6-54fd-aa0e-2648e8a13dd2:opus",
+  "none": "The diff only rewords nightly's fix message and the surrounding help; it adds no comparison, guard, or return decision, so the two whole-function stubs are already held by the doctor tests (and Some(Default::default()) may not build).",
+  "added_lines": 1
+}
