@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/agent-cli-skeleton/src/drift.rs was changed by 8 fixes in 180 days, and no registered promise's check covers it",
+  "why": "The fixes keep doctor's promises: a skeleton file read by its content, not its header's hash (#105), the root giving only what a member takes (#197), the truefit guard named and its lines printed (#226), the tool's binary crate picked one way by every rule (#244), a new line that never blanks the sentence (#249), a manifest of the tool's own pinning Flux elsewhere named (#255), and a change taken by hand told how to be recorded (#268). Each states what one reading of a tree answers, nothing of order or of what runs at once, so its check is drift.rs's and align.rs's unit tests and binary.rs's (tests, whose code truefit cannot see). #250's 11151f2 dropped a duplicate assertion."
+}
