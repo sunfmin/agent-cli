@@ -1,0 +1,14 @@
+{
+  "tip": "61f5f5bc234f83acac0e0073ff0846fcdfbceadb",
+  "from": "5d96b0c1c091048d9f1a28f44289b7fc43e0e07e",
+  "pool": 1,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:595:5: replace owned -> Owned with Default::default()",
+        "outcome": "unviable",
+        "at": "9:5"
+      }
+    ]
+  }
+}

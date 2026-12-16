@@ -1,0 +1,7 @@
+{
+  "tree": "61f5f5bc234f83acac0e0073ff0846fcdfbceadb+d1fba762150c532c",
+  "picker": "codex:01a27c57-b804-78e3-8192-3032e796b211:default",
+  "author": "claude-code:1c1cb761-d2bd-5132-96dd-1b1c8ec72111:opus",
+  "none": "The sole candidate requires `Owned` to implement `Default`, so it would fail to compile before exercising the tests.",
+  "added_lines": 2
+}
