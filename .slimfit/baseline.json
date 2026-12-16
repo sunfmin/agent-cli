@@ -380,6 +380,48 @@
       "test": "agent-cli-skeleton::align::tests::upgrade_asks_no_desc_of_a_tool_whose_binary_manifest_is_its_own",
       "hash": "75f793384ae4adb9",
       "reason": "asserts no desc is asked of a tool whose binary manifest is its own; its other asserts a refusal, before any file is read"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_tool_taking_the_runtime_s_cluster_keeps_tests_postgres_sh_at_its_pin",
+      "hash": "ea11860db3134175",
+      "reason": "asserts tests/postgres.sh is asked of a tool that takes the runtime's cluster, as a copy, missing or headed, and not of one without; its other has no such file"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_release_sh_lacking_a_mode_or_a_gate_lacking_its_check_is_drift_unless_departed",
+      "hash": "4fdae919a2db9222",
+      "reason": "asserts each mode release.sh may lack, how the gate's check line is read, and the departure; its other asserts what a release for macOS alone is not asked"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_tool_s_own_gate_beside_generated_files_is_asked_for_truefit_check",
+      "hash": "4d1d1327ca268f95",
+      "reason": "asserts the fit rule reads an own gate.sh in a tree whose other files stay generated; its other asserts no desc is asked"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_tool_made_by_hand_is_named_by_its_binary_not_its_pure_crate",
+      "hash": "86591517222b4fb0",
+      "reason": "asserts the name the record and skill findings give a hand-made tool, over five workspaces; its other asserts the crates rule and its departure"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_hand_made_release_sh_of_a_tool_with_a_skill_marks_it_for_agents",
+      "hash": "cd165937334a4c0c",
+      "reason": "asserts the agent-when and Use when findings, only for a tool with a skill; its other has no skill"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::of_two_binary_crates_the_crates_finding_names_the_tools",
+      "hash": "fdfffc2f11a800a5",
+      "reason": "asserts the crates rule's finding, fix and files for two binary crates; its other asserts the record and skill findings there, and a merge would save 22 ms and hide which rule named the wrong crate"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_gate_that_pins_a_nightly_by_hand_is_drift_naming_the_toolchain_s",
+      "hash": "27b77863cc07afef",
+      "reason": "asserts the nightly rule's finding and fix, with a toolchain and with none; its other asserts the fit rule"
     }
   ],
   "kept_files": [
