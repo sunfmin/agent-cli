@@ -353,4 +353,42 @@ mod tests {
             Some(Some("\"done\"".to_owned()))
         );
     }
+    /// A cancel ends the job whole, as one write: its status, its answer
+    /// and when it ended, and the lease and runner of a lost job cleared;
+    /// no other job is touched.
+    #[test]
+    fn a_cancel_ends_the_job_with_its_answer_and_no_runner() {
+        let mut store = store("cancel");
+        let lost = store.queue("work", "{}", 1).unwrap();
+        let other = store.queue("work", "{}", 1).unwrap();
+        store.claim(Some(lost), 7, 100, 1).unwrap().unwrap();
+
+        let wrote = store
+            .change(lost, &mut |row| {
+                assert_eq!(row.unwrap().lease_until, Some(100));
+                Ok(Change::Cancel {
+                    answer: "\"cancelled\"".to_owned(),
+                    ended: 200,
+                })
+            })
+            .unwrap();
+        assert!(wrote);
+
+        let rows = store.rows(None).unwrap();
+        let held = |id| {
+            let row = rows.iter().find(|row| row.id == id).unwrap();
+            (
+                row.status.status.as_str(),
+                row.answer.as_deref(),
+                row.ended,
+                row.runner,
+                row.status.lease_until,
+            )
+        };
+        assert_eq!(
+            held(lost),
+            ("cancelled", Some("\"cancelled\""), Some(200), None, None)
+        );
+        assert_eq!(held(other), ("queued", None, None, None, None));
+    }
 }
