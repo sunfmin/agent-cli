@@ -219,6 +219,53 @@ fn export_answers_other_kinds_of_value_and_no_row_of_a_dry_run() {
     );
 }
 
+/// What a caller names a cluster decides neither whether it starts nor what
+/// it shares: two of one process, of one name longer than a socket's path
+/// leaves room for, both answer, each from a directory of its own that holds
+/// the name.
+#[test]
+fn two_clusters_of_one_long_name_both_answer_each_from_its_own_directory() {
+    let name = "n".repeat(60);
+    let clusters = [cluster::start(&name), cluster::start(&name)];
+    assert_ne!(clusters[0].dir, clusters[1].dir);
+    for cluster in &clusters {
+        let data: String = postgres::Client::connect(&cluster.url(), postgres::NoTls)
+            .and_then(|mut client| client.query_one("SHOW data_directory", &[]))
+            .unwrap()
+            .get(0);
+        assert_eq!(Path::new(&data), cluster.dir.join("data"));
+        assert_eq!(
+            std::fs::read_to_string(cluster.dir.join("name")).unwrap(),
+            name
+        );
+    }
+}
+
+/// Where the temp dir alone leaves a socket's path no room, the start fails
+/// before any Postgres runs, naming the path, its length and the limit.
+#[test]
+fn a_temp_dir_too_long_for_a_socket_is_refused_before_postgres_runs() {
+    let base = std::env::temp_dir().join(format!("acr-long-{}", std::process::id()));
+    let temp = base.join("t".repeat(120));
+    std::fs::create_dir_all(&temp).unwrap();
+    let child = as_child_in("start", "")
+        .env("TMPDIR", &temp)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let dir = temp.join(format!("acr-pg-{}-0", child.id()));
+    let output = child.wait_with_output().unwrap();
+    let data = dir.join("data").exists();
+    let _ = std::fs::remove_dir_all(&base);
+    assert!(!output.status.success(), "{output:?}");
+    let said = String::from_utf8_lossy(&output.stderr);
+    let socket = dir.join("s/.s.PGSQL.5432").display().to_string();
+    let limit = if cfg!(target_os = "linux") { 107 } else { 103 };
+    let refused = format!("{socket} is {} bytes, over the {limit}", socket.len());
+    assert!(said.contains(&refused), "no `{refused}` in: {said}");
+    assert!(!data, "initdb ran");
+}
+
 /// The steps of the store [`child`] opens.
 const CHILD_STEPS: [&str; 2] = ["CREATE TABLE ran (step int)", "INSERT INTO ran VALUES (2)"];
 
@@ -228,17 +275,23 @@ const WRITTEN: i64 = 100;
 /// This test binary again, running [`as_child`] in `mode` on store `url`:
 /// another process, as a tool's other servers are.
 fn child(mode: &str, url: &str) -> Child {
-    Command::new(std::env::current_exe().unwrap())
+    as_child_in(mode, url).spawn().unwrap()
+}
+
+/// The command [`child`] spawns, for one with an environment of its own.
+fn as_child_in(mode: &str, url: &str) -> Command {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
         .args(["--exact", "as_child", "--ignored", "--nocapture", "--quiet"])
         .env("ACR_PG_MODE", mode)
         .env("ACR_PG_URL", url)
         .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap()
+        .stdout(Stdio::piped());
+    command
 }
 
-/// What [`child`] runs: `open` opens the store; `write` writes [`WRITTEN`]
+/// What [`child`] runs: `start` starts a cluster, on no store; `open` opens
+/// the store; `write` writes [`WRITTEN`]
 /// rows in one transaction, says `half` on stdout halfway and waits for a
 /// line on stdin before the rest and the commit.
 #[test]
@@ -247,6 +300,10 @@ fn as_child() {
     let (Ok(mode), Ok(url)) = (std::env::var("ACR_PG_MODE"), std::env::var("ACR_PG_URL")) else {
         return;
     };
+    if mode == "start" {
+        cluster::start("child");
+        return;
+    }
     let mut store = open(&url, &CHILD_STEPS).unwrap();
     if mode != "write" {
         return;
