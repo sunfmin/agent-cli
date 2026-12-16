@@ -10,8 +10,9 @@ use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 use agent_cli_runtime::operator::{TOKEN_HEADER, headers, headers_from};
 
 /// A stand-in `optokens` that answers `get shop-project --field
-/// SHOP_OPERATOR_TOKEN` with a token, and fails every other call, as the
-/// real one does for a profile or field it lacks.
+/// SHOP_OPERATOR_TOKEN` and `get till --field TILL_OPERATOR_TOKEN` each with
+/// a token, and fails every other call, as the real one does for a profile
+/// or field it lacks.
 fn stand_in() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("agent-cli-optokens-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -19,8 +20,11 @@ fn stand_in() -> PathBuf {
     std::fs::write(
         &script,
         "#!/bin/sh\n\
-         [ \"$*\" = 'get shop-project --field SHOP_OPERATOR_TOKEN' ] || exit 1\n\
-         printf op_from_project\n",
+         case \"$*\" in\n\
+         'get shop-project --field SHOP_OPERATOR_TOKEN') printf op_from_project ;;\n\
+         'get till --field TILL_OPERATOR_TOKEN') printf op_from_till ;;\n\
+         *) exit 1 ;;\n\
+         esac\n",
     )
     .unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -37,6 +41,7 @@ fn the_credential_is_read_from_the_profile_the_tool_names() {
         std::env::set_var("PATH", format!("{}:{path}", dir.display()));
         for said in ["OPERATOR_TOKEN", "AI_SESSION", "AI_MODEL"] {
             std::env::remove_var(format!("SHOP_{said}"));
+            std::env::remove_var(format!("TILL_{said}"));
         }
     }
     let token = |headers: Vec<(&'static str, String)>| {
@@ -50,8 +55,10 @@ fn the_credential_is_read_from_the_profile_the_tool_names() {
         token(headers_from("shop", "shop-project")).as_deref(),
         Some("op_from_project")
     );
-    // Unnamed, the profile is the tool's name, which has none: with no
-    // credential anywhere, and no AI session or model, no header is sent.
+    // Unnamed, the profile is the tool's name.
+    assert_eq!(token(headers("till")).as_deref(), Some("op_from_till"));
+    // A tool with no such profile: with no credential anywhere, and no AI
+    // session or model, no header is sent.
     assert_eq!(headers("shop"), []);
     // The variable, when set, comes before any profile.
     unsafe { std::env::set_var("SHOP_OPERATOR_TOKEN", "op_from_env") };

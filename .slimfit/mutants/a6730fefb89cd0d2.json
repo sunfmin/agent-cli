@@ -1,0 +1,44 @@
+{
+  "tree": "8caf51eed65b48d40a555af9c3363bab6675b05d+584b176bb1a70e63",
+  "picker": "codex:01a27f8e-673f-7923-a59a-ad8354f15a3c:default",
+  "author": "claude-code:49c1494d-9c1b-51b7-8118-c1425a54a40d:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime/src/operator.rs:362:5: replace headers -> Vec<(&'static str, String)> with vec![]",
+        "why": "The retained test expects the default-profile wrapper to return no headers and exercises successful profile lookup through headers_from, so it may miss a wrapper that always returns empty.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/drift/changes.rs:36:5: replace drifts -> Vec<Drift> with vec![]",
+        "why": "The merged test checks clean trees through doctor and the missing append through unlogged, so it can pass even if doctor suppresses every Changes finding.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/align.rs:326:9: delete field flux from struct Pins expression in pinned",
+        "why": "The merged stale-hash case varies the agent-cli pin only, so it may miss an upgrade that loses the historical Flux pin when reconstructing the older root.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-skeleton/src/lib.rs:322:9: replace <impl History for Lacking>::changes -> Vec<String> with vec![\"xyzzy\".into()]",
+        "why": "The merged no-history case checks that seeds produce no ownership finding, which may still hold if missing history supplies a revision that resolves to no template.",
+        "outcome": "survived",
+        "first_outcome": "survived"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/agent-cli-runtime/tests/operators.rs:605: a_client_with_no_credential_anywhere_sends_none",
+      "crates/agent-cli-skeleton/src/align.rs:1367: a_seed_the_skeleton_changed_is_a_finding_with_its_diff_never_written",
+      "crates/agent-cli-skeleton/src/align.rs:1936: the_skeleton_s_manifest_at_older_pins_under_a_stale_hash_is_upgraded",
+      "crates/agent-cli-skeleton/src/drift.rs:2461: the_skeleton_new_writes_keeps_the_state_handle_and_crates_rules",
+      "crates/agent-cli-skeleton/src/drift.rs:3622: the_skeleton_s_writes_append_their_changes_and_one_that_drops_the_call_is_drift",
+      "crates/agent-cli-skeleton/src/lib.rs:1176: only_a_tool_with_serve_or_a_store_has_schemars"
+    ]
+  },
+  "added_lines": 0
+}

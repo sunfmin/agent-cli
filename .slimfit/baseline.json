@@ -2,15 +2,23 @@
   "suites": {
     "rust": {
       "prod_lines": 16164,
-      "test_lines": 19732,
+      "test_lines": 19737,
       "tests": 429,
       "failures": 0,
       "test_seconds": 1.341,
-      "covered_lines": 10054,
+      "covered_lines": 10056,
       "uncovered_lines": 27
     }
   },
-  "loosened": [],
+  "loosened": [
+    {
+      "suite": "rust",
+      "metric": "survived_mutants",
+      "from": 0.0,
+      "to": 1.0,
+      "reason": "<Lacking as History>::changes answering [\"xyzzy\"] is equivalent: its one reader, skeleton_template, keeps only a commit whose VERSION_FILE read gives, and Lacking::read gives none for every commit, so both answer None"
+    }
+  ],
   "kept": [
     {
       "suite": "rust",
@@ -674,8 +682,8 @@
   ],
   "measured": {
     "rust": {
-      "uncovered_lines": 245,
-      "test_seconds": 62.611
+      "uncovered_lines": 243,
+      "test_seconds": 62.299
     }
   }
 }
