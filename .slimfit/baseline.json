@@ -568,6 +568,14 @@
       "commits_90d": 6,
       "commits_total": 6,
       "reason": "Deep enough: Jobs (new, postgres, submit, answer) and Steps are the whole interface; leases, beats, replay of checkpoints, cancel and resume sit behind it over the Queue seam, with sqlite.rs and postgres.rs as its two adapters, and the decisions in the pure crate. Five commits in 90 days were features (Postgres jobs, changes), not a shallow split"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/stream.rs",
+      "prod_lines": 299,
+      "commits_90d": 8,
+      "commits_total": 8,
+      "reason": "Deep: Events (to, emit), here, call and call_with, behind which sit the NDJSON contract (an event a line, the answer last, the exit code from it, a reader that closed ends it quietly) and, with serve, a full-duplex HTTP/1.1 client ureq cannot be, beside the server's half of the same body. The client's lenient reading of an answer's head and serve/http.rs's strict one of a request's share a loop of header lines and no rule, so one reader of both would take a flag per rule. Its churn was the feature's arrival, then one change each for sessions, operators, jobs' events and the linger."
     }
   ],
   "kept_spans": [
