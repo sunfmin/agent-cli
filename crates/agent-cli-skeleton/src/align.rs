@@ -654,7 +654,7 @@ fn owned(
         fix.push_str("; then run `agent-cli upgrade`: a Cargo.toml still the skeleton's gives only the dependencies a member takes");
     }
     if add.is_none() {
-        fix.push_str(&format!("; where the file took it in its own words, record that in agent-cli.toml: `[[taken]]` with `file = \"{}\"` and `skeleton = {VERSION}`", file.path));
+        fix.push_str(&format!("; where the file took it but does not hold it as `diff` writes it, applied by hand beside context of its own or in its own words, record that in agent-cli.toml: `[[taken]]` with `file = \"{}\"` and `skeleton = {VERSION}`", file.path));
     }
     Owned::Lacks(Finding { finding, fix, diff }, holds.is_some())
 }
@@ -1710,11 +1710,11 @@ mod tests {
     }
 
     /// agent-cli's history at one commit: the templates this binary embeds,
-    /// but `packaging/release.sh`, as the older skeleton wrote it without
-    /// the line `.1`.
-    struct ReleaseWithout(String, &'static str);
+    /// but the one at `.1`, as the older skeleton wrote it without the line
+    /// `.2`.
+    struct Without(String, &'static str, &'static str);
 
-    impl History for ReleaseWithout {
+    impl History for Without {
         fn read(&self, commit: &str, path: &str) -> Option<String> {
             if commit != self.0 {
                 return None;
@@ -1725,10 +1725,10 @@ mod tests {
             let (_, template, text, _) = crate::TEMPLATES
                 .iter()
                 .find(|(_, template, ..)| *template == path)?;
-            match *template {
-                "packaging/release.sh" => Some(text.replacen(self.1, "", 1)),
-                _ => Some(String::from(*text)),
+            if *template == self.1 {
+                return Some(text.replacen(self.2, "", 1));
             }
+            Some(String::from(*text))
         }
 
         fn changes(&self, commit: &str, _: &str) -> Vec<String> {
@@ -1756,7 +1756,7 @@ mod tests {
         )
         .unwrap();
         let line = "#                             the desc and the skill are as vet says; then\n";
-        let history = ReleaseWithout(pins.agent_cli.clone(), line);
+        let history = Without(pins.agent_cli.clone(), "packaging/release.sh", line);
         let (now, before) = (crate::VERSION, crate::VERSION - 1);
         let release = "packaging/release.sh";
         let applied = made.files.iter().find(|f| f.path == release).unwrap();
@@ -1820,6 +1820,76 @@ mod tests {
         let own = files.iter_mut().find(|f| f.path == release).unwrap();
         own.contents = applied;
         assert_eq!(untaken(&files), []);
+    }
+
+    /// A released tool at an older skeleton whose `factorium.toml` is its
+    /// own, the line above `[cut]` its own words: lacking the line this
+    /// skeleton adds to `[cut]`, or holding it verbatim beside that other
+    /// context, `upgrade` and `doctor` answer a finding whose fix says to
+    /// record a change applied by hand there in `[[taken]]`; recorded,
+    /// neither does.
+    #[test]
+    fn a_change_applied_beside_other_context_is_a_finding_saying_to_record_it() {
+        let pins = Pins::current();
+        let made = plan(
+            crate::DEMO,
+            &[],
+            true,
+            "demo",
+            Target::Missing,
+            &Home::Own,
+            &pins,
+        )
+        .unwrap();
+        let wait = "wait = \"packaging/release.sh publish $FACTORIUM_VERSION\"\n";
+        let template = "crates/agent-cli-skeleton/templates/factorium.toml";
+        let history = Without(pins.agent_cli.clone(), template, wait);
+        let (now, before) = (crate::VERSION, crate::VERSION - 1);
+        let whole = made.files.iter().find(|f| f.path == "factorium.toml");
+        let whole = generated::state(&whole.unwrap().contents).1;
+        let applied = whole.replacen("\n[cut]\n", "\n# The tool's own words.\n[cut]\n", 1);
+        assert_ne!(applied, whole);
+        let lacking = applied.replacen(wait, "", 1);
+        assert_ne!(lacking, applied);
+        let entry = format!("[[taken]]\nfile = \"factorium.toml\"\nskeleton = {now}\n");
+        // The fixes `upgrade` and `doctor` answer for the file holding `own`.
+        let fixes = |own: &str, entry: &str| -> Vec<String> {
+            let mut files = made.files.clone();
+            for file in &mut files {
+                match file.path.as_str() {
+                    "factorium.toml" => file.contents = String::from(own),
+                    "agent-cli.toml" => {
+                        let (is, was) = (
+                            format!("skeleton = {now}\n"),
+                            format!("skeleton = {before}\n"),
+                        );
+                        file.contents = format!("{}\n{entry}", file.contents.replace(&is, &was));
+                    }
+                    _ => {}
+                }
+            }
+            let upgraded = align(&Written(&files), None, &pins, &history).unwrap();
+            let upgrade = (upgraded.findings.into_iter())
+                .filter(|f| f.finding.starts_with("factorium.toml is the tool's own"))
+                .map(|f| f.fix);
+            let doctor = drift::doctor(&Written(&files), &pins, &history)
+                .into_iter()
+                .filter(|d| d.rule == drift::Rule::Untaken)
+                .map(|d| d.fix);
+            upgrade.chain(doctor).collect()
+        };
+        for own in [&lacking, &applied] {
+            let found = fixes(own, "");
+            assert_eq!(found.len(), 2, "{found:?}");
+            for fix in found {
+                assert!(
+                    fix.contains("by hand beside context of its own")
+                        && fix.contains("`[[taken]]` with `file = \"factorium.toml\"`"),
+                    "{fix}"
+                );
+            }
+        }
+        assert_eq!(fixes(&applied, &entry), [] as [String; 0]);
     }
 
     /// A tool made at `pins`, its root Cargo.toml under a header whose hash
