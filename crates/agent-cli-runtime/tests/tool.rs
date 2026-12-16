@@ -10,7 +10,7 @@ mod cluster;
 mod stop;
 
 use std::{
-    io::{BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     net::TcpListener,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -19,7 +19,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use agent_cli_runtime::{CANCEL_IRREVERSIBLE, REFUSED, Refusal, TIMED_OUT, serve::call};
+use agent_cli_runtime::{
+    CANCEL_IRREVERSIBLE, REFUSED, Refusal, Refused, TIMED_OUT, serve::call, stream,
+};
 use cluster::Cluster;
 use serde_json::{Value, json};
 
@@ -410,22 +412,42 @@ fn a_client_refuses_a_server_it_cannot_reach_or_read() {
     assert_eq!(code, REFUSED);
     assert_eq!(answer["faults"][0]["code"], "unreachable");
 
-    // A server that is not this tool's.
+    // A server that is not this tool's, sent a command, then a stream.
     let other = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", other.local_addr().unwrap());
     thread::spawn(move || {
-        let (mut stream, _) = other.accept().unwrap();
-        let mut request = [0; 1024];
-        let _ = stream.read(&mut request).unwrap();
-        stream
-            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello")
-            .unwrap();
+        for _ in 0..2 {
+            let (mut stream, _) = other.accept().unwrap();
+            let mut request = [0; 1024];
+            let _ = stream.read(&mut request).unwrap();
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+                )
+                .unwrap();
+        }
     });
     let request = json!({"command": "note_list"});
     let refusal = call::<_, Value>(&url, "/note/list", &request).unwrap_err();
     assert!(
         matches!(refusal, Refusal::BadAnswer { status: 200, .. }),
         "{refusal:?}"
+    );
+    // A stream prints what came, then the refusal as its answer, which says
+    // what was read in an answer's place.
+    let mut printed = Vec::new();
+    let request = json!({"command": "note_count"});
+    let code = stream::call::<_, Refused>(&url, "/note/count", &request, io::empty(), &mut printed);
+    assert_eq!(code, REFUSED);
+    let printed = String::from_utf8(printed).unwrap();
+    let (came, answer) = printed.split_once('\n').unwrap();
+    assert_eq!(came, "hello");
+    let refused: Refused = serde_json::from_str(answer).unwrap();
+    assert_eq!(refused.faults[0].code, "bad_answer");
+    assert!(
+        refused.error.contains("HTTP 200") && refused.error.ends_with(": hello"),
+        "{}",
+        refused.error
     );
 }
 
