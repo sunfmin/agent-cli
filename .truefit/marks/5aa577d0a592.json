@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/agent-cli/src/lib.rs was changed by 6 fixes in 180 days, and no registered promise's check covers it",
+  "why": "The fixes changed lib.rs only in the help of upgrade and doctor and the constants it names, the sentences that state what align.rs and drift.rs gained (#105, #197, #226, #227, #255, #268). The help is checked by the_skill_is_what_the_binary_writes and the behaviour by those modules' unit tests and binary.rs's (tests, whose code truefit cannot see)."
+}
