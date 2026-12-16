@@ -1,4 +1,4 @@
-use agent_help::Help;
+use agent_help_derive::Help;
 
 /// A struct has no variants to carry help.
 #[derive(Help)]

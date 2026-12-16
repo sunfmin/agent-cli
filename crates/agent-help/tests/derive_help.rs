@@ -113,11 +113,6 @@ fn help_attribute_takes_an_included_file() {
     assert_eq!(FromFile::ENTRIES[0].markdown, "Read from a file.\n");
 }
 
-#[test]
-fn compile_errors() {
-    trybuild::TestCases::new().compile_fail("tests/compile_fail/*.rs");
-}
-
 /// A table generic over what a variant holds.
 #[derive(Help)]
 #[allow(dead_code)]

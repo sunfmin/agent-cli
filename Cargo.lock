@@ -80,7 +80,6 @@ dependencies = [
  "flux-core",
  "flux-rs",
  "serde_json",
- "trybuild",
 ]
 
 [[package]]
@@ -91,6 +90,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+ "trybuild",
 ]
 
 [[package]]
