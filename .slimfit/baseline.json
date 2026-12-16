@@ -440,6 +440,12 @@
       "test": "agent-cli::binary::new_names_the_tools_slimfit_s_doctor_finds_missing",
       "hash": "ced314aaa390d1ab",
       "reason": "asserts what slimfit's doctor finds missing is named where slimfit is installed; its other asserts slimfit itself is named where it is not: one host cannot be both"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::postgres::a_cluster_left_by_a_dead_process_is_stopped_by_the_next_start",
+      "hash": "18a139fdd616114e",
+      "reason": "asserts the next start stops and removes the cluster of a dead test process; its other asserts a killed write leaves no row, and only starts a cluster of its own"
     }
   ],
   "kept_files": [
