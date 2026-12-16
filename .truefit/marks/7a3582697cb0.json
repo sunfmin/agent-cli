@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/agent-cli-skeleton/src/crates.rs was changed by 3 fixes in 180 days, and no registered promise's check covers it",
+  "why": "The fixes keep three readings of a tool's manifests: which dependencies a member takes from the workspace (#197), which of several binary crates is the tool's, one answer for every rule (#244), and a hand-made tool's sentence read from that crate's description (#249). Each is a pure function of the manifests, checked through doctor and upgrade by drift.rs's and align.rs's unit tests (tests, whose code truefit cannot see)."
+}
