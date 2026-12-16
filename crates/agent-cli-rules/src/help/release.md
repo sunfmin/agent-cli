@@ -23,6 +23,8 @@ A release is a pushed version tag: `packaging/release.sh` builds all five platfo
 
 A cut is two modes of `packaging/release.sh`, run one after the other in one tree: `prepare <vX.Y.Z>`, steps 1 to 3 below, is all that uses the host; `publish <vX.Y.Z>`, steps 4 to 7, builds nothing and waits for the tap. `agent-cli new` writes them; a tool whose `release.sh` is its own writes two modes that do the same, leaving out Linux, Windows and Scoop where it releases macOS alone. `cut <vX.Y.Z>` runs both, for a release by hand and for a `factorium.toml` from before the two.
 
+The split is asked only of a cut that waits for a run on GitHub, the tap's or any other. A cut that dispatches no run and waits for none, as one that uploads its archives and pushes its formula itself, stays one mode, `cut`, run as `[cut]`'s step with no `wait`: it has no wait to move off the heavy queue. Once it waits for a run, it splits.
+
 To give a tool its first `cut`, or a `release.sh` of its own a mode it lacks, take the code from the skeleton this agent-cli holds, not from a repository of agent-cli or of a sibling: write one in a scratch directory ("To read the skeleton" in `agent-cli new --help`), where `packaging/release.sh` is agent-cli's own, its modes the arms of the `case` at its end, and `factorium.toml` holds `[gate]`, `[cut]` and `[idle]` as a released tool has them.
 
 To change a `release.sh` headed as the skeleton's, delete the header line first: the file is then the tool's own, `agent-cli upgrade` never writes it again and answers what the skeleton changes in it as a finding. Edited under the line, it is a finding of `agent-cli doctor`, `edited` ([alignment](help:alignment)). A change every tool needs is agent-cli's: file it there, and keep the header.
@@ -34,7 +36,7 @@ steps = ["packaging/release.sh prepare $FACTORIUM_VERSION"]
 wait = "packaging/release.sh publish $FACTORIUM_VERSION"
 ```
 
-A step holds the host's heavy queue and is ended by its hold bound, so a cut that waits for GitHub in one holds up everything queued behind it and may be ended before its own limit; `wait` is in no queue, and only its limit ends it. A factorium from before the key refuses the whole `factorium.toml`: write `wait` once `factorium help factorium-toml` names it on every host that cuts the tool. To move a tool there: one whose `release.sh` is headed as the skeleton's has the modes from `agent-cli upgrade`, which answers the two lines above as the `diff` of its `factorium.toml`; one whose `release.sh` is its own splits its `cut` first. `[cut]`'s keys, where the version comes from and who tags it are in `factorium help factorium-toml`.
+A step holds the host's heavy queue and is ended by its hold bound, so a cut that waits for GitHub in one holds up everything queued behind it and may be ended before its own limit; `wait` is in no queue, and only its limit ends it. A factorium from before the key refuses the whole `factorium.toml`: write `wait` once `factorium help factorium-toml` names it on every host that cuts the tool. To move a tool there: one whose `release.sh` is headed as the skeleton's has the modes from `agent-cli upgrade`, which answers the two lines above as the `diff` of its `factorium.toml`; one whose `release.sh` is its own, and whose cut waits for a run, splits its `cut` first. `[cut]`'s keys, where the version comes from and who tags it are in `factorium help factorium-toml`.
 
 In order, the first failure ending the cut:
 
