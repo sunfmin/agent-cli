@@ -290,6 +290,96 @@
       "test": "agent-cli-runtime::multipart::tests::a_part_past_its_limit_is_refused_before_the_rest_is_read",
       "hash": "a2235c21c26db6ee",
       "reason": "Not redundant: it asserts each file and the sum at their limits are taken and a byte more refused, also on an endless body; the malformed-body test asserts the messages of bodies that are not the command's, never a limit: a merge would hide which failed"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::doctor_and_next_answer_an_own_file_lacking_a_newer_skeleton_s_change",
+      "hash": "6aba19df30c7fdc1",
+      "reason": "asserts doctor's untaken finding and next's drift-untaken task for an own release.sh, none without the older template, none once recorded or applied; its other asserts only the words of two fixes, on factorium.toml"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::upgrade_answers_each_file_doctor_calls_edited",
+      "hash": "bab99bc120c299b3",
+      "reason": "asserts upgrade and doctor agree on every edited file: a root pinned by hand whose older template history lacks or misplaces, and a gate edited at this skeleton; its other edits a file under a pre-24 header, and reads no history"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::the_skeleton_s_root_gives_only_what_a_member_takes",
+      "hash": "ec6f5dddef5747f0",
+      "reason": "asserts the root drops a dependency no member takes, at any pin, and gives it back once taken; its other asserts add's diff and fix on a core manifest of the tool's own"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_change_applied_beside_other_context_is_a_finding_saying_to_record_it",
+      "hash": "ec71039aa85996ce",
+      "reason": "asserts upgrade's and doctor's fix say to record a line applied by hand beside other context, lacking or held; its other takes a seed's change in other words, a file doctor never names"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::the_old_header_is_rewritten_while_its_hash_holds",
+      "hash": "3da820a4ad54ab9f",
+      "reason": "asserts files under the header of skeletons before 24 are stale and rewritten in today's, an edited one left, an unheaded one never written; its other asserts one finding on a gate of the tool's own"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_workspace_dependency_the_tool_s_own_root_lacks_is_a_finding_naming_its_line",
+      "hash": "6623103d243593d9",
+      "reason": "asserts the workspace_dependency finding and the line its fix gives, from upgrade and doctor, gone once the root has it; its other asserts no desc is asked"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_dependency_the_skeleton_s_manifest_drops_that_an_own_source_uses_is_a_finding",
+      "hash": "35f5fbf442ee46ac",
+      "reason": "asserts the dropped_dependency finding, fix and files, from upgrade and doctor, gone once the source uses it no more; its other asserts no desc is asked"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_diff_that_takes_from_the_workspace_is_followed_by_upgrade",
+      "hash": "f51d997a566443cc",
+      "reason": "asserts add's fix says to run upgrade only where its diff takes a new workspace dependency; its other asserts whose file an unheaded gate is"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_seed_that_took_the_diff_in_its_own_words_is_no_finding_once_recorded_taken",
+      "hash": "ce1e5e0aa226a566",
+      "reason": "asserts which [[taken]] records clear a seed's finding and which do not, and that the record keeps them; its other records nothing taken"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_raise_that_changes_nothing_the_tool_has_is_no_finding_and_no_write",
+      "hash": "50c68797911c634f",
+      "reason": "asserts a tool at the skeleton before, whose files differ only in the header's number, is left as it is, its record too; its other is at this skeleton under a stale hash"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::an_own_file_of_an_older_skeleton_is_a_finding_only_where_this_one_changes_it",
+      "hash": "900ba6e8efbcd348",
+      "reason": "asserts the diff of a root manifest of the tool's own against the older template, and a finding without a diff where there is no template; its other asserts a seed's, which without a template is no finding"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_current_skeleton_s_file_without_its_header_is_the_tool_s_own",
+      "hash": "3ebf462c3706ec50",
+      "reason": "asserts an unheaded gate is never written, and add postgres gives its sections' diff; its other asserts no desc is asked"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::upgrade_names_a_missing_desc_and_never_blanks_the_description",
+      "hash": "4703f47b73e158e6",
+      "reason": "asserts the missing desc's finding and fix, no blank description written or offered, and the desc written once recorded; its other asserts a refusal, before any file is read"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::new_writes_the_desc_and_the_skill_s_when_and_upgrade_keeps_them",
+      "hash": "7b207c4ea492c092",
+      "reason": "asserts new writes --desc and --when where they belong and upgrade leaves the copy; its other asserts a stale hash on the root, and reads neither sentence"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::upgrade_asks_no_desc_of_a_tool_whose_binary_manifest_is_its_own",
+      "hash": "75f793384ae4adb9",
+      "reason": "asserts no desc is asked of a tool whose binary manifest is its own; its other asserts a refusal, before any file is read"
     }
   ],
   "kept_files": [
