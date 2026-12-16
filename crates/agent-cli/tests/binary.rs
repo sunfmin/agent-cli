@@ -18,7 +18,7 @@ fn run_in(cwd: &Path, args: &[&str]) -> (String, i32) {
 /// first on its PATH (truefit.toml's `[contract]` holds them to the real
 /// ones); git is the real one. Cargo's home is none, so no clone of
 /// agent-cli this machine holds answers an older skeleton's templates, but
-/// one `env` names.
+/// one `env` names: its `CARGO_HOME`, or that of its `HOME`.
 fn run_with(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> (String, i32) {
     let standins = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/standins");
     let path = format!(
@@ -26,11 +26,14 @@ fn run_with(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> (String, i32) {
         standins.display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_agent-cli"))
-        .args(args)
-        .current_dir(cwd)
-        .env("PATH", path)
-        .env("CARGO_HOME", "/nonexistent")
+    let mut command = Command::new(env!("CARGO_BIN_EXE_agent-cli"));
+    command.args(args).current_dir(cwd).env("PATH", path);
+    if env.iter().any(|(name, _)| *name == "HOME") {
+        command.env_remove("CARGO_HOME");
+    } else {
+        command.env("CARGO_HOME", "/nonexistent");
+    }
+    let output = command
         .envs(env.iter().copied())
         .output()
         .expect("agent-cli runs");
@@ -1574,7 +1577,8 @@ fn without_compilers(text: &str, from: &str, to: &str) -> String {
 #[test]
 fn upgrade_answers_a_seed_s_diff_where_the_skeleton_changed_it() {
     let dir = scratch("older-seed");
-    let cargo = scratch("older-seed-cargo");
+    // With no `CARGO_HOME`, cargo's home is `.cargo` in the user's.
+    let home = scratch("older-seed-home");
     let at = dir.to_str().unwrap();
     run_json(&["new", "demo", "--desc", DESC, "--when", WHEN, "--dir", at]);
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -1590,7 +1594,7 @@ fn upgrade_answers_a_seed_s_diff_where_the_skeleton_changed_it() {
         fs::write(work.join(&path), text).unwrap();
     }
     older_skeleton(&work);
-    let clone = cargo.join("git/db/agent-cli-0123456789abcdef");
+    let clone = home.join(".cargo/git/db/agent-cli-0123456789abcdef");
     fs::create_dir_all(&clone).unwrap();
     git(&clone, &["init", "--quiet", "--bare"]);
     let tree = format!("--work-tree={}", work.display());
@@ -1621,7 +1625,7 @@ fn upgrade_answers_a_seed_s_diff_where_the_skeleton_changed_it() {
     let (answer, code) = json(run_with(
         Path::new("."),
         &["upgrade", "--dir", at, "--dry-run"],
-        &[("CARGO_HOME", cargo.to_str().unwrap())],
+        &[("HOME", home.to_str().unwrap())],
     ));
     assert_eq!(code, 0, "{answer}");
     let written: Vec<&str> = answer["written"]
@@ -1676,7 +1680,7 @@ fn upgrade_answers_a_seed_s_diff_where_the_skeleton_changed_it() {
     std::io::Write::write_all(&mut apply.stdin.take().unwrap(), diff.as_bytes()).unwrap();
     assert!(apply.wait().unwrap().success(), "{answer}");
     assert_eq!(fs::read_to_string(&workflow).unwrap(), now);
-    for scratch in [&dir, &cargo, &work] {
+    for scratch in [&dir, &home, &work] {
         fs::remove_dir_all(scratch).unwrap();
     }
 }

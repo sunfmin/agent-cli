@@ -2456,9 +2456,11 @@ mod tests {
 
     /// What `new` writes, on every store and with each set of capabilities,
     /// keeps the rules `state` (its writes answer `undo` and take
-    /// `--dry-run`), `handle` and `crates`.
+    /// `--dry-run`), `handle`, `crates` and `changes` (each write of a store
+    /// appends its change). One that drops that call is drift naming its file
+    /// and function.
     #[test]
-    fn the_skeleton_new_writes_keeps_the_state_handle_and_crates_rules() {
+    fn the_skeleton_new_writes_keeps_its_rules_and_a_write_without_its_change_is_drift() {
         for with in [
             &[][..],
             &["db"],
@@ -2485,10 +2487,29 @@ mod tests {
             )
             .unwrap();
             let drifts = doctor(&Written(&made.files), &Pins::current(), &Lacking);
-            for rule in [Rule::State, Rule::Handle, Rule::Crates] {
+            for rule in [Rule::State, Rule::Handle, Rule::Crates, Rule::Changes] {
                 let broken: Vec<_> = drifts.iter().filter(|drift| drift.rule == rule).collect();
                 assert!(broken.is_empty(), "{rule:?}, {with:?}: {broken:?}");
             }
+            if with.is_empty() {
+                continue;
+            }
+            let service = "crates/demo-service/src/lib.rs";
+            let mut files = made.files;
+            let file = files.iter_mut().find(|f| f.path == service).unwrap();
+            let call =
+                "        transaction.append(&[Edit::of(Entry::KIND, id, Some(&entry), None)?])?;\n";
+            assert!(file.contents.contains(call), "{with:?}");
+            file.contents = file.contents.replace(call, "");
+            let found = unlogged(&files);
+            assert_eq!(found.len(), 1, "{with:?}: {found:?}");
+            assert!(
+                found[0].0.starts_with(&format!("{service}:"))
+                    && found[0].0.ends_with(
+                        "`remove` commits a transaction of the store and appends no change"
+                    ),
+                "{with:?}: {found:?}"
+            );
         }
     }
 
@@ -3613,42 +3634,6 @@ mod tests {
             files.push(("crates/tool/src/command.rs", MOUNTED));
             files.push(("agent-cli.toml", stored));
             assert_eq!(unlogged(&tree(&files)).len(), 1, "{write}");
-        }
-    }
-
-    /// The skeleton's writes, on each store, append their changes; a sample
-    /// that drops one call is drift naming its file and function.
-    #[test]
-    fn the_skeleton_s_writes_append_their_changes_and_one_that_drops_the_call_is_drift() {
-        for with in [&["db"][..], &["db", "jobs"], &["postgres", "jobs"]] {
-            let with: Vec<String> = with.iter().map(|w| String::from(*w)).collect();
-            let made = plan(
-                crate::DEMO,
-                &with,
-                false,
-                "demo",
-                Target::Missing,
-                &Home::Own,
-                &Pins::current(),
-            )
-            .unwrap();
-            assert_eq!(unlogged(&made.files), [], "{with:?}");
-            let service = "crates/demo-service/src/lib.rs";
-            let mut files = made.files;
-            let file = files.iter_mut().find(|f| f.path == service).unwrap();
-            let call =
-                "        transaction.append(&[Edit::of(Entry::KIND, id, Some(&entry), None)?])?;\n";
-            assert!(file.contents.contains(call), "{with:?}");
-            file.contents = file.contents.replace(call, "");
-            let found = unlogged(&files);
-            assert_eq!(found.len(), 1, "{with:?}: {found:?}");
-            assert!(
-                found[0].0.starts_with(&format!("{service}:"))
-                    && found[0].0.ends_with(
-                        "`remove` commits a transaction of the store and appends no change"
-                    ),
-                "{found:?}"
-            );
         }
     }
 }

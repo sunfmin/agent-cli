@@ -1169,45 +1169,33 @@ mod tests {
     }
 
     /// Only `help openapi` and a store's changes read a JSON Schema, the
-    /// changes for the personal marks they mask by: a tool with neither
-    /// serve nor a store has no schemars in any crate, so it builds none for
-    /// nothing; one with either derives it on its types.
-    #[test]
-    fn only_a_tool_with_serve_or_a_store_has_schemars() {
-        let tool = Name::parse("demo", "", None).unwrap();
-        let pins = Pins::current();
-        for chosen in choices() {
-            let schema = chosen
-                .iter()
-                .any(|(name, _)| matches!(*name, "serve" | "db" | "postgres"));
-            let shape = Shape {
-                release: false,
-                in_repo: false,
-                cluster: false,
-            };
-            let files = files(&tool, &chosen, shape, &pins);
-            for file in files
-                .iter()
-                .filter(|f| f.path.ends_with(".toml") || f.path.ends_with(".rs"))
-            {
-                if !schema {
-                    assert!(
-                        !file.contents.contains("schemars"),
-                        "{} with {chosen:?}",
-                        file.path
-                    );
-                }
-            }
-            let core = files
-                .iter()
-                .find(|f| f.path == "crates/demo-core/src/lib.rs")
-                .unwrap();
-            assert_eq!(
-                core.contents.contains("derive(schemars::JsonSchema)"),
-                schema,
-                "{chosen:?}"
+    /// changes for the personal marks they mask by: `files`, a tool's with
+    /// `chosen`, hold no schemars in any crate when it has neither serve nor a
+    /// store, so it builds none for nothing; one with either derives it on its
+    /// types.
+    fn schemars_only_where_read(chosen: &[Capability], files: &[crate::File]) {
+        let schema = chosen
+            .iter()
+            .any(|(name, _)| matches!(*name, "serve" | "db" | "postgres"));
+        for file in files
+            .iter()
+            .filter(|f| !schema && (f.path.ends_with(".toml") || f.path.ends_with(".rs")))
+        {
+            assert!(
+                !file.contents.contains("schemars"),
+                "{} with {chosen:?}",
+                file.path
             );
         }
+        let core = files
+            .iter()
+            .find(|f| f.path == "crates/demo-core/src/lib.rs")
+            .unwrap();
+        assert_eq!(
+            core.contents.contains("derive(schemars::JsonSchema)"),
+            schema,
+            "{chosen:?}"
+        );
     }
 
     /// Each line `diff` keeps and adds, each hunk's context and removed
@@ -1256,7 +1244,8 @@ mod tests {
     /// with the one more too, and there is a diff only where they differ:
     /// none for verify.sh, which has no section, and none for gate.sh when
     /// serve is chosen already and db is added. A file only the one more
-    /// keeps `add` writes whole; a choice of both stores is none.
+    /// keeps `add` writes whole; a choice of both stores is none. What `new`
+    /// writes with each choice has schemars only where a schema is read.
     #[test]
     fn a_capability_s_diff_applied_is_what_new_writes_with_it() {
         let tool = Name::parse("demo", "", None).unwrap();
@@ -1274,6 +1263,7 @@ mod tests {
                 .map(|chosen| files(&tool, chosen, shape, &pins))
                 .collect();
             for (then, before) in choices.iter().zip(&written) {
+                schemars_only_where_read(then, before);
                 for capability in CAPABILITIES.iter().filter(|c| !then.contains(c)) {
                     let Some(now) = choice(then, Some(*capability)) else {
                         continue;

@@ -18,7 +18,7 @@ use agent_cli_runtime::{
     File, Outcome, Refused,
     operator::{
         AI_MODEL_HEADER, AI_SESSION_HEADER, Confirm, Mode, Needs, Operated, Operator,
-        OperatorCommand, Operators, REVEAL_HEADER, Reply, TOKEN_HEADER, headers,
+        OperatorCommand, Operators, REVEAL_HEADER, Reply, TOKEN_HEADER,
     },
     serve::{Api, Call, Server, call_with},
 };
@@ -90,8 +90,16 @@ struct Customer {
 enum Answer {
     Operator(Reply),
     Refused(Refused),
-    Done { done: String, changed: bool },
+    Done {
+        done: String,
+        changed: bool,
+    },
     Customer(Customer),
+    /// A field marked personal that is not text: its mask is none of its type.
+    Age {
+        #[schemars(extend("x-personal" = "text"))]
+        age: u32,
+    },
 }
 
 impl From<Reply> for Answer {
@@ -602,13 +610,6 @@ fn on_postgres_two_servers_share_credentials_plans_and_one_audit_that_refuses_ch
 }
 
 #[test]
-fn a_client_with_no_credential_anywhere_sends_none() {
-    // No `<NAME>_OPERATOR_TOKEN`, no `<NAME>_AI_SESSION`, and no optokens
-    // profile of this name.
-    assert!(headers("operators-test-no-such-tool").is_empty());
-}
-
-#[test]
 fn personal_fields_are_masked_unless_a_role_that_may_reveals_them_and_each_reveal_is_audited() {
     let dir = tempdir("reveal");
     let operators = sqlite(&dir).revealing_to("support");
@@ -669,6 +670,21 @@ fn personal_fields_are_masked_unless_a_role_that_may_reveals_them_and_each_revea
     assert!(rows[1].answer.contains("*******5678"), "{}", rows[1].answer);
     assert!(!rows[1].answer.contains("13812345678"));
     assert!(rows[0].answer.contains("reveal_forbidden"));
+}
+
+#[test]
+fn an_answer_whose_masked_field_is_not_text_is_refused_and_none_of_it_sent() {
+    let operators = sqlite(&tempdir("unredactable"));
+    let answer = operators.dispatch(
+        &by("rui", "reader"),
+        "/show",
+        Request::Show,
+        |_: Request, _| Answer::Age { age: 41 },
+    );
+    let (code, message) = refused(&answer);
+    assert_eq!(code, "unredactable");
+    assert!(!message.contains("41"), "{message}");
+    assert_eq!(answer.http_status(), 500);
 }
 
 #[test]

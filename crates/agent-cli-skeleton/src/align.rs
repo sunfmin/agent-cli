@@ -742,8 +742,9 @@ mod tests {
     /// A root manifest still the skeleton's gives only what a member takes
     /// from the workspace: for a tool whose own core takes no `schemars`,
     /// `upgrade` writes the root without it and its comment, at this binary's
-    /// pins, whether its older pin was written or set by hand; `doctor` then
-    /// answers nothing for it, and a second `upgrade` writes nothing. Once the
+    /// pins, whether its older pin was written or set by hand, which leaves the
+    /// header's hash stale and is neither `edited` nor a `pin` finding; `doctor`
+    /// then answers nothing for it, and a second `upgrade` writes nothing. Once the
     /// core takes it again, `upgrade` writes the root as `new` does.
     #[test]
     fn the_skeleton_s_root_gives_only_what_a_member_takes() {
@@ -800,6 +801,11 @@ mod tests {
                 .replace(MADE_AT, SET_TO)
                 .replace(&pins.agent_cli, SET_TO);
             assert_eq!(generated::state(pinned).0, generated::State::Edited);
+            let found = root_findings(&set, &pins);
+            assert!(
+                found.iter().all(|d| d.rule == drift::Rule::Skeleton),
+                "a hash gone stale is no edit: {found:?}"
+            );
             assert_eq!(root(&upgraded(&set)), root(&now));
         }
         let mut again = now;
@@ -1357,105 +1363,6 @@ mod tests {
         }
     }
 
-    /// A released tool at an older skeleton whose CI workflow, a seed, is as
-    /// that skeleton wrote it: `upgrade` writes no seed, nor the record,
-    /// and answers one
-    /// finding for the workflow, with the diff that adds the release's
-    /// compilers; the other seeds, which the two skeletons write the same,
-    /// are no finding. Without the older templates, no seed is a finding.
-    #[test]
-    fn a_seed_the_skeleton_changed_is_a_finding_with_its_diff_never_written() {
-        let pins = Pins::current();
-        let made = plan(
-            crate::DEMO,
-            &[],
-            true,
-            "demo",
-            Target::Missing,
-            &Home::Own,
-            &pins,
-        )
-        .unwrap();
-        let history = Thirteen(pins.agent_cli.clone());
-        // What skeleton 13 wrote there for a released tool with no capability.
-        let shape = crate::Shape {
-            release: true,
-            in_repo: false,
-            cluster: false,
-        };
-        let workflow = crate::written_at(
-            &crate::Name::parse("demo", "", None).unwrap(),
-            &[],
-            shape,
-            &pins,
-            crate::VERSION - 1,
-            &history,
-            crate::WORKFLOW,
-        )
-        .unwrap();
-        let older = format!("skeleton = {}", crate::VERSION - 1);
-        let files: Vec<File> = made
-            .files
-            .into_iter()
-            .map(|file| {
-                let contents = match file.path.as_str() {
-                    "agent-cli.toml" => file
-                        .contents
-                        .replace(&format!("skeleton = {}", crate::VERSION), &older),
-                    crate::WORKFLOW => workflow.clone(),
-                    _ => file.contents,
-                };
-                File { contents, ..file }
-            })
-            .collect();
-        let seeds: Vec<&str> = files
-            .iter()
-            .filter(|f| f.seed)
-            .map(|f| f.path.as_str())
-            .collect();
-        assert!(seeds.contains(&crate::WORKFLOW), "{seeds:?}");
-        assert!(seeds.contains(&".gitignore"), "{seeds:?}");
-        let upgraded = align(&Written(&files), None, &pins, &history).unwrap();
-        // Nothing else written, the record keeps its number too.
-        let written: Vec<&str> = upgraded.files.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(written, [] as [&str; 0]);
-        let own: Vec<_> = upgraded
-            .findings
-            .iter()
-            .filter(|f| f.finding.contains("is the tool's own"))
-            .collect();
-        assert_eq!(own.len(), 1, "{own:?}");
-        let workflow = own[0];
-        assert!(
-            workflow.finding.starts_with(".github/workflows/gate.yml "),
-            "{workflow:?}"
-        );
-        let diff = workflow.diff.as_deref().unwrap();
-        let added: Vec<&str> = diff
-            .lines()
-            .skip(2)
-            .filter(|line| line.starts_with(['-', '+']))
-            .collect();
-        assert!(added.iter().all(|line| line.starts_with('+')), "{diff}");
-        assert!(
-            added.contains(&"+      - uses: jdx/mise-action@v2"),
-            "{diff}"
-        );
-        assert!(
-            added.contains(&"+      - name: The release's compilers"),
-            "{diff}"
-        );
-        let lacking = align(&Written(&files), None, &pins, &Lacking).unwrap();
-        assert!(
-            !lacking
-                .findings
-                .iter()
-                .any(|f| f.finding.contains("is the tool's own")),
-            "{:?}",
-            lacking.findings
-        );
-    }
-
     /// agent-cli's history over a skeleton raise that changed the CI
     /// workflow: `.0`, a commit of the skeleton before this one, as
     /// [`Thirteen`] holds it; then `.1`, of this skeleton.
@@ -1484,8 +1391,11 @@ mod tests {
         }
     }
 
-    /// A tool at an older skeleton and pin whose CI workflow, a seed, is as
-    /// that skeleton wrote it: `upgrade` rewrites its files at this binary's
+    /// A released tool at an older skeleton and pin whose CI workflow, a seed,
+    /// is as that skeleton wrote it: `upgrade` answers one finding for it, with
+    /// the diff that adds the release's compilers, and none for the seeds the
+    /// two skeletons write the same, nor for any without the older templates.
+    /// It writes no seed. It rewrites its files at this binary's
     /// pin, but keeps the record at the older skeleton while the seed's
     /// finding stands, so run again on what it wrote, the pin moved, it
     /// still names the workflow with the same diff. Once the workflow holds
@@ -1554,6 +1464,28 @@ mod tests {
         assert_eq!(own.len(), 1, "{own:?}");
         assert!(own[0].finding.starts_with(".github/workflows/gate.yml "));
         let diff = own[0].diff.clone().unwrap();
+        // It adds the release's compilers, and takes nothing away.
+        let changed: Vec<&str> = diff
+            .lines()
+            .skip(2)
+            .filter(|line| line.starts_with(['-', '+']))
+            .collect();
+        assert!(changed.iter().all(|line| line.starts_with('+')), "{diff}");
+        for added in [
+            "+      - uses: jdx/mise-action@v2",
+            "+      - name: The release's compilers",
+        ] {
+            assert!(changed.contains(&added), "{added}: {diff}");
+        }
+        // A seed the two skeletons write the same is there, and no finding.
+        assert!(files.iter().any(|f| f.seed && f.path == ".gitignore"));
+        // Without the older templates, no seed is a finding.
+        let lacking = align(&Written(&files), None, &pins, &Lacking).unwrap();
+        assert!(
+            !(lacking.findings.iter()).any(|f| f.finding.contains("is the tool's own")),
+            "{:?}",
+            lacking.findings
+        );
         // The pin moves with the files written; the record keeps its number.
         assert!(
             written.iter().any(|f| f.path == "Cargo.toml"),
@@ -1926,45 +1858,6 @@ mod tests {
             .into_iter()
             .filter(|d| d.files.iter().any(|f| f == "Cargo.toml"))
             .collect()
-    }
-
-    /// A root Cargo.toml that is the skeleton's at an older agent-cli
-    /// commit, under a header whose hash is stale: it is still the
-    /// skeleton's, so `upgrade` rewrites it at the current pins, header and
-    /// all, with no hand-edit pin finding, and `doctor` then answers none.
-    #[test]
-    fn the_skeleton_s_manifest_at_older_pins_under_a_stale_hash_is_upgraded() {
-        let pins = Pins::current();
-        let older = Pins {
-            agent_cli: String::from("0000000000000000000000000000000000000001"),
-            ..Pins::current()
-        };
-        let mut files = stale_hash(&older);
-        let before = root_findings(&files, &pins);
-        assert!(
-            before.iter().all(|d| d.rule == drift::Rule::Skeleton),
-            "{before:?}"
-        );
-        let upgraded = align(&Written(&files), None, &pins, &Lacking).unwrap();
-        assert!(upgraded.findings.is_empty(), "{:?}", upgraded.findings);
-        let root = upgraded.files.iter().find(|f| f.path == "Cargo.toml");
-        let expected = plan(
-            crate::DEMO,
-            &[],
-            true,
-            "demo",
-            Target::Missing,
-            &Home::Own,
-            &pins,
-        )
-        .unwrap();
-        let expected = expected.files.iter().find(|f| f.path == "Cargo.toml");
-        assert_eq!(root, expected);
-        for file in upgraded.files {
-            files.retain(|f| f.path != file.path);
-            files.push(file);
-        }
-        assert_eq!(root_findings(&files, &pins), []);
     }
 
     /// A root Cargo.toml whose rest is what this skeleton writes at the

@@ -15,6 +15,9 @@ proc-macro2 = "1"
 quote = "1"
 syn = { version = "2", features = ["full"] }
 
+[dev-dependencies]
+trybuild = "1"
+
 # Flux does not check this crate: it rejects the registration rustc generates
 # for every proc-macro crate (`_DECLS`, "call to ...::expand1 may panic"),
 # which only `trusted` or `ignore` would get past, and the gate allows

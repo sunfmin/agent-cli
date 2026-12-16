@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/agent-cli-skeleton/src/lib.rs was changed by 3 fixes in 180 days, and no registered promise's check covers it",
+  "why": "The fixes keep no promise of lib.rs's own: #249 changed what a doc comment says of Name, #235 deleted Refusal::code, which nothing called, and #226 moved the truefit guard's lines into truefit_guard(), whose promise, that doctor asks a hand-made gate for no guard, is registered (ADR 0038) and checked by a test."
+}

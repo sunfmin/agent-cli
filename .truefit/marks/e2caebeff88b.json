@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/agent-cli-skeleton/src/align.rs was changed by 7 fixes in 180 days, and no registered promise's check covers it",
+  "why": "The fixes keep upgrade's promises: a skeleton file read by its content, not its header's hash (#105), the root giving only what a member takes (#197), the record at the older skeleton while a file of the tool's own lacks the diff (#227), a sentence never blanked (#249), and a change taken by hand told how to be recorded (#268). Their check is align.rs's unit tests (tests, whose code truefit cannot see): upgrade is one plan from one reading of a tree, with no order to model. #223's 74e0e97 merged two tests, #105's f0250c8 is a Flux workaround and #71's a message slip."
+}

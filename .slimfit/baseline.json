@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 16164,
-      "test_lines": 19783,
-      "tests": 432,
+      "test_lines": 19732,
+      "tests": 429,
       "failures": 0,
       "test_seconds": 1.341,
-      "covered_lines": 10022,
+      "covered_lines": 10054,
       "uncovered_lines": 27
     }
   },
@@ -290,6 +290,180 @@
       "test": "agent-cli-runtime::multipart::tests::a_part_past_its_limit_is_refused_before_the_rest_is_read",
       "hash": "a2235c21c26db6ee",
       "reason": "Not redundant: it asserts each file and the sum at their limits are taken and a byte more refused, also on an endless body; the malformed-body test asserts the messages of bodies that are not the command's, never a limit: a merge would hide which failed"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::doctor_and_next_answer_an_own_file_lacking_a_newer_skeleton_s_change",
+      "hash": "6aba19df30c7fdc1",
+      "reason": "asserts doctor's untaken finding and next's drift-untaken task for an own release.sh, none without the older template, none once recorded or applied; its other asserts only the words of two fixes, on factorium.toml"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::upgrade_answers_each_file_doctor_calls_edited",
+      "hash": "bab99bc120c299b3",
+      "reason": "asserts upgrade and doctor agree on every edited file: a root pinned by hand whose older template history lacks or misplaces, and a gate edited at this skeleton; its other edits a file under a pre-24 header, and reads no history"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_change_applied_beside_other_context_is_a_finding_saying_to_record_it",
+      "hash": "ec71039aa85996ce",
+      "reason": "asserts upgrade's and doctor's fix say to record a line applied by hand beside other context, lacking or held; its other takes a seed's change in other words, a file doctor never names"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::the_old_header_is_rewritten_while_its_hash_holds",
+      "hash": "3da820a4ad54ab9f",
+      "reason": "asserts files under the header of skeletons before 24 are stale and rewritten in today's, an edited one left, an unheaded one never written; its other asserts one finding on a gate of the tool's own"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_workspace_dependency_the_tool_s_own_root_lacks_is_a_finding_naming_its_line",
+      "hash": "6623103d243593d9",
+      "reason": "asserts the workspace_dependency finding and the line its fix gives, from upgrade and doctor, gone once the root has it; its other asserts no desc is asked"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_dependency_the_skeleton_s_manifest_drops_that_an_own_source_uses_is_a_finding",
+      "hash": "35f5fbf442ee46ac",
+      "reason": "asserts the dropped_dependency finding, fix and files, from upgrade and doctor, gone once the source uses it no more; its other asserts no desc is asked"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_diff_that_takes_from_the_workspace_is_followed_by_upgrade",
+      "hash": "f51d997a566443cc",
+      "reason": "asserts add's fix says to run upgrade only where its diff takes a new workspace dependency; its other asserts whose file an unheaded gate is"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_seed_that_took_the_diff_in_its_own_words_is_no_finding_once_recorded_taken",
+      "hash": "ce1e5e0aa226a566",
+      "reason": "asserts which [[taken]] records clear a seed's finding and which do not, and that the record keeps them; its other records nothing taken"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_raise_that_changes_nothing_the_tool_has_is_no_finding_and_no_write",
+      "hash": "50c68797911c634f",
+      "reason": "asserts a tool at the skeleton before, whose files differ only in the header's number, is left as it is, its record too; its other is at this skeleton under a stale hash"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::an_own_file_of_an_older_skeleton_is_a_finding_only_where_this_one_changes_it",
+      "hash": "900ba6e8efbcd348",
+      "reason": "asserts the diff of a root manifest of the tool's own against the older template, and a finding without a diff where there is no template; its other asserts a seed's, which without a template is no finding"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_current_skeleton_s_file_without_its_header_is_the_tool_s_own",
+      "hash": "3ebf462c3706ec50",
+      "reason": "asserts an unheaded gate is never written, and add postgres gives its sections' diff; its other asserts no desc is asked"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::upgrade_names_a_missing_desc_and_never_blanks_the_description",
+      "hash": "4703f47b73e158e6",
+      "reason": "asserts the missing desc's finding and fix, no blank description written or offered, and the desc written once recorded; its other asserts a refusal, before any file is read"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::new_writes_the_desc_and_the_skill_s_when_and_upgrade_keeps_them",
+      "hash": "7b207c4ea492c092",
+      "reason": "asserts new writes --desc and --when where they belong and upgrade leaves the copy; its other asserts a stale hash on the root, and reads neither sentence"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::upgrade_asks_no_desc_of_a_tool_whose_binary_manifest_is_its_own",
+      "hash": "75f793384ae4adb9",
+      "reason": "asserts no desc is asked of a tool whose binary manifest is its own; its other asserts a refusal, before any file is read"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_tool_taking_the_runtime_s_cluster_keeps_tests_postgres_sh_at_its_pin",
+      "hash": "ea11860db3134175",
+      "reason": "asserts tests/postgres.sh is asked of a tool that takes the runtime's cluster, as a copy, missing or headed, and not of one without; its other has no such file"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_release_sh_lacking_a_mode_or_a_gate_lacking_its_check_is_drift_unless_departed",
+      "hash": "4fdae919a2db9222",
+      "reason": "asserts each mode release.sh may lack, how the gate's check line is read, and the departure; its other asserts what a release for macOS alone is not asked"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_tool_s_own_gate_beside_generated_files_is_asked_for_truefit_check",
+      "hash": "4d1d1327ca268f95",
+      "reason": "asserts the fit rule reads an own gate.sh in a tree whose other files stay generated; its other asserts no desc is asked"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_tool_made_by_hand_is_named_by_its_binary_not_its_pure_crate",
+      "hash": "86591517222b4fb0",
+      "reason": "asserts the name the record and skill findings give a hand-made tool, over five workspaces; its other asserts the crates rule and its departure"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_hand_made_release_sh_of_a_tool_with_a_skill_marks_it_for_agents",
+      "hash": "cd165937334a4c0c",
+      "reason": "asserts the agent-when and Use when findings, only for a tool with a skill; its other has no skill"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::of_two_binary_crates_the_crates_finding_names_the_tools",
+      "hash": "fdfffc2f11a800a5",
+      "reason": "asserts the crates rule's finding, fix and files for two binary crates; its other asserts the record and skill findings there, and a merge would save 22 ms and hide which rule named the wrong crate"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_gate_that_pins_a_nightly_by_hand_is_drift_naming_the_toolchain_s",
+      "hash": "27b77863cc07afef",
+      "reason": "asserts the nightly rule's finding and fix, with a toolchain and with none; its other asserts the fit rule"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::add_writes_what_new_with_writes_and_never_the_tool_s_own",
+      "hash": "34d260b41323890c",
+      "reason": "asserts add writes the whole tree new --with writes, the tool's own file and README left, doctor then quiet, an unknown capability refused; its other asserts the diffs of three own files apply"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::the_served_gate_runs_its_binary_in_a_home_of_its_own",
+      "hash": "c4a547a1251b790f",
+      "reason": "runs the gate new writes and asserts each command of its served run had an empty HOME; its other only reads the files new wrote"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::new_names_the_tools_slimfit_s_doctor_finds_missing",
+      "hash": "ced314aaa390d1ab",
+      "reason": "asserts what slimfit's doctor finds missing is named where slimfit is installed; its other asserts slimfit itself is named where it is not: one host cannot be both"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::postgres::a_cluster_left_by_a_dead_process_is_stopped_by_the_next_start",
+      "hash": "18a139fdd616114e",
+      "reason": "asserts the next start stops and removes the cluster of a dead test process; its other asserts a killed write leaves no row, and only starts a cluster of its own"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::the_skeleton_s_root_gives_only_what_a_member_takes",
+      "hash": "f854870839c85a24",
+      "reason": "asserts the root drops a dependency no member takes, at any pin and under a stale hash, and gives it back once taken; its other asserts add's diff and fix on a core manifest of the tool's own"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::align::tests::a_seed_s_finding_stands_after_upgrade_and_the_pin_move_until_it_takes_the_diff",
+      "hash": "3c601a576d58700f",
+      "reason": "asserts a seed's diff, and that its finding outlives an upgrade and a pin's move until the seed holds the diff as written; its other records a change taken in other words"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::the_skeleton_new_writes_keeps_its_rules_and_a_write_without_its_change_is_drift",
+      "hash": "92662c64790cfe7f",
+      "reason": "asserts what new writes keeps the state, handle, crates and changes rules on every store, and that a dropped append is drift; its other runs rustfmt over the same trees and no rule"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::jobs::sqlite::tests::a_cancel_ends_the_job_with_its_answer_and_no_runner",
+      "hash": "1c946d456194de8e",
+      "reason": "asserts the row a cancel writes, its answer, its end and no lease, the one test that runs that write; its other asserts what is recorded of a step"
     }
   ],
   "kept_files": [
@@ -412,6 +586,30 @@
       "commits_90d": 6,
       "commits_total": 6,
       "reason": "Deep enough: Jobs (new, postgres, submit, answer) and Steps are the whole interface; leases, beats, replay of checkpoints, cancel and resume sit behind it over the Queue seam, with sqlite.rs and postgres.rs as its two adapters, and the decisions in the pure crate. Five commits in 90 days were features (Postgres jobs, changes), not a shallow split"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/stream.rs",
+      "prod_lines": 299,
+      "commits_90d": 8,
+      "commits_total": 8,
+      "reason": "Deep: Events (to, emit), here, call and call_with, behind which sit the NDJSON contract (an event a line, the answer last, the exit code from it, a reader that closed ends it quietly) and, with serve, a full-duplex HTTP/1.1 client ureq cannot be, beside the server's half of the same body. The client's lenient reading of an answer's head and serve/http.rs's strict one of a request's share a loop of header lines and no rule, so one reader of both would take a flag per rule. Its churn was the feature's arrival, then one change each for sessions, operators, jobs' events and the linger."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/operator.rs",
+      "prod_lines": 228,
+      "commits_90d": 10,
+      "commits_total": 10,
+      "reason": "Deep enough: it is the interface of operators, the part a client builds without a store (the command, its answers, Operated, Confirm, Reveal, headers_from), and nearly all of it is types whose doc comments are the tool's help and JSON Schema; what they hide, credentials, roles, masking, plans and the audit, is in operator/guard.rs and sql.rs behind Operators and Guard. The one behaviour here, headers_from, hides three variables and the optokens fallback. Its churn is each operators feature (reveal, models, the named profile) adding its word to that interface; a split would part the types one feature adds together."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/serve/http.rs",
+      "prod_lines": 270,
+      "commits_90d": 6,
+      "commits_total": 6,
+      "reason": "Deep: one entry, connection(), hands its caller a Request to read and answer once (respond, or chunked and linger), and hides HTTP/1.1 whole: the head's bound and its one framing, keep-alive, 100-continue, draining between requests, the reset a client would see of a body left unread, and the 500 of a handler that panicked. Nothing passes through, and serve.rs and stream.rs know no framing of a request. Its churn was replacing tiny_http (ADR 0033), then HEAD for pages and the linger."
     }
   ],
   "kept_spans": [
@@ -470,14 +668,14 @@
     {
       "suite": "rust",
       "metric": "test_seconds",
-      "level": 93.615,
-      "reason": "the rise is the runtime's tests of real processes, from 2026-12-03 on: Postgres clusters per test, served jobs whose runners are killed and waited out past a lease, servers drained by SIGTERM; task 11 of agent-cli#203 took 30 s of CPU off the slowest test and the suite measured 104 s, then 66 s"
+      "level": 182.207,
+      "reason": "the rise bought the tool itself: 101 tests over 1.6k source lines on 2026-12-03, 432 over 16k now, the runtime's against real Postgres clusters, servers and killed runners. The last step, 125 to 208 s between agent-cli#257 and #263, came with 6 tests of doctor that take milliseconds: the host's load, not the suite. agent-cli#271 took out what was waste: 8 s of compile_errors, the real optokens a test ran, four tests that wrote a skeleton again"
     }
   ],
   "measured": {
     "rust": {
-      "uncovered_lines": 277,
-      "test_seconds": 182.207
+      "uncovered_lines": 245,
+      "test_seconds": 62.611
     }
   }
 }
