@@ -7,26 +7,37 @@
 use std::{
     path::{Path, PathBuf},
     process::Command,
+    sync::atomic::{AtomicU32, Ordering},
 };
 
 /// A throwaway Postgres cluster in a temp dir of its own, stopped and
 /// removed on drop.
 pub struct Cluster {
-    /// Its directory: the data, the socket and the log.
+    /// Its directory: the data, the socket, the log and, in the file `name`,
+    /// the name it was started by.
     pub dir: PathBuf,
     script: PathBuf,
     url: String,
 }
 
 impl Cluster {
-    /// Starts one with `script start`; `name`, short, tells it from the
-    /// others this process starts. A test's own: it panics with what
-    /// failed.
+    /// Starts one with `script start`; `name`, of any length, says whose it
+    /// is to whoever finds its directory, and need not be unique. A test's
+    /// own: it panics with what failed.
     pub fn start(script: &Path, name: &str) -> Cluster {
         reap(script);
-        // Short: a unix socket's path is at most 103 bytes on macOS.
-        let dir = std::env::temp_dir().join(format!("{PREFIX}{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        // Named by the process and a count, never by `name`: the socket's
+        // path is under it, and a path's length is limited.
+        let nth = STARTED.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("{PREFIX}{}-{nth}", std::process::id()));
+        if dir.exists() {
+            // A dead process's, whose id this one has now: `reap` took it
+            // for this one's.
+            stop(script, &dir);
+        }
+        std::fs::create_dir_all(&dir)
+            .and_then(|()| std::fs::write(dir.join("name"), name))
+            .unwrap_or_else(|error| panic!("{}: {error}", dir.display()));
         let started = Command::new("sh")
             .arg(script)
             .arg("start")
@@ -61,6 +72,9 @@ impl Cluster {
 /// What a cluster's directory is named by, before the id of the process
 /// that started it.
 const PREFIX: &str = "acr-pg-";
+
+/// How many clusters this process has started.
+static STARTED: AtomicU32 = AtomicU32::new(0);
 
 /// Stops and removes each cluster in the temp dir whose process is gone: one
 /// killed mid-test is never dropped, and left running it holds shared memory

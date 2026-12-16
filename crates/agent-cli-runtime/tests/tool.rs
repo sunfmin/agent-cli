@@ -75,9 +75,9 @@ impl Db {
 
 /// Defines, for each test `name` that takes a [`Db`], a module of two
 /// tests: `sqlite`, on a store of its own, and `postgres`, on a cluster of
-/// its own, `short` its name (a unix socket's path is short).
+/// its own.
 macro_rules! on_each_store {
-    ($($(#[$attr:meta])* $name:ident: $short:literal),* $(,)?) => {$(
+    ($($(#[$attr:meta])* $name:ident),* $(,)?) => {$(
         $(#[$attr])*
         mod $name {
             #[test]
@@ -88,7 +88,7 @@ macro_rules! on_each_store {
 
             #[test]
             fn postgres() {
-                super::$name(&super::Db::Postgres(super::cluster::start($short)));
+                super::$name(&super::Db::Postgres(super::cluster::start(stringify!($name))));
             }
         }
     )*};
@@ -811,26 +811,26 @@ fn another_server_s_runner_takes_a_killed_runner_s_job(db: &Db) {
 }
 
 on_each_store! {
-    ready_only_while_its_store_answers: "ready",
-    a_job_waited_answers_what_its_command_answers_quick: "quick",
-    a_served_job_waited_answers_what_its_command_answers_quick: "squick",
+    ready_only_while_its_store_answers,
+    a_job_waited_answers_what_its_command_answers_quick,
+    a_served_job_waited_answers_what_its_command_answers_quick,
     #[cfg(unix)]
-    a_killed_runner_s_job_is_lost_and_resumed: "lost",
+    a_killed_runner_s_job_is_lost_and_resumed,
     #[cfg(unix)]
-    a_killed_served_runner_s_job_is_lost_and_resumed: "slost",
+    a_killed_served_runner_s_job_is_lost_and_resumed,
     #[cfg(unix)]
-    a_job_lost_in_a_step_that_cannot_be_repeated_fails_there: "once",
+    a_job_lost_in_a_step_that_cannot_be_repeated_fails_there,
     #[cfg(unix)]
-    serve_resumes_its_lost_jobs_when_it_starts: "restart",
-    with_the_cap_at_one_a_second_job_waits_for_the_first: "cap",
-    with_a_served_cap_at_one_a_second_job_waits_for_the_first: "scap",
-    a_cap_that_is_not_a_number_above_0_is_refused: "badcap",
-    a_job_cancelled_answers_job_cancelled: "cancel",
-    a_job_followed_prints_its_events_then_its_answer: "follow",
-    two_servers_run_each_job_once: "twice",
-    jobs_importing_one_note_at_once_add_it_once: "race",
+    serve_resumes_its_lost_jobs_when_it_starts,
+    with_the_cap_at_one_a_second_job_waits_for_the_first,
+    with_a_served_cap_at_one_a_second_job_waits_for_the_first,
+    a_cap_that_is_not_a_number_above_0_is_refused,
+    a_job_cancelled_answers_job_cancelled,
+    a_job_followed_prints_its_events_then_its_answer,
+    two_servers_run_each_job_once,
+    jobs_importing_one_note_at_once_add_it_once,
     #[cfg(unix)]
-    another_server_s_runner_takes_a_killed_runner_s_job: "taken",
+    another_server_s_runner_takes_a_killed_runner_s_job,
 }
 
 /// Runs `notes` with `args` there, `input` its stdin: all it printed, and
