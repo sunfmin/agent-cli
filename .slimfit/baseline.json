@@ -584,6 +584,14 @@
       "commits_90d": 10,
       "commits_total": 10,
       "reason": "Deep enough: it is the interface of operators, the part a client builds without a store (the command, its answers, Operated, Confirm, Reveal, headers_from), and nearly all of it is types whose doc comments are the tool's help and JSON Schema; what they hide, credentials, roles, masking, plans and the audit, is in operator/guard.rs and sql.rs behind Operators and Guard. The one behaviour here, headers_from, hides three variables and the optokens fallback. Its churn is each operators feature (reveal, models, the named profile) adding its word to that interface; a split would part the types one feature adds together."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/serve/http.rs",
+      "prod_lines": 270,
+      "commits_90d": 6,
+      "commits_total": 6,
+      "reason": "Deep: one entry, connection(), hands its caller a Request to read and answer once (respond, or chunked and linger), and hides HTTP/1.1 whole: the head's bound and its one framing, keep-alive, 100-continue, draining between requests, the reset a client would see of a body left unread, and the 500 of a handler that panicked. Nothing passes through, and serve.rs and stream.rs know no framing of a request. Its churn was replacing tiny_http (ADR 0033), then HEAD for pages and the linger."
     }
   ],
   "kept_spans": [
