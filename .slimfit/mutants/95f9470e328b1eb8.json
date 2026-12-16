@@ -1,0 +1,7 @@
+{
+  "tree": "b4b9a58f85798e080fda064c93f111c43f10310f+d1fba762150c532c",
+  "picker": "codex:01a28006-bbca-7060-92fc-12a73f4b5df4:default",
+  "author": "claude-code:c8a02203-92ab-5713-86b3-1ee903178700:opus",
+  "none": "The sole candidate cannot build because Cluster does not implement Default.",
+  "added_lines": 11
+}

@@ -1,0 +1,14 @@
+{
+  "tip": "b4b9a58f85798e080fda064c93f111c43f10310f",
+  "from": "87e400269063d298282af8fbe765bf97a55db917",
+  "pool": 1,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime/src/cluster.rs:28:9: replace Cluster::start -> Cluster with Default::default()",
+        "outcome": "unviable",
+        "at": "2:9"
+      }
+    ]
+  }
+}
