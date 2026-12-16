@@ -72,7 +72,7 @@ pub enum Rule {
     Departure,
     /// A `[[taken]]` names no file of the repository, or no `skeleton`, or one newer than this agent-cli writes: it records nothing.
     Taken,
-    /// A file of the tool's own (unheaded, a seed among them), of a tool at an older skeleton, lacks what this skeleton changes there against the one the tool records, as `agent-cli upgrade --dry-run` answers it with its `diff`: read from the template of the older skeleton at the commit the tool's `Cargo.toml` pins agent-help to, where this machine holds it. It is none once the file holds that change, or `agent-cli.toml` records it taken in the file's own words (`[[taken]]` with the file and this skeleton). Where the older template is not at hand, so `upgrade` says only that the skeleton may change the file, it is none: no diff says what it lacks.
+    /// A file of the tool's own (unheaded, a seed among them), of a tool at an older skeleton, lacks what this skeleton changes there against the one the tool records, as `agent-cli upgrade --dry-run` answers it with its `diff`: read from the template of the older skeleton at the commit the tool's `Cargo.toml` pins agent-help to, where this machine holds it. It is none once the file holds that change, each hunk with its context, or `agent-cli.toml` records it taken (`[[taken]]` with the file and this skeleton): in the file's own words, or applied by hand beside context of the file's own, which leaves this finding until it is recorded. Where the older template is not at hand, so `upgrade` says only that the skeleton may change the file, it is none: no diff says what it lacks.
     Untaken,
 }
 
