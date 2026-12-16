@@ -35,7 +35,9 @@ fn the_credential_is_read_from_the_profile_the_tool_names() {
     // environment while it changes.
     unsafe {
         std::env::set_var("PATH", format!("{}:{path}", dir.display()));
-        std::env::remove_var("SHOP_OPERATOR_TOKEN");
+        for said in ["OPERATOR_TOKEN", "AI_SESSION", "AI_MODEL"] {
+            std::env::remove_var(format!("SHOP_{said}"));
+        }
     }
     let token = |headers: Vec<(&'static str, String)>| {
         headers
@@ -48,8 +50,9 @@ fn the_credential_is_read_from_the_profile_the_tool_names() {
         token(headers_from("shop", "shop-project")).as_deref(),
         Some("op_from_project")
     );
-    // Unnamed, the profile is the tool's name, which has none.
-    assert_eq!(token(headers("shop")), None);
+    // Unnamed, the profile is the tool's name, which has none: with no
+    // credential anywhere, and no AI session or model, no header is sent.
+    assert_eq!(headers("shop"), []);
     // The variable, when set, comes before any profile.
     unsafe { std::env::set_var("SHOP_OPERATOR_TOKEN", "op_from_env") };
     assert_eq!(

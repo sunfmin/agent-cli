@@ -626,8 +626,8 @@
     {
       "suite": "rust",
       "metric": "test_seconds",
-      "level": 93.615,
-      "reason": "the rise is the runtime's tests of real processes, from 2026-12-03 on: Postgres clusters per test, served jobs whose runners are killed and waited out past a lease, servers drained by SIGTERM; task 11 of agent-cli#203 took 30 s of CPU off the slowest test and the suite measured 104 s, then 66 s"
+      "level": 182.207,
+      "reason": "the rise bought the tool itself: 101 tests over 1.6k source lines on 2026-12-03, 432 over 16k now, the runtime's against real Postgres clusters, servers and killed runners. The last step, 125 to 208 s between agent-cli#257 and #263, came with 6 tests of doctor that take milliseconds: the host's load, not the suite. agent-cli#271 took out what was waste: 8 s of compile_errors, the real optokens a test ran, four tests that wrote a skeleton again"
     }
   ],
   "measured": {

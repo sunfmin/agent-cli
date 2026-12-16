@@ -18,7 +18,7 @@ use agent_cli_runtime::{
     File, Outcome, Refused,
     operator::{
         AI_MODEL_HEADER, AI_SESSION_HEADER, Confirm, Mode, Needs, Operated, Operator,
-        OperatorCommand, Operators, REVEAL_HEADER, Reply, TOKEN_HEADER, headers,
+        OperatorCommand, Operators, REVEAL_HEADER, Reply, TOKEN_HEADER,
     },
     serve::{Api, Call, Server, call_with},
 };
@@ -607,13 +607,6 @@ fn on_postgres_two_servers_share_credentials_plans_and_one_audit_that_refuses_ch
             Some("operator_audit is only ever appended to")
         );
     }
-}
-
-#[test]
-fn a_client_with_no_credential_anywhere_sends_none() {
-    // No `<NAME>_OPERATOR_TOKEN`, no `<NAME>_AI_SESSION`, and no optokens
-    // profile of this name.
-    assert!(headers("operators-test-no-such-tool").is_empty());
 }
 
 #[test]
