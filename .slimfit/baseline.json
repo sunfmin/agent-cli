@@ -422,6 +422,24 @@
       "test": "agent-cli-skeleton::drift::tests::a_gate_that_pins_a_nightly_by_hand_is_drift_naming_the_toolchain_s",
       "hash": "27b77863cc07afef",
       "reason": "asserts the nightly rule's finding and fix, with a toolchain and with none; its other asserts the fit rule"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::add_writes_what_new_with_writes_and_never_the_tool_s_own",
+      "hash": "34d260b41323890c",
+      "reason": "asserts add writes the whole tree new --with writes, the tool's own file and README left, doctor then quiet, an unknown capability refused; its other asserts the diffs of three own files apply"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::the_served_gate_runs_its_binary_in_a_home_of_its_own",
+      "hash": "c4a547a1251b790f",
+      "reason": "runs the gate new writes and asserts each command of its served run had an empty HOME; its other only reads the files new wrote"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::new_names_the_tools_slimfit_s_doctor_finds_missing",
+      "hash": "ced314aaa390d1ab",
+      "reason": "asserts what slimfit's doctor finds missing is named where slimfit is installed; its other asserts slimfit itself is named where it is not: one host cannot be both"
     }
   ],
   "kept_files": [
