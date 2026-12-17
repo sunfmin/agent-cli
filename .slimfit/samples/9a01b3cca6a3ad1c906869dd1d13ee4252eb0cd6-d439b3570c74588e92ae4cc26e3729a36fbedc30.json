@@ -1,0 +1,34 @@
+{
+  "tip": "9a01b3cca6a3ad1c906869dd1d13ee4252eb0cd6",
+  "from": "d439b3570c74588e92ae4cc26e3729a36fbedc30",
+  "pool": 5,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime/src/jobs/run.rs:800:13: replace tests::<impl crate::Outcome for Answer>::exit_code -> u8 with 0",
+        "outcome": "survived",
+        "at": "2:13"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/jobs/run.rs:788:13: replace tests::<impl From<Reply> for Answer>::from -> Answer with Default::default()",
+        "outcome": "unviable",
+        "at": "2:13"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/jobs/run.rs:794:13: replace tests::<impl From<Refused> for Answer>::from -> Answer with Default::default()",
+        "outcome": "unviable",
+        "at": "2:13"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/jobs/run.rs:804:13: replace tests::<impl crate::Outcome for Answer>::http_status -> u16 with 1",
+        "outcome": "survived",
+        "at": "2:13"
+      },
+      {
+        "name": "crates/agent-cli-runtime/src/jobs/run.rs:804:13: replace tests::<impl crate::Outcome for Answer>::http_status -> u16 with 0",
+        "outcome": "survived",
+        "at": "2:13"
+      }
+    ]
+  }
+}

@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 16241,
+      "prod_lines": 16251,
       "test_lines": 19812,
       "tests": 432,
       "failures": 0,
       "test_seconds": 1.341,
-      "covered_lines": 10112,
+      "covered_lines": 10123,
       "uncovered_lines": 27
     }
   },
@@ -784,6 +784,20 @@
       "mutant": "crates/agent-cli-skeleton/src/drift.rs: replace > with >= in state",
       "hash": "434847679f754d8b",
       "reason": "Equivalent: it differs only when fields is 0, and then the branch adds 0 to of_rows, whatever row answers; row is pure. The guard is needed for its cost: without it every struct with no field changed: bool has every source scanned."
+    },
+    {
+      "suite": "rust",
+      "mutant": "crates/agent-cli-runtime/src/jobs/run.rs: replace tests::<impl crate::Outcome for Answer>::http_status -> u16 with 1",
+      "at": "2:13",
+      "hash": "a9993d4790d97174",
+      "reason": "test scaffolding of jobs::run's unit test: no job command (list, show, wait, cancel) reads an answer's http_status, only serve does, so no input to the code under test tells it from the original"
+    },
+    {
+      "suite": "rust",
+      "mutant": "crates/agent-cli-runtime/src/jobs/run.rs: replace tests::<impl crate::Outcome for Answer>::http_status -> u16 with 0",
+      "at": "2:13",
+      "hash": "a9993d4790d97174",
+      "reason": "test scaffolding of jobs::run's unit test: no job command (list, show, wait, cancel) reads an answer's http_status, only serve does, so no input to the code under test tells it from the original"
     }
   ],
   "kept_levels": [
@@ -802,8 +816,8 @@
   ],
   "measured": {
     "rust": {
-      "uncovered_lines": 242,
-      "test_seconds": 66.173
+      "uncovered_lines": 239,
+      "test_seconds": 62.565
     }
   }
 }
