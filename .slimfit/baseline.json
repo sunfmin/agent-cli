@@ -726,6 +726,30 @@
       "commits_90d": 6,
       "commits_total": 6,
       "reason": "Deep: one entry, connection(), hands its caller a Request to read and answer once (respond, or chunked and linger), and hides HTTP/1.1 whole: the head's bound and its one framing, keep-alive, 100-continue, draining between requests, the reset a client would see of a body left unread, and the 500 of a handler that panicked. Nothing passes through, and serve.rs and stream.rs know no framing of a request. Its churn was replacing tiny_http (ADR 0033), then HEAD for pages and the linger."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/src/crates.rs",
+      "prod_lines": 210,
+      "commits_90d": 7,
+      "commits_total": 7,
+      "reason": "Already deep: one module reads what a tool's crates are from their manifests (read, binary, tool_name, inherited, giving) behind a few functions doctor, upgrade and new share; its churn is new doctor rules reading more of a manifest, not a leak"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/multipart.rs",
+      "prod_lines": 289,
+      "commits_90d": 6,
+      "commits_total": 6,
+      "reason": "Already deep: one pub(crate) read takes a body, its content type and limits and answers the request and its files, every boundary, header and cap behind it; its tests go through read alone"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/jobs/sqlite.rs",
+      "prod_lines": 271,
+      "commits_90d": 5,
+      "commits_total": 5,
+      "reason": "Already deep: the SQLite adapter of the jobs Store seam, Postgres its second; every transaction (queue, claim, beat, change, finish) behind the trait, its churn new trait methods both adapters gained"
     }
   ],
   "kept_spans": [
