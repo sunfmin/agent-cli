@@ -168,6 +168,11 @@ Run `plans login` once; it keeps the token in the keychain.
 A plan is kept for 30 days.
 "
     );
+    assert_eq!(
+        help().topic_help("all"),
+        help().manual(),
+        "help all answers the whole manual"
+    );
 }
 
 #[test]
@@ -262,11 +267,6 @@ fn the_index_answers_only_when_the_whole_manual_does() {
         help.manual().unwrap_err(),
         "a fault of the whole manual"
     );
-}
-
-#[test]
-fn help_all_answers_the_whole_manual() {
-    assert_eq!(help().topic_help("all"), help().manual());
 }
 
 #[test]

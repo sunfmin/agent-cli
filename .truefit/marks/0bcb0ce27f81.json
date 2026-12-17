@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/agent-cli-skeleton/src/drift.rs was changed by 9 fixes in 180 days, and no registered promise's check covers it",
+  "why": "The 9 fixes keep no one promise: each fixes a different doctor/upgrade rule's finding or fix text (Flux pin, crates rule, desc line, truefit version guard, root manifest, content not header hash) or folds tests; each rule is kept by its own unit test in drift.rs, a test check truefit cannot see"
+}

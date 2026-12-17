@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 16172,
-      "test_lines": 19793,
-      "tests": 431,
+      "prod_lines": 16241,
+      "test_lines": 19812,
+      "tests": 432,
       "failures": 0,
       "test_seconds": 1.341,
-      "covered_lines": 10058,
+      "covered_lines": 10112,
       "uncovered_lines": 27
     }
   },
@@ -280,24 +280,9 @@
     },
     {
       "suite": "rust",
-      "test": "agent-cli::binary::the_skeleton_is_formatted_for_the_shortest_and_the_longest_name",
-      "kind": "slow-test",
-      "hash": "6bf61f186795ed9b",
-      "seconds": 10.93,
-      "suite_seconds": 102.207,
-      "reason": "Its time is real rustfmt over every distinct generated Rust file (2 names x 56 capability sets), already one rustfmt per core; checking each distinct text once measured 6.4s CPU vs 6.2s, as nearly every case's files differ"
-    },
-    {
-      "suite": "rust",
       "test": "agent-cli-runtime::multipart::tests::a_body_is_read_the_same_whole_and_a_byte_at_a_time",
       "hash": "298f338e11d0a1f1",
       "reason": "Not redundant: it asserts a body's parts (quoted names, any header case, an unnamed file, a file starting like the delimiter) are read the same whole and a byte at a time through interrupted reads; the limit test asserts none of that, only sizes refused"
-    },
-    {
-      "suite": "rust",
-      "test": "agent-cli-runtime::multipart::tests::a_part_past_its_limit_is_refused_before_the_rest_is_read",
-      "hash": "a2235c21c26db6ee",
-      "reason": "Not redundant: it asserts each file and the sum at their limits are taken and a byte more refused, also on an endless body; the malformed-body test asserts the messages of bodies that are not the command's, never a limit: a merge would hide which failed"
     },
     {
       "suite": "rust",
@@ -472,6 +457,117 @@
       "test": "agent-cli-runtime::jobs::sqlite::tests::a_cancel_ends_the_job_with_its_answer_and_no_runner",
       "hash": "1c946d456194de8e",
       "reason": "asserts the row a cancel writes, its answer, its end and no lease, the one test that runs that write; its other asserts what is recorded of a step"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::model::tests::a_new_tool_declaring_a_model_runs_it_in_the_skeleton_s_gate_sh",
+      "hash": "d61474175801514d",
+      "reason": "No assertion maps: it adds models to the planned tree and checks doctor finds no Model or Edited drift; align's test checks the desc and skill of the plain plan. Folding it there would edit the tree align's assertions read."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_tool_released_for_macos_alone_is_asked_for_its_release_but_no_check",
+      "hash": "d29aae887c7aaf5f",
+      "reason": "No assertion maps: it checks release = \"macos\" drops the check mode and gate rule; the other checks the agent-when marks of a skill's release.sh, on a different record and script."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::tests::a_fit_is_run_by_a_command_and_truefit_by_truefit_check",
+      "hash": "16a4db54a8143fbf",
+      "reason": "No assertion maps: it checks Rule::Fit findings; the other checks Rule::Nightly on other gates and pins. Each failing alone names its rule."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::xwin::tests::a_cache_outside_a_function_shelters_nothing",
+      "hash": "b1f6abc0a1fa690f",
+      "reason": "No assertion maps: it checks a cache set outside a function shelters no run; the other checks words that are no run at all."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::xwin::tests::a_cargo_of_another_subcommand_is_no_run",
+      "hash": "af8c9f82ebe459bf",
+      "reason": "No assertion maps: it checks composed cargo runs given no xwin; the other checks the skeleton's own release.sh."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::xwin::tests::a_composed_run_is_named_by_its_cargo_line",
+      "hash": "e3fceacf5daf8d17",
+      "reason": "No assertion maps: it checks runs that never spell cargo xwin are named by their cargo line and the fix; the other checks bare cargo xwin lines."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::xwin::tests::cargo_xwin_s_name_is_no_run",
+      "hash": "e0c0a061a85ff419",
+      "reason": "No assertion maps: the drift test checks release.sh modes and the gate's check, not what in a script is a run of cargo-xwin."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::xwin::tests::a_bare_cargo_xwin_is_named_by_its_lines",
+      "hash": "cf339900c8b8149c",
+      "reason": "No assertion maps: it checks the lines a bare cargo xwin is named by and the fix; the other checks wrappers that set the cache find none."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::drift::xwin::tests::the_skeleton_s_release_sh_is_none",
+      "hash": "2c7e6b8b771f4cc5",
+      "reason": "No assertion maps: the binary test runs agent-cli's commands; none asserts the skeleton's release.sh is free of unsheltered cargo xwin."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-help::manual::clap_answers_every_help_flag_from_the_manual",
+      "hash": "7f73beb89ae4c472",
+      "reason": "No assertion maps: it checks clap's --help and -h answer the manual's text; the other checks command_help alone, not clap."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-help::manual::an_unknown_topic_is_an_error_naming_the_topics_there_are",
+      "hash": "a85a7d69071e2043",
+      "reason": "The library's own error for an unknown topic of any tool; the binary's test checks agent-cli's JSON error and its topics, through the process."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-help::manual::one_topic_can_be_asked_for_alone",
+      "hash": "7a8a566c8912f641",
+      "reason": "The library's own topic page text; the binary's test checks help serve's content for a hand-made tool, not topic_help's shape."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-help::manual::the_index_lists_each_command_s_line_by_group_then_each_topic_s",
+      "hash": "f8b048c8edd0b837",
+      "reason": "No assertion maps: it checks the index's text; the other checks only that command_help of no command equals the index, whatever its text."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime-pure::decide::a_runner_takes_its_job_else_the_oldest_queued_or_lost_while_the_cap_allows",
+      "hash": "ee279d6899f32969",
+      "reason": "The pure decision's own table of cases; the runtime's process test reaches one case of it through a running tool."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime-pure::decide::a_tool_s_env_name_is_its_name_in_capitals",
+      "hash": "a656f2fd34abb5bd",
+      "reason": "The pure crate's own test of env_name; agent-help's test is another crate's and asserts Places, not the name."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime-pure::decide::an_answer_is_admitted_only_at_its_kind_and_version",
+      "hash": "3161ece417061d4b",
+      "reason": "The pure decision's own cases (kindless, quoted and missing versions); the runtime test checks the codes through parse."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime-pure::decide::with_an_authenticator_any_ip_and_port_is_listened_on",
+      "hash": "ff0f452319cc6b68",
+      "reason": "No assertion maps: it checks a non-loopback address is taken with an authenticator; the other checks it is refused without one."
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::the_skeleton_is_formatted_for_the_shortest_and_the_longest_name",
+      "kind": "slow-test",
+      "hash": "6bf61f186795ed9b",
+      "seconds": 10.128,
+      "suite_seconds": 71.302,
+      "reason": "Its time is the real rustfmt checking the skeleton's Rust for every name and capability set the gate's cargo fmt --check must hold for; already one rustfmt per thread over in-process plans, so cheaper means fewer cases checked"
     }
   ],
   "kept_files": [
@@ -618,6 +714,30 @@
       "commits_90d": 6,
       "commits_total": 6,
       "reason": "Deep: one entry, connection(), hands its caller a Request to read and answer once (respond, or chunked and linger), and hides HTTP/1.1 whole: the head's bound and its one framing, keep-alive, 100-continue, draining between requests, the reset a client would see of a body left unread, and the 500 of a handler that panicked. Nothing passes through, and serve.rs and stream.rs know no framing of a request. Its churn was replacing tiny_http (ADR 0033), then HEAD for pages and the linger."
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/src/crates.rs",
+      "prod_lines": 210,
+      "commits_90d": 7,
+      "commits_total": 7,
+      "reason": "Already deep: one module reads what a tool's crates are from their manifests (read, binary, tool_name, inherited, giving) behind a few functions doctor, upgrade and new share; its churn is new doctor rules reading more of a manifest, not a leak"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/multipart.rs",
+      "prod_lines": 289,
+      "commits_90d": 6,
+      "commits_total": 6,
+      "reason": "Already deep: one pub(crate) read takes a body, its content type and limits and answers the request and its files, every boundary, header and cap behind it; its tests go through read alone"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/jobs/sqlite.rs",
+      "prod_lines": 271,
+      "commits_90d": 5,
+      "commits_total": 5,
+      "reason": "Already deep: the SQLite adapter of the jobs Store seam, Postgres its second; every transaction (queue, claim, beat, change, finish) behind the trait, its churn new trait methods both adapters gained"
     }
   ],
   "kept_spans": [
@@ -682,8 +802,8 @@
   ],
   "measured": {
     "rust": {
-      "uncovered_lines": 247,
-      "test_seconds": 69.783
+      "uncovered_lines": 242,
+      "test_seconds": 66.173
     }
   }
 }

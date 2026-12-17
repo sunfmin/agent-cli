@@ -775,6 +775,86 @@ mod tests {
         }
     }
 
+    /// A tool's `Answer`, as small as its jobs allow.
+    #[derive(Debug, serde::Serialize, serde::Deserialize)]
+    #[serde(untagged)]
+    enum Answer {
+        Reply(Reply),
+        Refused(Refused),
+    }
+
+    impl From<Reply> for Answer {
+        fn from(reply: Reply) -> Answer {
+            Answer::Reply(reply)
+        }
+    }
+
+    impl From<Refused> for Answer {
+        fn from(refused: Refused) -> Answer {
+            Answer::Refused(refused)
+        }
+    }
+
+    impl crate::Outcome for Answer {
+        fn exit_code(&self) -> u8 {
+            u8::from(matches!(self, Answer::Refused(_)))
+        }
+
+        fn http_status(&self) -> u16 {
+            200
+        }
+    }
+
+    /// `job list` answers every job, oldest first; `job cancel` of a queued
+    /// job ends it at once, its answer the refusal a wait reads, and leaves
+    /// the other queued.
+    #[test]
+    fn a_list_answers_every_job_and_a_cancel_ends_a_queued_one() {
+        let dir = std::env::temp_dir().join(format!("agent-cli-list-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let jobs = Jobs::new("jobs", Some(&dir.join("store.db")), &[], Some("1")).unwrap();
+        let mut store = jobs.store().unwrap();
+        let first = store.queue("/note/import", "{}", now()).unwrap();
+        let second = store.queue("/note/add", "{}", now()).unwrap().to_string();
+        let answer = |command| -> Answer {
+            jobs.answer(command, |_: &mut Steps, _: &mut Events<'_>, (): ()| {
+                panic!("no job runs")
+            })
+        };
+        let Answer::Reply(Reply::Jobs(list)) = answer(JobCommand::List) else {
+            panic!("job list answered no list");
+        };
+        let listed: Vec<_> = list
+            .jobs
+            .iter()
+            .map(|job| (job.job.clone(), job.command.as_str()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (first.to_string(), "/note/import"),
+                (second.clone(), "/note/add")
+            ]
+        );
+
+        let Answer::Reply(Reply::Job(cancelled)) = answer(JobCommand::Cancel {
+            job: first.to_string(),
+        }) else {
+            panic!("job cancel answered no job");
+        };
+        assert_eq!(
+            (cancelled.status.as_str(), cancelled.changed),
+            ("cancelled", Some(true))
+        );
+        assert!(cancelled.ended.is_some(), "{cancelled:?}");
+        let stored = store.rows(Some(first)).unwrap().remove(0).answer.unwrap();
+        assert!(stored.contains("\"job_cancelled\""), "{stored}");
+        let Answer::Reply(Reply::Job(other)) = answer(JobCommand::Show { job: second }) else {
+            panic!("job show answered no job");
+        };
+        assert_eq!(other.status, "queued");
+    }
+
     /// A beat moves the lease of the job it beats on past the one its claim
     /// took, and stops once the attempt no longer runs the job.
     #[test]

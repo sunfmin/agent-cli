@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/agent-cli-skeleton/src/align.rs was changed by 8 fixes in 180 days, and no registered promise's check covers it",
+  "why": "The 8 fixes keep separate upgrade behaviours (a seed's finding kept until it takes its diff, a capability-less fix naming no --with, never blanking description, the root manifest giving only what members take, content not header hash) plus test folds; each is kept by its own unit test in align.rs, a test check truefit cannot see"
+}
