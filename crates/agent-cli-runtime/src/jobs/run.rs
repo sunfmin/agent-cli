@@ -848,6 +848,34 @@ mod tests {
         );
     }
 
+    /// `job cancel` of a queued job ends it at once, cancelled, its answer
+    /// the refusal a wait reads; the other job stays queued.
+    #[test]
+    fn a_cancel_ends_a_queued_job_with_its_refusal() {
+        let (jobs, first, second) = two_queued("cancel");
+        let Answer::Reply(Reply::Job(cancelled)) =
+            answer(&jobs, JobCommand::Cancel { job: first.clone() })
+        else {
+            panic!("job cancel answered no job");
+        };
+        assert_eq!(cancelled.status, "cancelled");
+        assert_eq!(cancelled.changed, Some(true));
+        assert!(cancelled.ended.is_some(), "{cancelled:?}");
+        let row = &jobs
+            .store()
+            .unwrap()
+            .rows(Some(first.parse().unwrap()))
+            .unwrap()[0];
+        let stored: serde_json::Value =
+            serde_json::from_str(row.answer.as_deref().unwrap()).unwrap();
+        assert_eq!(stored["faults"][0]["code"], "job_cancelled", "{stored}");
+        let Answer::Reply(Reply::Job(other)) = answer(&jobs, JobCommand::Show { job: second })
+        else {
+            panic!("job show answered no job");
+        };
+        assert_eq!(other.status, "queued");
+    }
+
     /// A beat moves the lease of the job it beats on past the one its claim
     /// took, and stops once the attempt no longer runs the job.
     #[test]
