@@ -444,6 +444,11 @@ mod tests {
             let endless = head.as_bytes().chain(io::repeat(0));
             assert_eq!(read_parts(endless, &files), refused, "{head}");
         }
+        // So is a JSON body that never ends, its length not said.
+        assert_eq!(
+            super::read(&mut io::repeat(b' '), None, None, &[], 4, 6),
+            too_large("the request's JSON", 1024 * 1024)
+        );
     }
 
     #[test]
