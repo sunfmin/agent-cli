@@ -1,0 +1,33 @@
+{
+  "tree": "9a01b3cca6a3ad1c906869dd1d13ee4252eb0cd6+eedece30414c26dc",
+  "picker": "codex:01a28611-e3c0-7990-9cf6-869729078cfc:default",
+  "author": "claude-code:03165eb9-8d14-551f-8da2-d8f6fa12ee83:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime/src/jobs/run.rs:800:13: replace tests::<impl crate::Outcome for Answer>::exit_code -> u8 with 1",
+        "why": "The list and cancel scenario checks successful reply variants and stored job state without asserting the replies' exit codes.",
+        "outcome": "killed",
+        "first_outcome": "survived"
+      },
+      {
+        "name": "crates/agent-help/src/manual.rs:650:28: replace match guard !groups.contains(&group) with true in groups",
+        "why": "A repeated group could produce a duplicate section in both renderings, leaving the merged equality assertion satisfied.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-help/src/markdown.rs:76:15: replace > with >= in atx",
+        "why": "The changed comparison affects only the exact indentation cutoff for a heading, which the merged manual equality can miss because both renderings share the parser.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/agent-help/tests/manual.rs:268: help_all_answers_the_whole_manual"
+    ]
+  },
+  "added_lines": 79
+}

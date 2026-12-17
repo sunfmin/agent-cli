@@ -806,8 +806,9 @@ mod tests {
     }
 
     /// `job list` answers every job, oldest first; `job cancel` of a queued
-    /// job ends it at once, its answer the refusal a wait reads, and leaves
-    /// the other queued.
+    /// job ends it at once, its answer the refusal a wait reads, which exits
+    /// non-zero where the cancel's own answer exits 0, and leaves the other
+    /// queued.
     #[test]
     fn a_list_answers_every_job_and_a_cancel_ends_a_queued_one() {
         let dir = std::env::temp_dir().join(format!("agent-cli-list-{}", std::process::id()));
@@ -837,9 +838,11 @@ mod tests {
             ]
         );
 
-        let Answer::Reply(Reply::Job(cancelled)) = answer(JobCommand::Cancel {
+        let cancel = answer(JobCommand::Cancel {
             job: first.to_string(),
-        }) else {
+        });
+        assert_eq!(crate::Outcome::exit_code(&cancel), 0, "{cancel:?}");
+        let Answer::Reply(Reply::Job(cancelled)) = cancel else {
             panic!("job cancel answered no job");
         };
         assert_eq!(
@@ -849,6 +852,14 @@ mod tests {
         assert!(cancelled.ended.is_some(), "{cancelled:?}");
         let stored = store.rows(Some(first)).unwrap().remove(0).answer.unwrap();
         assert!(stored.contains("\"job_cancelled\""), "{stored}");
+        let waited = answer(JobCommand::Wait {
+            job: first.to_string(),
+            timeout: Some(0),
+        });
+        assert!(
+            matches!(waited, Answer::Refused(_)) && crate::Outcome::exit_code(&waited) != 0,
+            "{waited:?}"
+        );
         let Answer::Reply(Reply::Job(other)) = answer(JobCommand::Show { job: second }) else {
             panic!("job show answered no job");
         };
