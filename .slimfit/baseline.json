@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 16172,
-      "test_lines": 19793,
-      "tests": 431,
+      "prod_lines": 16257,
+      "test_lines": 19812,
+      "tests": 433,
       "failures": 0,
       "test_seconds": 1.341,
-      "covered_lines": 10058,
+      "covered_lines": 10123,
       "uncovered_lines": 27
     }
   },
@@ -286,12 +286,6 @@
     },
     {
       "suite": "rust",
-      "test": "agent-cli-runtime::multipart::tests::a_part_past_its_limit_is_refused_before_the_rest_is_read",
-      "hash": "a2235c21c26db6ee",
-      "reason": "Not redundant: it asserts each file and the sum at their limits are taken and a byte more refused, also on an endless body; the malformed-body test asserts the messages of bodies that are not the command's, never a limit: a merge would hide which failed"
-    },
-    {
-      "suite": "rust",
       "test": "agent-cli-skeleton::align::tests::doctor_and_next_answer_an_own_file_lacking_a_newer_skeleton_s_change",
       "hash": "6aba19df30c7fdc1",
       "reason": "asserts doctor's untaken finding and next's drift-untaken task for an own release.sh, none without the older template, none once recorded or applied; its other asserts only the words of two fixes, on factorium.toml"
@@ -541,12 +535,6 @@
       "test": "agent-help::manual::the_index_lists_each_command_s_line_by_group_then_each_topic_s",
       "hash": "f8b048c8edd0b837",
       "reason": "No assertion maps: it checks the index's text; the other checks only that command_help of no command equals the index, whatever its text."
-    },
-    {
-      "suite": "rust",
-      "test": "agent-help::manual::the_manual_lists_every_command_by_group_then_every_topic",
-      "hash": "58dd18409ca1240d",
-      "reason": "It is the one test of the manual's text; help all's equality with it is folded in here."
     },
     {
       "suite": "rust",
@@ -814,8 +802,8 @@
   ],
   "measured": {
     "rust": {
-      "uncovered_lines": 247,
-      "test_seconds": 69.783
+      "uncovered_lines": 243,
+      "test_seconds": 62.324
     }
   }
 }
