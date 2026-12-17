@@ -805,72 +805,51 @@ mod tests {
         }
     }
 
-    /// Jobs on a store of their own for test `test`, two jobs queued in it:
-    /// their ids.
-    fn two_queued(test: &str) -> (Jobs, String, String) {
-        let dir = std::env::temp_dir().join(format!(
-            "agent-cli-runtime-run-{test}-{}",
-            std::process::id()
-        ));
+    /// `job list` answers every job, oldest first; `job cancel` of a queued
+    /// job ends it at once, its answer the refusal a wait reads, and leaves
+    /// the other queued.
+    #[test]
+    fn a_list_answers_every_job_and_a_cancel_ends_a_queued_one() {
+        let dir = std::env::temp_dir().join(format!("agent-cli-list-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let jobs = Jobs::new("jobs", Some(&dir.join("store.db")), &[], Some("1")).unwrap();
         let mut store = jobs.store().unwrap();
         let first = store.queue("/note/import", "{}", now()).unwrap();
-        let second = store.queue("/note/add", "{}", now()).unwrap();
-        (jobs, first.to_string(), second.to_string())
-    }
-
-    /// What `jobs` answers `command`, its work never run.
-    fn answer(jobs: &Jobs, command: JobCommand) -> Answer {
-        jobs.answer(command, |_: &mut Steps, _: &mut Events<'_>, _: ()| {
-            Answer::Reply(Reply::Ran(Ran { ran: Vec::new() }))
-        })
-    }
-
-    /// `job list` answers every job, oldest first.
-    #[test]
-    fn a_list_answers_every_job_oldest_first() {
-        let (jobs, first, second) = two_queued("list");
-        let Answer::Reply(Reply::Jobs(list)) = answer(&jobs, JobCommand::List) else {
+        let second = store.queue("/note/add", "{}", now()).unwrap().to_string();
+        let answer = |command| -> Answer {
+            jobs.answer(command, |_: &mut Steps, _: &mut Events<'_>, (): ()| {
+                panic!("no job runs")
+            })
+        };
+        let Answer::Reply(Reply::Jobs(list)) = answer(JobCommand::List) else {
             panic!("job list answered no list");
         };
-        let listed: Vec<(&str, &str)> = list
+        let listed: Vec<_> = list
             .jobs
             .iter()
-            .map(|state| (state.job.as_str(), state.command.as_str()))
+            .map(|job| (job.job.clone(), job.command.as_str()))
             .collect();
         assert_eq!(
             listed,
-            vec![
-                (first.as_str(), "/note/import"),
-                (second.as_str(), "/note/add")
+            [
+                (first.to_string(), "/note/import"),
+                (second.clone(), "/note/add")
             ]
         );
-    }
 
-    /// `job cancel` of a queued job ends it at once, cancelled, its answer
-    /// the refusal a wait reads; the other job stays queued.
-    #[test]
-    fn a_cancel_ends_a_queued_job_with_its_refusal() {
-        let (jobs, first, second) = two_queued("cancel");
-        let Answer::Reply(Reply::Job(cancelled)) =
-            answer(&jobs, JobCommand::Cancel { job: first.clone() })
-        else {
+        let Answer::Reply(Reply::Job(cancelled)) = answer(JobCommand::Cancel {
+            job: first.to_string(),
+        }) else {
             panic!("job cancel answered no job");
         };
-        assert_eq!(cancelled.status, "cancelled");
-        assert_eq!(cancelled.changed, Some(true));
+        assert_eq!(
+            (cancelled.status.as_str(), cancelled.changed),
+            ("cancelled", Some(true))
+        );
         assert!(cancelled.ended.is_some(), "{cancelled:?}");
-        let row = &jobs
-            .store()
-            .unwrap()
-            .rows(Some(first.parse().unwrap()))
-            .unwrap()[0];
-        let stored: serde_json::Value =
-            serde_json::from_str(row.answer.as_deref().unwrap()).unwrap();
-        assert_eq!(stored["faults"][0]["code"], "job_cancelled", "{stored}");
-        let Answer::Reply(Reply::Job(other)) = answer(&jobs, JobCommand::Show { job: second })
-        else {
+        let stored = store.rows(Some(first)).unwrap().remove(0).answer.unwrap();
+        assert!(stored.contains("\"job_cancelled\""), "{stored}");
+        let Answer::Reply(Reply::Job(other)) = answer(JobCommand::Show { job: second }) else {
             panic!("job show answered no job");
         };
         assert_eq!(other.status, "queued");

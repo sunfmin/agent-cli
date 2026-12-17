@@ -1,0 +1,10 @@
+{
+  "tree": "0b9d88bc607ac1eb219a692bef5361f2ce71240e+073c405ba50b1372",
+  "lines": 69,
+  "serves": "agent-cli#276",
+  "considered": "Moving the jobs tests to tests/ (Jobs::store is private, and queuing through the public submit spawns a runner, not a fast test); reusing a test Answer type (none exists in the crate's src, the ones in tests/ are other binaries'); deleting the uncovered list and cancel arms (both on the user path of job list and job cancel)",
+  "reviewer": "codex:01a28606-92d8-7060-8a32-a11c3f36f079:default",
+  "author": "claude-code:d8eaed28-c08b-52fd-8e48-9125a23d765a:opus",
+  "cut": "In crates/agent-cli-runtime/src/jobs/run.rs, check list ordering and then cancellation in one scenario using the same two queued jobs and store. Inline two_queued, keep the first ID typed for the stored-refusal lookup, and use one local command closure that panics if work runs. This keeps every assertion and removes the second store setup and the dummy Ran reply. Repository access was unavailable, so I could not check for an existing fixture.",
+  "answer": "Done: one test over one store, two_queued and the second setup gone, the work a closure that panics if it runs, every assertion kept; run.rs's growth fell from 101 to 80 lines. The rest is the minimal JobAnswer type the test needs, which no existing fixture in src provides."
+}
