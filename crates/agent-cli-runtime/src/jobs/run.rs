@@ -775,6 +775,79 @@ mod tests {
         }
     }
 
+    /// A tool's `Answer`, as small as its jobs allow.
+    #[derive(Debug, serde::Serialize, serde::Deserialize)]
+    #[serde(untagged)]
+    enum Answer {
+        Reply(Reply),
+        Refused(Refused),
+    }
+
+    impl From<Reply> for Answer {
+        fn from(reply: Reply) -> Answer {
+            Answer::Reply(reply)
+        }
+    }
+
+    impl From<Refused> for Answer {
+        fn from(refused: Refused) -> Answer {
+            Answer::Refused(refused)
+        }
+    }
+
+    impl crate::Outcome for Answer {
+        fn exit_code(&self) -> u8 {
+            u8::from(matches!(self, Answer::Refused(_)))
+        }
+
+        fn http_status(&self) -> u16 {
+            200
+        }
+    }
+
+    /// Jobs on a store of their own for test `test`, two jobs queued in it:
+    /// their ids.
+    fn two_queued(test: &str) -> (Jobs, String, String) {
+        let dir = std::env::temp_dir().join(format!(
+            "agent-cli-runtime-run-{test}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let jobs = Jobs::new("jobs", Some(&dir.join("store.db")), &[], Some("1")).unwrap();
+        let mut store = jobs.store().unwrap();
+        let first = store.queue("/note/import", "{}", now()).unwrap();
+        let second = store.queue("/note/add", "{}", now()).unwrap();
+        (jobs, first.to_string(), second.to_string())
+    }
+
+    /// What `jobs` answers `command`, its work never run.
+    fn answer(jobs: &Jobs, command: JobCommand) -> Answer {
+        jobs.answer(command, |_: &mut Steps, _: &mut Events<'_>, _: ()| {
+            Answer::Reply(Reply::Ran(Ran { ran: Vec::new() }))
+        })
+    }
+
+    /// `job list` answers every job, oldest first.
+    #[test]
+    fn a_list_answers_every_job_oldest_first() {
+        let (jobs, first, second) = two_queued("list");
+        let Answer::Reply(Reply::Jobs(list)) = answer(&jobs, JobCommand::List) else {
+            panic!("job list answered no list");
+        };
+        let listed: Vec<(&str, &str)> = list
+            .jobs
+            .iter()
+            .map(|state| (state.job.as_str(), state.command.as_str()))
+            .collect();
+        assert_eq!(
+            listed,
+            vec![
+                (first.as_str(), "/note/import"),
+                (second.as_str(), "/note/add")
+            ]
+        );
+    }
+
     /// A beat moves the lease of the job it beats on past the one its claim
     /// took, and stops once the attempt no longer runs the job.
     #[test]
