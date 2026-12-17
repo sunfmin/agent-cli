@@ -1,0 +1,6 @@
+{
+  "kind": "fixed-often",
+  "mark": "not",
+  "summary": "crates/agent-cli-skeleton/src/lib.rs was changed by 4 fixes in 180 days, and no registered promise's check covers it",
+  "why": "The 4 fixes are unrelated slips: a test fold, deleting Refusal::code which nothing called, a doctor desc line and a fix message naming the truefit version guard; what they keep is checked by unit tests, a test check truefit cannot see"
+}
