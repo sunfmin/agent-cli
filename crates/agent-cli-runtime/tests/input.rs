@@ -54,6 +54,24 @@ fn a_producing_command_s_answer_is_read_back_as_its_type() {
     assert_eq!(stamped.0, moved);
 }
 
+/// An answer that is no JSON object: it has no fields to stamp.
+#[derive(Debug, Serialize, Deserialize)]
+struct Bare(u32);
+
+impl Format for Bare {
+    const KIND: &'static str = "tracker.bare";
+    const VERSION: u32 = 1;
+}
+
+#[test]
+fn an_answer_that_is_no_json_object_is_not_printed_but_named() {
+    let printed = serde_json::to_string(&Stamped(Bare(7)));
+    assert_eq!(
+        printed.expect_err("refused").to_string(),
+        "tracker.bare is not a JSON object"
+    );
+}
+
 #[test]
 fn an_unknown_kind_version_or_field_is_refused_with_its_code() {
     let read = |value: serde_json::Value| parse::<Moved>(value.to_string().as_bytes());
