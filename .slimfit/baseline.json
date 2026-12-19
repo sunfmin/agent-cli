@@ -592,6 +592,12 @@
       "test": "agent-cli-runtime::auth::handle_takes_the_identity_of_a_good_credential",
       "hash": "5eb59428fc404e69",
       "reason": "It checks a tool's own Authenticator hands handle its identity, over ureq and call_with; the Postgres sessions test checks Sessions' tokens across two servers, a different authenticator and setup"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::jobs::sqlite::tests::a_beat_holds_the_lease_only_for_the_attempt_that_runs_the_job",
+      "hash": "5d4cfef2ba45521a",
+      "reason": "It checks the SQLite store's beat itself: another attempt's beat is refused and leaves the lease, a finished job's beat is refused and its lease cleared; the Beat thread test asserts only that the lease moves on and the thread stops"
     }
   ],
   "kept_files": [
