@@ -1,0 +1,36 @@
+{
+  "tree": "5417ac25d68a5b8164318f7c326e8dc41bbd153e+d1fba762150c532c",
+  "picker": "codex:01a29050-6f3c-7362-aa80-2e84a8279614:default",
+  "author": "claude-code:9c2fbd51-8646-556e-8d0e-c17521fbad39:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-help-derive/src/topic.rs:13:31: replace match guard data.fields.is_empty() with true in expand",
+        "why": "Every merged case uses a unit struct, so accepting topics with fields could go unnoticed.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-help-derive/src/docs.rs:55:9: replace Part::is_blank -> bool with false",
+        "why": "Checks that the merged blank-comment case still distinguishes whitespace-only documentation from usable Markdown.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-help-derive/src/topic.rs:84:13: replace && with || in is_kebab_case",
+        "why": "Checks that validation through expand still rejects empty segments and nonempty segments containing forbidden characters.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/agent-help-derive/src/topic.rs:134: a_topic_without_a_doc_comment_is_refused_naming_it",
+      "crates/agent-help-derive/src/topic.rs:147: a_blank_doc_comment_is_no_doc_comment",
+      "crates/agent-help-derive/src/topic.rs:170: a_name_that_is_not_kebab_case_is_refused",
+      "crates/agent-help-derive/src/topic.rs:187: a_kebab_case_name_is_accepted"
+    ]
+  },
+  "added_lines": 0
+}
