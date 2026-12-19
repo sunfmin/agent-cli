@@ -776,6 +776,15 @@
       "function": "Store::change (closure)",
       "hash": "1e7efbcb891920d9",
       "reason": "runs only against a real Postgres server (a cluster process a test starts), never in a fast test; what it decides, a cancel of a job on Postgres, is asserted by tool.rs's a_job_cancelled_answers_job_cancelled::postgres through the notes binary, which coverage does not record"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/jobs/run.rs",
+      "start": 803,
+      "end": 805,
+      "function": "Answer::http_status",
+      "hash": "a9993d4790d97174",
+      "reason": "Outcome::http_status is a required method of the test module's own Answer; no test of jobs/run.rs serves that Answer over HTTP, so a fast test could only call it, not assert anything it decides"
     }
   ],
   "kept_mutants": [
