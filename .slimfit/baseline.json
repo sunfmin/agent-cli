@@ -580,6 +580,18 @@
       "test": "agent-cli-runtime::multipart::tests::a_part_past_its_limit_is_refused_before_the_rest_is_read",
       "hash": "0943b68c4288130f",
       "reason": "It checks the limits (a file and the sum at their bounds taken, a byte more refused, an endless part or JSON refused); a_body_that_is_not_the_command_s_is_refused_saying_why checks malformed bodies, none of these limits; merged, a failure would not say which behaviour broke"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::auth::an_open_command_is_not_authenticated",
+      "hash": "56a4d23f6fed38f0",
+      "reason": "It checks a tool's own Authenticator: an open path is never authenticated (asked stays 0) and answers anyone()'s identity; the session test checks the runtime's Sessions on /login, asserting neither"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::auth::handle_takes_the_identity_of_a_good_credential",
+      "hash": "5eb59428fc404e69",
+      "reason": "It checks a tool's own Authenticator hands handle its identity, over ureq and call_with; the Postgres sessions test checks Sessions' tokens across two servers, a different authenticator and setup"
     }
   ],
   "kept_files": [
