@@ -784,6 +784,14 @@
       "commits_90d": 7,
       "commits_total": 7,
       "reason": "Already deep: one public function, unsheltered(script), hides all reading of how a release.sh runs cargo-xwin (functions, composed runs, the cache variable); its churn is that reading refined, each change behind the same interface"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/jobs.rs",
+      "prod_lines": 115,
+      "commits_90d": 8,
+      "commits_total": 8,
+      "reason": "The jobs module's root: the job command and its answers, the wire contract a client builds alone (feature job-command), with Jobs and both stores behind it in run.rs, sqlite.rs and postgres.rs; its churn is that contract changing, and nothing passes through it"
     }
   ],
   "kept_spans": [
