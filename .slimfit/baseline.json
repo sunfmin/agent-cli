@@ -776,6 +776,14 @@
       "commits_90d": 7,
       "commits_total": 7,
       "reason": "Already deep: the one home of the flags many tools share, each a small clap Args type (DryRun, Db, DbUrl, All) plus Db::path and Places, and one check (options) behind a crate-private entry; its churn is flags being added, not a shallow interface or a concept spread elsewhere"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/src/drift/xwin.rs",
+      "prod_lines": 144,
+      "commits_90d": 7,
+      "commits_total": 7,
+      "reason": "Already deep: one public function, unsheltered(script), hides all reading of how a release.sh runs cargo-xwin (functions, composed runs, the cache variable); its churn is that reading refined, each change behind the same interface"
     }
   ],
   "kept_spans": [
