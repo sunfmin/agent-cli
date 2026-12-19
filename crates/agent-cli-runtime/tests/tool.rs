@@ -1476,3 +1476,41 @@ fn a_job_queued_answers_queued_however_soon_it_ends() {
         assert_eq!(queued["started"], Value::Null, "round {round}: {queued}");
     }
 }
+
+#[test]
+fn a_stream_carries_its_headers_and_none_that_would_break_its_head() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.local_addr().unwrap());
+    let head = thread::spawn(move || {
+        let (stream, _) = server.accept().unwrap();
+        let mut reader = BufReader::new(&stream);
+        let mut head = String::new();
+        while reader.read_line(&mut head).unwrap() > 2 {}
+        (&stream)
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        head
+    });
+    let headers = [
+        ("Authorization", "Bearer op_1"),
+        ("X-Smuggled", "a\r\nX-Injected: b"),
+    ];
+    let request = json!({"command": "note_count"});
+    stream::call_with::<_, Refused>(
+        &url,
+        "/note/count",
+        &request,
+        &headers,
+        io::empty(),
+        &mut Vec::new(),
+    );
+    let head = head.join().unwrap();
+    assert!(
+        head.contains("\r\nAuthorization: Bearer op_1\r\n"),
+        "{head}"
+    );
+    assert!(
+        !head.contains("X-Smuggled") && !head.contains("X-Injected"),
+        "{head}"
+    );
+}
