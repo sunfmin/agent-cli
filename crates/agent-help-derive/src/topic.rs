@@ -131,30 +131,32 @@ mod tests {
     }
 
     #[test]
-    fn a_topic_without_a_doc_comment_is_refused_naming_it() {
-        let error = error_of(parse_quote! {
-            #[topic(name = "sign-in")]
-            struct SignIn;
-        });
-        assert_eq!(
-            error,
-            "topic `SignIn` has no doc comment, and its doc comment is its Markdown: \
-             write it as `///` lines, or as `#[doc = include_str!(\"sign-in.md\")]`"
-        );
-    }
-
-    #[test]
-    fn a_blank_doc_comment_is_no_doc_comment() {
-        let error = error_of(parse_quote! {
-            ///
-            #[doc = "  "]
-            #[topic(name = "sign-in")]
-            struct SignIn;
-        });
-        assert!(
-            error.starts_with("topic `SignIn` has no doc comment"),
-            "{error}"
-        );
+    fn a_topic_without_a_doc_comment_or_with_a_blank_one_is_refused_naming_it() {
+        for (case, input) in [
+            (
+                "none",
+                parse_quote! {
+                    #[topic(name = "sign-in")]
+                    struct SignIn;
+                },
+            ),
+            (
+                "blank",
+                parse_quote! {
+                    ///
+                    #[doc = "  "]
+                    #[topic(name = "sign-in")]
+                    struct SignIn;
+                },
+            ),
+        ] {
+            assert_eq!(
+                error_of(input),
+                "topic `SignIn` has no doc comment, and its doc comment is its Markdown: \
+                 write it as `///` lines, or as `#[doc = include_str!(\"sign-in.md\")]`",
+                "{case}"
+            );
+        }
     }
 
     #[test]
@@ -167,7 +169,15 @@ mod tests {
     }
 
     #[test]
-    fn a_name_that_is_not_kebab_case_is_refused() {
+    fn a_kebab_case_name_is_accepted_and_any_other_refused() {
+        for name in ["sign-in", "s3", "object-store-v2"] {
+            let expanded = expand(&parse_quote! {
+                /// How to sign in.
+                #[topic(name = #name)]
+                struct SignIn;
+            });
+            assert!(expanded.is_ok(), "{name}: {:?}", expanded.err());
+        }
         for name in [
             "SignIn", "sign_in", "sign--in", "-sign", "sign-", "", "sign in",
         ] {
@@ -180,13 +190,6 @@ mod tests {
                 error.starts_with("a topic's name is kebab-case"),
                 "{name}: {error}"
             );
-        }
-    }
-
-    #[test]
-    fn a_kebab_case_name_is_accepted() {
-        for name in ["sign-in", "s3", "object-store-v2"] {
-            assert!(is_kebab_case(name), "{name}");
         }
     }
 
