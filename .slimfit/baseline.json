@@ -568,6 +568,12 @@
       "seconds": 10.128,
       "suite_seconds": 71.302,
       "reason": "Its time is the real rustfmt checking the skeleton's Rust for every name and capability set the gate's cargo fmt --check must hold for; already one rustfmt per thread over in-process plans, so cheaper means fewer cases checked"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::add_answers_a_diff_for_each_file_the_tool_owns",
+      "hash": "6762185ff2c93f82",
+      "reason": "Its setup conflicts with add_writes_what_new_with_writes_and_never_the_tool_s_own (serve added to a db tool whose core, binary and tests are its own, vs jobs added to a plain tool with only its core its own), and none of its assertions (a diff per owned file, the same with --dry-run, each diff applying to what new --with writes) is made there"
     }
   ],
   "kept_files": [
