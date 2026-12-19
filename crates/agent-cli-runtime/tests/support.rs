@@ -651,6 +651,18 @@ fn each_support_command_reads_into_its_request_its_files_read() {
     );
     let small = support::LIMITS.lowered(4000, 5, 2);
     assert_eq!(requested(&feedback, small), Err("too_large".to_owned()));
+    let gone = dir.join("gone.png");
+    let gone = [
+        "feedback",
+        "--text",
+        "hi",
+        "--screenshot",
+        gone.to_str().unwrap(),
+    ];
+    assert_eq!(
+        requested(&gone, support::LIMITS),
+        Err("bad_file".to_owned())
+    );
     for (args, request) in [
         (
             &["inbox", "--user", "ada"][..],

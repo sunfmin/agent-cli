@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 16251,
-      "test_lines": 19812,
+      "test_lines": 19880,
       "tests": 432,
       "failures": 0,
       "test_seconds": 1.341,
-      "covered_lines": 10123,
+      "covered_lines": 10136,
       "uncovered_lines": 27
     }
   },
@@ -568,6 +568,36 @@
       "seconds": 10.128,
       "suite_seconds": 71.302,
       "reason": "Its time is the real rustfmt checking the skeleton's Rust for every name and capability set the gate's cargo fmt --check must hold for; already one rustfmt per thread over in-process plans, so cheaper means fewer cases checked"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli::binary::add_answers_a_diff_for_each_file_the_tool_owns",
+      "hash": "6762185ff2c93f82",
+      "reason": "Its setup conflicts with add_writes_what_new_with_writes_and_never_the_tool_s_own (serve added to a db tool whose core, binary and tests are its own, vs jobs added to a plain tool with only its core its own), and none of its assertions (a diff per owned file, the same with --dry-run, each diff applying to what new --with writes) is made there"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::multipart::tests::a_part_past_its_limit_is_refused_before_the_rest_is_read",
+      "hash": "0943b68c4288130f",
+      "reason": "It checks the limits (a file and the sum at their bounds taken, a byte more refused, an endless part or JSON refused); a_body_that_is_not_the_command_s_is_refused_saying_why checks malformed bodies, none of these limits; merged, a failure would not say which behaviour broke"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::auth::an_open_command_is_not_authenticated",
+      "hash": "56a4d23f6fed38f0",
+      "reason": "It checks a tool's own Authenticator: an open path is never authenticated (asked stays 0) and answers anyone()'s identity; the session test checks the runtime's Sessions on /login, asserting neither"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::auth::handle_takes_the_identity_of_a_good_credential",
+      "hash": "5eb59428fc404e69",
+      "reason": "It checks a tool's own Authenticator hands handle its identity, over ureq and call_with; the Postgres sessions test checks Sessions' tokens across two servers, a different authenticator and setup"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::jobs::sqlite::tests::a_beat_holds_the_lease_only_for_the_attempt_that_runs_the_job",
+      "hash": "5d4cfef2ba45521a",
+      "reason": "It checks the SQLite store's beat itself: another attempt's beat is refused and leaves the lease, a finished job's beat is refused and its lease cleared; the Beat thread test asserts only that the lease moves on and the thread stops"
     }
   ],
   "kept_files": [
@@ -738,6 +768,30 @@
       "commits_90d": 5,
       "commits_total": 5,
       "reason": "Already deep: the SQLite adapter of the jobs Store seam, Postgres its second; every transaction (queue, claim, beat, change, finish) behind the trait, its churn new trait methods both adapters gained"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-help/src/shared.rs",
+      "prod_lines": 161,
+      "commits_90d": 7,
+      "commits_total": 7,
+      "reason": "Already deep: the one home of the flags many tools share, each a small clap Args type (DryRun, Db, DbUrl, All) plus Db::path and Places, and one check (options) behind a crate-private entry; its churn is flags being added, not a shallow interface or a concept spread elsewhere"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/src/drift/xwin.rs",
+      "prod_lines": 144,
+      "commits_90d": 7,
+      "commits_total": 7,
+      "reason": "Already deep: one public function, unsheltered(script), hides all reading of how a release.sh runs cargo-xwin (functions, composed runs, the cache variable); its churn is that reading refined, each change behind the same interface"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/jobs.rs",
+      "prod_lines": 115,
+      "commits_90d": 8,
+      "commits_total": 8,
+      "reason": "The jobs module's root: the job command and its answers, the wire contract a client builds alone (feature job-command), with Jobs and both stores behind it in run.rs, sqlite.rs and postgres.rs; its churn is that contract changing, and nothing passes through it"
     }
   ],
   "kept_spans": [
@@ -776,6 +830,15 @@
       "function": "Store::change (closure)",
       "hash": "1e7efbcb891920d9",
       "reason": "runs only against a real Postgres server (a cluster process a test starts), never in a fast test; what it decides, a cancel of a job on Postgres, is asserted by tool.rs's a_job_cancelled_answers_job_cancelled::postgres through the notes binary, which coverage does not record"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/jobs/run.rs",
+      "start": 803,
+      "end": 805,
+      "function": "Answer::http_status",
+      "hash": "a9993d4790d97174",
+      "reason": "Outcome::http_status is a required method of the test module's own Answer; no test of jobs/run.rs serves that Answer over HTTP, so a fast test could only call it, not assert anything it decides"
     }
   ],
   "kept_mutants": [
@@ -816,8 +879,8 @@
   ],
   "measured": {
     "rust": {
-      "uncovered_lines": 239,
-      "test_seconds": 62.565
+      "uncovered_lines": 226,
+      "test_seconds": 60.408
     }
   }
 }

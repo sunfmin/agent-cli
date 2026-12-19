@@ -810,3 +810,19 @@ fn a_write_that_carries_a_file_is_audited_naming_its_part_without_its_bytes() {
         r#"{"command":"attach","photo":{"part":"photo","name":"meal.jpg","content_type":"image/jpeg","bytes":15}}"#
     );
 }
+
+#[test]
+fn a_tool_s_own_roles_replace_the_runtime_s_and_its_last_is_a_local_run_s() {
+    let dir = tempdir("own-roles");
+    let operators = sqlite(&dir).with_roles(&["guest", "owner"]);
+    assert_eq!(operators.local().role, "owner");
+    let refusal = operators
+        .issue("sam", "admin", Duration::from_secs(60))
+        .unwrap_err();
+    assert_eq!(refusal.code(), "unknown_role");
+    assert!(
+        operators
+            .issue("sam", "guest", Duration::from_secs(60))
+            .is_ok()
+    );
+}
