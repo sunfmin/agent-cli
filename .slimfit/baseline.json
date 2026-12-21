@@ -826,6 +826,14 @@
       "commits_90d": 6,
       "commits_total": 6,
       "reason": "Already deep: three calls (unified, between, taken) hide a longest-common-subsequence match, hunk spans with merged context and the apply -R check; callers in align.rs and lib.rs pass texts and get a diff or a verdict; its churn was the growth review's cuts and Flux's loop, which made it smaller"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/src/lexed.rs",
+      "prod_lines": 134,
+      "commits_90d": 6,
+      "commits_total": 6,
+      "reason": "Already deep: sources, files, bare and identifiers hide rustc's lexer and the blanking of comments, literals and #[cfg(test)] items, so every doctor rule reads one Source type; its churn moved it onto ra_ap_rustc_lexer and made it that one type, which deepened it"
     }
   ],
   "kept_spans": [
