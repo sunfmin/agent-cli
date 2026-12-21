@@ -848,6 +848,15 @@
       "function": "Operators::take (closure)",
       "hash": "08970f6c81fcfb50",
       "reason": "The other confirm's branch of a race: confirms() already refuses a plan read as used, so the UPDATE marks none only when another confirm of the same plan marked it between this one's read and write; no fast test orders two confirms that way, and the single-confirm path is tested"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/serve/http.rs",
+      "start": 116,
+      "end": 119,
+      "function": "begun",
+      "hash": "8be053a63dcd6da6",
+      "reason": "The arms for a read the OS interrupts (EINTR, read again) or fails (a reset, the connection ends as at a client's close): no fast test can make the OS interrupt or fail a read on demand; the end of a connection is asserted by an_idle_connection_is_closed_once_the_server_drains and the serve tests"
     }
   ],
   "kept_mutants": [
