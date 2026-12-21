@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 16251,
-      "test_lines": 19880,
-      "tests": 432,
+      "test_lines": 19876,
+      "tests": 430,
       "failures": 0,
       "test_seconds": 1.341,
-      "covered_lines": 10136,
+      "covered_lines": 10140,
       "uncovered_lines": 27
     }
   },
@@ -211,24 +211,6 @@
       "test": "agent-cli-runtime::openapi::each_operation_takes_its_command_s_request_and_answers_the_answer_or_a_refusal",
       "hash": "c5458b1edbd7696c",
       "reason": "It asserts each operation's body, responses, summary and unique body refs; the refusal-codes test asserts only codes"
-    },
-    {
-      "suite": "rust",
-      "test": "agent-cli-runtime::operators::a_role_too_low_is_refused_naming_the_role_and_every_write_is_one_audit_row",
-      "hash": "c15bc65523680b57",
-      "reason": "It asserts role_needed, no_credential, bad_credential and one audit row per write; the model test asserts only model_not_allowed"
-    },
-    {
-      "suite": "rust",
-      "test": "agent-cli-runtime::operators::personal_fields_are_masked_unless_a_role_that_may_reveals_them_and_each_reveal_is_audited",
-      "hash": "059a74f5ab523205",
-      "reason": "It asserts masking, reveal by role, reveal_forbidden and the reveal's audit row; the model test asserts none of it"
-    },
-    {
-      "suite": "rust",
-      "test": "agent-cli-runtime::operators::a_client_driven_by_a_model_the_server_does_not_list_is_refused",
-      "hash": "a51d236a5c0dd8c1",
-      "reason": "It asserts model_not_allowed for an unlisted or undeclared model, served and local; the session test asserts nothing of models"
     },
     {
       "suite": "rust",
@@ -903,8 +885,8 @@
   ],
   "measured": {
     "rust": {
-      "uncovered_lines": 226,
-      "test_seconds": 61.015
+      "uncovered_lines": 222,
+      "test_seconds": 57.974
     }
   }
 }
