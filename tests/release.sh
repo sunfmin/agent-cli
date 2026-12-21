@@ -216,6 +216,10 @@ rm -r "$repo/skills"
 #   ok      its step runs, and it ends green 195s after its dispatch
 #   red     its step fails, 60s after
 #   lost    GitHub gives it no runner, and fails it 903s after, as it does
+#   partly  as lost, but only its macOS job: one beside it ran, green, and one
+#           was skipped, as in the runs of a tool the tap tests elsewhere first
+#   mixed   as partly, but the job that ran failed
+#   skipped it fails with no job but a skipped one
 #   stopped someone cancels it in the queue, 60s after
 #   nojobs  its workflow does not start, so it has no job
 #   unsent  TERM comes as it is dispatched, and GitHub never has it
@@ -241,7 +245,7 @@ of() {
     case $kind in
     ok) ends=195 conclusion=success ;;
     red) ends=60 conclusion=failure ;;
-    lost) ends=903 conclusion=failure ;;
+    lost | partly | mixed | skipped) ends=903 conclusion=failure ;;
     stopped) ends=60 conclusion=cancelled ;;
     nojobs) ends=0 conclusion=startup_failure ;;
     esac
@@ -314,6 +318,15 @@ case "$1 $2" in
     of "$r"
     case $kind in
     nojobs) echo '{"jobs": []}' ;;
+    partly | mixed)
+        if [ "$kind" = mixed ]; then ran=failure; else ran=success; fi
+        cat <<JOBS
+{"jobs": [{"id": 80$r, "conclusion": "$ran", "steps": [{"name": "Test"}], "runner_id": 7, "runner_name": "GitHub Actions 7"},
+    {"id": 81$r, "conclusion": "skipped", "steps": [], "runner_id": null, "runner_name": null},
+    {"id": 90$r, "conclusion": "cancelled", "steps": [], "runner_id": 0, "runner_name": ""}]}
+JOBS
+        ;;
+    skipped) echo "{\"jobs\": [{\"id\": 81$r, \"conclusion\": \"skipped\", \"steps\": [], \"runner_id\": null, \"runner_name\": null}]}" ;;
     lost | stopped) echo "{\"jobs\": [{\"id\": 90$r, \"conclusion\": \"cancelled\", \"steps\": [], \"runner_id\": 0, \"runner_name\": \"\"}]}" ;;
     *) echo "{\"jobs\": [{\"id\": 90$r, \"conclusion\": \"$conclusion\", \"steps\": [{\"name\": \"Build\"}], \"runner_id\": 7, \"runner_name\": \"GitHub Actions 7\"}]}" ;;
     esac | answer
@@ -322,11 +335,12 @@ case "$1 $2" in
     r=${2%/annotations}
     of "${r##*/90}"
     case $kind in
-    lost) echo '[{"annotation_level": "failure", "message": "The job was not acquired by Runner of type hosted even after multiple attempts"}]' ;;
+    lost | partly | mixed) echo '[{"annotation_level": "failure", "message": "The job was not acquired by Runner of type hosted even after multiple attempts"}]' ;;
     red) echo '[{"annotation_level": "failure", "message": "Process completed with exit code 1."}]' ;;
     *) echo '[]' ;;
     esac | answer
     ;;
+"api repos/sunfmin/homebrew-tap/check-runs/8"*) echo '[]' | answer ;;
 "api repos/sunfmin/homebrew-tap/contents/Formula/demo.rb")
     printf '  version "1.2.3"\n    url "https://tap/macos.tar.gz"\n    sha256 "%s"\n' \
         "$(shasum -a 256 "$GH/macos.tar.gz" | cut -d' ' -f1)"
@@ -473,6 +487,21 @@ logged 0 '^gh run cancel ' "cancelled runs"
 undone
 [ "$(grep -c "$NO_RUNNER" "$tmp/out")" = 2 ] || fail "the cut did not say why it repeated each run"
 grep -q '^release: demo v1.2.3 is published' "$tmp/out" || fail "the cut did not say it published"
+
+# So is a run whose macOS job alone was never given a runner, beside jobs that
+# ran green or were skipped.
+cut_demo '' partly ok || fail "the cut failed though only its macOS job had no runner, and its second run was green"
+logged 2 '^gh workflow run ' "dispatches after a run whose macOS job had no runner"
+undone
+[ "$(grep -c "$NO_RUNNER" "$tmp/out")" = 1 ] || fail "the cut did not say why it repeated the run"
+
+# A run with a job that ran and failed is not repeated, whatever another job
+# lacked; nor is one none of whose jobs waited for a runner.
+for kind in mixed skipped; do
+    cut_demo '' "$kind" ok && fail "the cut passed a run that was $kind"
+    logged 1 '^gh workflow run ' "dispatches after a run that was $kind"
+    undone
+done
 
 # A run whose step failed is red at once, with its log and its annotations.
 cut_demo '' red ok && fail "the cut passed a run whose step failed"
