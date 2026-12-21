@@ -2,8 +2,7 @@
 //! and who may read which inbox.
 
 use agent_cli_runtime_pure::{
-    Attaching, LIMITS, Refusal, State, Who, admits_files, inbox_of, operator_only, status_of,
-    text_of, user_of,
+    Attaching, LIMITS, Refusal, State, Who, admits_files, inbox_of, operator_only, text_of, user_of,
 };
 
 const PNG: Attaching = Attaching {
@@ -13,16 +12,13 @@ const PNG: Attaching = Attaching {
 };
 
 #[test]
-fn a_tool_lowers_a_limit_and_never_raises_one() {
+fn text_is_trimmed_and_held_to_its_limit_in_characters_which_a_tool_may_lower_only() {
     let lowered = LIMITS.lowered(100, 9, 1024);
     assert_eq!(
         (lowered.text, lowered.screenshots, lowered.file),
-        (100, LIMITS.screenshots, 1024)
+        (100, LIMITS.screenshots, 1024),
+        "a tool lowers a limit and never raises one"
     );
-}
-
-#[test]
-fn text_is_trimmed_and_held_to_its_limit_in_characters() {
     assert_eq!(
         text_of(LIMITS, "feedback", "  it broke \n"),
         Ok("it broke".to_owned())
@@ -41,7 +37,7 @@ fn text_is_trimmed_and_held_to_its_limit_in_characters() {
 }
 
 #[test]
-fn feedback_takes_its_screenshots_as_images_and_each_file_to_its_limit() {
+fn feedback_takes_five_screenshots_as_images_and_each_file_to_its_limit_of_eight_mib() {
     let log = Attaching {
         name: "log.txt",
         content_type: "text/plain",
@@ -62,10 +58,7 @@ fn feedback_takes_its_screenshots_as_images_and_each_file_to_its_limit() {
         limit: 9,
     };
     assert_eq!(admits_files(small, &[], Some(log)), Err(large));
-}
-
-#[test]
-fn feedback_takes_five_screenshots_and_files_of_eight_mib_and_no_more() {
+    // Unlowered, five screenshots of 8 MiB each, and no byte more.
     const MIB_8: u64 = 8 * 1024 * 1024;
     let at = |bytes| Attaching { bytes, ..PNG };
     assert_eq!(admits_files(LIMITS, &[at(MIB_8); 5], None), Ok(()));
@@ -111,21 +104,4 @@ fn feedback_is_a_user_s_and_tickets_an_operator_s() {
     );
     assert_eq!(operator_only(&Who::Operator), Ok(()));
     assert_eq!(operator_only(&ada).unwrap_err().code(), "forbidden");
-}
-
-#[test]
-fn support_s_refusals_have_their_statuses() {
-    let codes = [
-        ("empty_text", 400),
-        ("text_too_long", 400),
-        ("too_many_screenshots", 400),
-        ("not_an_image", 400),
-        ("no_user", 400),
-        ("no_ticket", 404),
-        ("no_message", 404),
-        ("no_attachment", 404),
-    ];
-    for (code, status) in codes {
-        assert_eq!(status_of(code), status, "{code}");
-    }
 }

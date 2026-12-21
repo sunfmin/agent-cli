@@ -2,11 +2,11 @@
   "suites": {
     "rust": {
       "prod_lines": 16251,
-      "test_lines": 19880,
-      "tests": 432,
+      "test_lines": 19877,
+      "tests": 429,
       "failures": 0,
       "test_seconds": 1.341,
-      "covered_lines": 10136,
+      "covered_lines": 10140,
       "uncovered_lines": 27
     }
   },
@@ -211,24 +211,6 @@
       "test": "agent-cli-runtime::openapi::each_operation_takes_its_command_s_request_and_answers_the_answer_or_a_refusal",
       "hash": "c5458b1edbd7696c",
       "reason": "It asserts each operation's body, responses, summary and unique body refs; the refusal-codes test asserts only codes"
-    },
-    {
-      "suite": "rust",
-      "test": "agent-cli-runtime::operators::a_role_too_low_is_refused_naming_the_role_and_every_write_is_one_audit_row",
-      "hash": "c15bc65523680b57",
-      "reason": "It asserts role_needed, no_credential, bad_credential and one audit row per write; the model test asserts only model_not_allowed"
-    },
-    {
-      "suite": "rust",
-      "test": "agent-cli-runtime::operators::personal_fields_are_masked_unless_a_role_that_may_reveals_them_and_each_reveal_is_audited",
-      "hash": "059a74f5ab523205",
-      "reason": "It asserts masking, reveal by role, reveal_forbidden and the reveal's audit row; the model test asserts none of it"
-    },
-    {
-      "suite": "rust",
-      "test": "agent-cli-runtime::operators::a_client_driven_by_a_model_the_server_does_not_list_is_refused",
-      "hash": "a51d236a5c0dd8c1",
-      "reason": "It asserts model_not_allowed for an unlisted or undeclared model, served and local; the session test asserts nothing of models"
     },
     {
       "suite": "rust",
@@ -598,6 +580,42 @@
       "test": "agent-cli-runtime::jobs::sqlite::tests::a_beat_holds_the_lease_only_for_the_attempt_that_runs_the_job",
       "hash": "5d4cfef2ba45521a",
       "reason": "It checks the SQLite store's beat itself: another attempt's beat is refused and leaves the lease, a finished job's beat is refused and its lease cleared; the Beat thread test asserts only that the lease moves on and the thread stops"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::postgres::a_killed_postmasters_segment_is_removed_by_the_next_start",
+      "hash": "9f42d0b4e6e1440c",
+      "reason": "Its assertions (the killed postmaster's shared-memory segment gone after the next start, a live cluster's kept) have none in a_cluster_left_by_a_dead_process_is_stopped_by_the_next_start, which checks a dead owner's cluster directory removed; the setups conflict: one kills the owner and leaves the postmaster, the other kills the postmaster outright and keeps its owner alive"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::balancer::a_source_that_is_not_a_trusted_proxy_is_the_client_whatever_it_forwards",
+      "hash": "5065d29d76a51614",
+      "reason": "Its assertion, that a forwarded address from a source no proxy list trusts (one that names another network, or none) is ignored, has none in the trusted-proxy test, which serves only trusting 127.0.0.0/8; it is the spoofing guard, so a merge with the trusted case would hide which of the two failed"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime-pure::operator::a_credential_admits_until_it_expires_or_is_revoked",
+      "hash": "b8975251eaa4f399",
+      "reason": "It asserts the expiry's exact instant (admitted at 199, credential_expired at 200) of admits_operator, the pure decision; the runtime's store test only sleeps past a 1 ms credential, so it cannot tell < from <=, and its setup is a store, not the pure crate's"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime-pure::operator::only_a_write_is_audited",
+      "hash": "0c2138f25fabc4ef",
+      "reason": "It asserts audited() of each kind of need (a read not, a write and an irreversible write so); the support end-to-end test asserts tickets and an inbox and nothing of which needs are audited, and its setup is a store and a server, not the pure crate's"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-help::derive_help::a_generic_or_empty_enum_is_a_table",
+      "hash": "344cc12f7bd1d0a9",
+      "reason": "It asserts that the derive accepts a generic enum and an empty one, each a table (an entry named, no entries, empty markdown): a compile-time shape the declaration-order test, on a plain enum, cannot check"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-help::derive_help::the_table_renders_as_one_markdown_list_in_declaration_order",
+      "hash": "d8a1de66e3e8e3a2",
+      "reason": "It asserts the whole table's markdown, every entry in declaration order with its nested blocks indented under it; the heading test asserts only the fault of a title inside an entry, never a rendering"
     }
   ],
   "kept_files": [
@@ -792,6 +810,30 @@
       "commits_90d": 8,
       "commits_total": 8,
       "reason": "The jobs module's root: the job command and its answers, the wire contract a client builds alone (feature job-command), with Jobs and both stores behind it in run.rs, sqlite.rs and postgres.rs; its churn is that contract changing, and nothing passes through it"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/src/record.rs",
+      "prod_lines": 127,
+      "commits_90d": 7,
+      "commits_total": 7,
+      "reason": "Already deep: agent-cli.toml's one reader and writer, parse, rewrite and written over a Record, the line format, tables and quoting hidden behind them; its churn is new fields the record gained (desc, in_repo, release, taken), each one line of parse, not a shallow seam"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/src/diff.rs",
+      "prod_lines": 134,
+      "commits_90d": 6,
+      "commits_total": 6,
+      "reason": "Already deep: three calls (unified, between, taken) hide a longest-common-subsequence match, hunk spans with merged context and the apply -R check; callers in align.rs and lib.rs pass texts and get a diff or a verdict; its churn was the growth review's cuts and Flux's loop, which made it smaller"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/src/lexed.rs",
+      "prod_lines": 134,
+      "commits_90d": 6,
+      "commits_total": 6,
+      "reason": "Already deep: sources, files, bare and identifiers hide rustc's lexer and the blanking of comments, literals and #[cfg(test)] items, so every doctor rule reads one Source type; its churn moved it onto ra_ap_rustc_lexer and made it that one type, which deepened it"
     }
   ],
   "kept_spans": [
@@ -839,6 +881,24 @@
       "function": "Answer::http_status",
       "hash": "a9993d4790d97174",
       "reason": "Outcome::http_status is a required method of the test module's own Answer; no test of jobs/run.rs serves that Answer over HTTP, so a fast test could only call it, not assert anything it decides"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/operator/guard.rs",
+      "start": 460,
+      "end": 462,
+      "function": "Operators::take (closure)",
+      "hash": "08970f6c81fcfb50",
+      "reason": "The other confirm's branch of a race: confirms() already refuses a plan read as used, so the UPDATE marks none only when another confirm of the same plan marked it between this one's read and write; no fast test orders two confirms that way, and the single-confirm path is tested"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/serve/http.rs",
+      "start": 116,
+      "end": 119,
+      "function": "begun",
+      "hash": "8be053a63dcd6da6",
+      "reason": "The arms for a read the OS interrupts (EINTR, read again) or fails (a reset, the connection ends as at a client's close): no fast test can make the OS interrupt or fail a read on demand; the end of a connection is asserted by an_idle_connection_is_closed_once_the_server_drains and the serve tests"
     }
   ],
   "kept_mutants": [
@@ -879,8 +939,8 @@
   ],
   "measured": {
     "rust": {
-      "uncovered_lines": 226,
-      "test_seconds": 61.015
+      "uncovered_lines": 222,
+      "test_seconds": 57.207
     }
   }
 }

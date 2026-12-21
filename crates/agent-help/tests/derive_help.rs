@@ -76,7 +76,7 @@ fn the_table_renders_as_one_markdown_list_in_declaration_order() {
 }
 
 #[test]
-fn a_subset_renders_as_the_same_list_in_the_order_given() {
+fn a_subset_renders_as_the_same_list_in_the_order_given_and_an_empty_one_as_nothing() {
     assert_eq!(
         Refusal::markdown_of(&[Refusal::HTTPTimeout(5), Refusal::OverLimit { by: 3 }]),
         "\
@@ -93,11 +93,11 @@ fn a_subset_renders_as_the_same_list_in_the_order_given() {
     - nested
 "
     );
-}
-
-#[test]
-fn an_empty_subset_renders_as_nothing() {
-    assert_eq!(Refusal::markdown_of(&[]), "");
+    assert_eq!(
+        Refusal::markdown_of(&[]),
+        "",
+        "an empty subset renders as nothing"
+    );
 }
 
 /// Help from a file, as a long text is kept.
