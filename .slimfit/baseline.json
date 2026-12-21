@@ -592,6 +592,18 @@
       "test": "agent-cli-runtime::balancer::a_source_that_is_not_a_trusted_proxy_is_the_client_whatever_it_forwards",
       "hash": "5065d29d76a51614",
       "reason": "Its assertion, that a forwarded address from a source no proxy list trusts (one that names another network, or none) is ignored, has none in the trusted-proxy test, which serves only trusting 127.0.0.0/8; it is the spoofing guard, so a merge with the trusted case would hide which of the two failed"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime-pure::operator::a_credential_admits_until_it_expires_or_is_revoked",
+      "hash": "b8975251eaa4f399",
+      "reason": "It asserts the expiry's exact instant (admitted at 199, credential_expired at 200) of admits_operator, the pure decision; the runtime's store test only sleeps past a 1 ms credential, so it cannot tell < from <=, and its setup is a store, not the pure crate's"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime-pure::operator::only_a_write_is_audited",
+      "hash": "0c2138f25fabc4ef",
+      "reason": "It asserts audited() of each kind of need (a read not, a write and an irreversible write so); the support end-to-end test asserts tickets and an inbox and nothing of which needs are audited, and its setup is a store and a server, not the pure crate's"
     }
   ],
   "kept_files": [
