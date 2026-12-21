@@ -18,7 +18,7 @@ use agent_cli_runtime::{
     File, Outcome, Refused,
     operator::{
         AI_MODEL_HEADER, AI_SESSION_HEADER, Confirm, Mode, Needs, Operated, Operator,
-        OperatorCommand, Operators, REVEAL_HEADER, Reply, TOKEN_HEADER,
+        OperatorCommand, Operators, Reply, Reveal, TOKEN_HEADER,
     },
     serve::{Api, Call, Server, call_with},
 };
@@ -616,7 +616,10 @@ fn personal_fields_are_masked_unless_a_role_that_may_reveals_them_and_each_revea
     let url = serve(Tool::new(operators.clone()));
     let reader = token(&operators, "rui", "reader");
     let support = token(&operators, "sam", "support");
-    let reveal = [(AI_SESSION_HEADER, "ai"), (REVEAL_HEADER, "true")];
+    // `--reveal` is the header that asks; without it, none is sent.
+    assert_eq!(Reveal::default().header(), None);
+    let (name, value) = Reveal { reveal: true }.header().unwrap();
+    let reveal = [(AI_SESSION_HEADER, "ai"), (name, value.as_str())];
     // Masked by default, for any role, and a read unrevealed is no row.
     let masked = Customer {
         id: 7,
