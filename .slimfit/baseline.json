@@ -2,8 +2,8 @@
   "suites": {
     "rust": {
       "prod_lines": 16251,
-      "test_lines": 19876,
-      "tests": 430,
+      "test_lines": 19877,
+      "tests": 429,
       "failures": 0,
       "test_seconds": 1.341,
       "covered_lines": 10140,
@@ -604,6 +604,18 @@
       "test": "agent-cli-runtime-pure::operator::only_a_write_is_audited",
       "hash": "0c2138f25fabc4ef",
       "reason": "It asserts audited() of each kind of need (a read not, a write and an irreversible write so); the support end-to-end test asserts tickets and an inbox and nothing of which needs are audited, and its setup is a store and a server, not the pure crate's"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-help::derive_help::a_generic_or_empty_enum_is_a_table",
+      "hash": "344cc12f7bd1d0a9",
+      "reason": "It asserts that the derive accepts a generic enum and an empty one, each a table (an entry named, no entries, empty markdown): a compile-time shape the declaration-order test, on a plain enum, cannot check"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-help::derive_help::the_table_renders_as_one_markdown_list_in_declaration_order",
+      "hash": "d8a1de66e3e8e3a2",
+      "reason": "It asserts the whole table's markdown, every entry in declaration order with its nested blocks indented under it; the heading test asserts only the fault of a title inside an entry, never a rendering"
     }
   ],
   "kept_files": [
@@ -904,7 +916,7 @@
   "measured": {
     "rust": {
       "uncovered_lines": 222,
-      "test_seconds": 57.974
+      "test_seconds": 57.207
     }
   }
 }
