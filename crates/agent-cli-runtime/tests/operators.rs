@@ -190,9 +190,10 @@ fn api() -> Api {
     Api::new(&command, &[])
 }
 
-/// A server of `tool` on a free port: its URL.
-fn serve(tool: Tool) -> String {
-    let guard = tool.operators.clone().guard(&[]);
+/// A server of `tool` on a free port, its commands at `open` any caller's:
+/// its URL.
+fn serve(tool: Tool, open: &[&'static str]) -> String {
+    let guard = tool.operators.clone().guard(open);
     let server = Server::guarded("127.0.0.1:0", guard).unwrap();
     let url = format!("http://127.0.0.1:{}", server.address().port());
     thread::spawn(move || {
@@ -271,7 +272,7 @@ fn a_role_too_low_is_refused_naming_the_role_and_every_write_is_one_audit_row() 
     let dir = tempdir("roles");
     let operators = sqlite(&dir);
     let tool = Tool::new(operators.clone());
-    let url = serve(tool);
+    let url = serve(tool, &[]);
     let reader = token(&operators, "rui", "reader");
     let support = token(&operators, "sam", "support");
     let note = Request::Note {
@@ -336,11 +337,28 @@ fn a_role_too_low_is_refused_naming_the_role_and_every_write_is_one_audit_row() 
 }
 
 #[test]
+fn an_open_command_answers_a_caller_with_no_credential_and_no_other_does() {
+    let dir = tempdir("open");
+    let url = serve(Tool::new(sqlite(&dir)), &["/show"]);
+    assert!(
+        matches!(
+            post(&url, "/show", &Request::Show, None, "ai"),
+            Answer::Done { .. }
+        ),
+        "an open command is anyone's"
+    );
+    assert_eq!(
+        refused(&post(&url, "/customer", &Request::Customer, None, "ai")).0,
+        "no_credential"
+    );
+}
+
+#[test]
 fn an_irreversible_command_answers_its_plan_and_runs_only_that_plan_confirmed() {
     let dir = tempdir("plans");
     let operators = sqlite(&dir);
     let tool = Tool::new(operators.clone());
-    let url = serve(tool.clone());
+    let url = serve(tool.clone(), &[]);
     let sam = token(&operators, "sam", "support");
     let ada = token(&operators, "ada", "admin");
     // Without --confirm: its plan, and nothing done.
@@ -551,7 +569,7 @@ fn on_postgres_two_servers_share_credentials_plans_and_one_audit_that_refuses_ch
     let url = cluster.url();
     let operators = || Operators::postgres("shop", Some(Path::new(&url)), &[]).unwrap();
     let (a, b) = (Tool::new(operators()), Tool::new(operators()));
-    let (to_a, to_b) = (serve(a.clone()), serve(b.clone()));
+    let (to_a, to_b) = (serve(a.clone(), &[]), serve(b.clone(), &[]));
     let sam = token(&operators(), "sam", "support");
     let reader = token(&operators(), "rui", "reader");
     // Planned on A, confirmed on B.
@@ -613,7 +631,7 @@ fn on_postgres_two_servers_share_credentials_plans_and_one_audit_that_refuses_ch
 fn personal_fields_are_masked_unless_a_role_that_may_reveals_them_and_each_reveal_is_audited() {
     let dir = tempdir("reveal");
     let operators = sqlite(&dir).revealing_to("support");
-    let url = serve(Tool::new(operators.clone()));
+    let url = serve(Tool::new(operators.clone()), &[]);
     let reader = token(&operators, "rui", "reader");
     let support = token(&operators, "sam", "support");
     // `--reveal` is the header that asks; without it, none is sent.
@@ -729,7 +747,7 @@ fn a_client_driven_by_a_model_the_server_does_not_list_is_refused() {
     let dir = tempdir("models");
     let operators = sqlite(&dir).admitting_models(&["deepseek-v3", "qwen-max"]);
     let tool = Tool::new(operators.clone());
-    let url = serve(tool.clone());
+    let url = serve(tool.clone(), &[]);
     let sam = token(&operators, "sam", "support");
     let driven = |model: &str| {
         let headers = [(AI_SESSION_HEADER, "ai"), (AI_MODEL_HEADER, model)];
