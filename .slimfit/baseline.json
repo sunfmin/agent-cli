@@ -586,6 +586,12 @@
       "test": "agent-cli-runtime::postgres::a_killed_postmasters_segment_is_removed_by_the_next_start",
       "hash": "9f42d0b4e6e1440c",
       "reason": "Its assertions (the killed postmaster's shared-memory segment gone after the next start, a live cluster's kept) have none in a_cluster_left_by_a_dead_process_is_stopped_by_the_next_start, which checks a dead owner's cluster directory removed; the setups conflict: one kills the owner and leaves the postmaster, the other kills the postmaster outright and keeps its owner alive"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::balancer::a_source_that_is_not_a_trusted_proxy_is_the_client_whatever_it_forwards",
+      "hash": "5065d29d76a51614",
+      "reason": "Its assertion, that a forwarded address from a source no proxy list trusts (one that names another network, or none) is ignored, has none in the trusted-proxy test, which serves only trusting 127.0.0.0/8; it is the spoofing guard, so a merge with the trusted case would hide which of the two failed"
     }
   ],
   "kept_files": [
