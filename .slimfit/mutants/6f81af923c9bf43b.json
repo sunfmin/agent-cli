@@ -1,0 +1,7 @@
+{
+  "tree": "dda26330b1c09efd2ef284103a5b98d2d3f4ea2f+d1fba762150c532c",
+  "picker": "codex:01a29aa0-2db6-7b12-b444-a7016523f292:default",
+  "author": "claude-code:363d7247-d523-5b84-8a30-9c39579e9f76:opus",
+  "none": "The retry decisions are in shell code, and the only Rust change bumps the skeleton version, so slimfit lists no candidates.",
+  "added_lines": 1
+}
