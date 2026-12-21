@@ -1,0 +1,33 @@
+{
+  "tree": "ade7b69c1fc81db61f38703ae934a3d12728825f+d1fba762150c532c",
+  "picker": "codex:01a29a1c-3523-77a2-91c4-9c7fd1809dd3:default",
+  "author": "claude-code:f9059892-d74a-5917-b2f5-ee2d53e066a1:opus",
+  "picks": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:475:9: delete match arm \"empty_text\" | \"text_too_long\" | \"too_many_screenshots\" | \"not_an_image\" | \"no_user\" in status_of",
+        "why": "The deleted status test explicitly checked HTTP 400 for all five validation refusals, while the retained pure tests check refusal values only.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      },
+      {
+        "name": "crates/agent-cli-runtime-pure/src/lib.rs:479:9: delete match arm \"unknown_path\" | \"no_such_job\" | \"no_plan\" | \"no_ticket\" | \"no_message\" | \"no_attachment\" in status_of",
+        "why": "The deleted test checked HTTP 404 for missing tickets, messages and attachments, leaving their shared status mapping dependent on other tests.",
+        "outcome": "killed",
+        "first_outcome": "killed"
+      }
+    ]
+  },
+  "removed_tests": {
+    "rust": [
+      "crates/agent-cli-runtime-pure/tests/support.rs:16: a_tool_lowers_a_limit_and_never_raises_one",
+      "crates/agent-cli-runtime-pure/tests/support.rs:25: text_is_trimmed_and_held_to_its_limit_in_characters",
+      "crates/agent-cli-runtime-pure/tests/support.rs:44: feedback_takes_its_screenshots_as_images_and_each_file_to_its_limit",
+      "crates/agent-cli-runtime-pure/tests/support.rs:68: feedback_takes_five_screenshots_and_files_of_eight_mib_and_no_more",
+      "crates/agent-cli-runtime-pure/tests/support.rs:117: support_s_refusals_have_their_statuses",
+      "crates/agent-help/tests/derive_help.rs:79: a_subset_renders_as_the_same_list_in_the_order_given",
+      "crates/agent-help/tests/derive_help.rs:99: an_empty_subset_renders_as_nothing"
+    ]
+  },
+  "added_lines": 0
+}
