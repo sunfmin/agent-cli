@@ -818,6 +818,14 @@
       "commits_90d": 7,
       "commits_total": 7,
       "reason": "Already deep: agent-cli.toml's one reader and writer, parse, rewrite and written over a Record, the line format, tables and quoting hidden behind them; its churn is new fields the record gained (desc, in_repo, release, taken), each one line of parse, not a shallow seam"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/src/diff.rs",
+      "prod_lines": 134,
+      "commits_90d": 6,
+      "commits_total": 6,
+      "reason": "Already deep: three calls (unified, between, taken) hide a longest-common-subsequence match, hunk spans with merged context and the apply -R check; callers in align.rs and lib.rs pass texts and get a diff or a verdict; its churn was the growth review's cuts and Flux's loop, which made it smaller"
     }
   ],
   "kept_spans": [
