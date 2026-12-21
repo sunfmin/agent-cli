@@ -839,6 +839,15 @@
       "function": "Answer::http_status",
       "hash": "a9993d4790d97174",
       "reason": "Outcome::http_status is a required method of the test module's own Answer; no test of jobs/run.rs serves that Answer over HTTP, so a fast test could only call it, not assert anything it decides"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/operator/guard.rs",
+      "start": 460,
+      "end": 462,
+      "function": "Operators::take (closure)",
+      "hash": "08970f6c81fcfb50",
+      "reason": "The other confirm's branch of a race: confirms() already refuses a plan read as used, so the UPDATE marks none only when another confirm of the same plan marked it between this one's read and write; no fast test orders two confirms that way, and the single-confirm path is tested"
     }
   ],
   "kept_mutants": [
