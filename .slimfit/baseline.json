@@ -810,6 +810,14 @@
       "commits_90d": 8,
       "commits_total": 8,
       "reason": "The jobs module's root: the job command and its answers, the wire contract a client builds alone (feature job-command), with Jobs and both stores behind it in run.rs, sqlite.rs and postgres.rs; its churn is that contract changing, and nothing passes through it"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/src/record.rs",
+      "prod_lines": 127,
+      "commits_90d": 7,
+      "commits_total": 7,
+      "reason": "Already deep: agent-cli.toml's one reader and writer, parse, rewrite and written over a Record, the line format, tables and quoting hidden behind them; its churn is new fields the record gained (desc, in_repo, release, taken), each one line of parse, not a shallow seam"
     }
   ],
   "kept_spans": [
