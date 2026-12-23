@@ -1,0 +1,14 @@
+{
+  "tip": "0423704f45de9c7ee7fa13ffeed4018cdba437b3",
+  "from": "05cdb108aad27a3c3532a4116df4be615384c44a",
+  "pool": 1,
+  "drawn": {
+    "rust": [
+      {
+        "name": "crates/agent-cli-runtime/src/support.rs:319:5: replace maybe_state -> Schema with Default::default()",
+        "outcome": "killed",
+        "at": "2:5"
+      }
+    ]
+  }
+}
