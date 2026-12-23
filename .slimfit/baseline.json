@@ -646,6 +646,12 @@
       "test": "agent-cli-skeleton::generated::tests::the_old_header_is_read_and_outdated",
       "hash": "b1e6bb9f987daa7d",
       "reason": "It asserts state and outdated on a file under the old header, on one edited under it, on today's and on none, .rs and script; the upgrade test asserts the rewritten tree, and finds its old files with outdated and state themselves. A merge would put a pure read of one line inside a whole skeleton's plan and hide which broke"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::connections::a_client_that_waits_to_send_its_body_is_told_to_continue",
+      "hash": "f19b7bb151c06230",
+      "reason": "It asserts 100 Continue is sent before the body is, which the client waits for; the panic test never sends Expect and asserts a 500 and that the server goes on. Nothing of it maps, and one test of both would hide whether Expect or the panic broke, to save one server's start of milliseconds"
     }
   ],
   "kept_files": [
