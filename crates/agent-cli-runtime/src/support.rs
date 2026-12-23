@@ -316,7 +316,8 @@ fn state_schema(_: &mut SchemaGenerator) -> Schema {
 
 /// The schema of `--state`, none or one of the names of [`State`].
 fn maybe_state(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": ["string", "null"], "enum": State::ALL.map(State::name) })
+    let [open, answered, closed] = State::ALL.map(State::name);
+    json_schema!({ "type": ["string", "null"], "enum": [open, answered, closed, null] })
 }
 
 /// What a message of an inbox is.
