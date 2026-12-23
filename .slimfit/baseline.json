@@ -616,6 +616,24 @@
       "test": "agent-help::derive_help::the_table_renders_as_one_markdown_list_in_declaration_order",
       "hash": "d8a1de66e3e8e3a2",
       "reason": "It asserts the whole table's markdown, every entry in declaration order with its nested blocks indented under it; the heading test asserts only the fault of a title inside an entry, never a rendering"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::a_role_too_low_is_refused_naming_the_role_and_every_write_is_one_audit_row",
+      "hash": "e03e39964b35f5c9",
+      "reason": "It asserts role_needed and its 403, no_credential, bad_credential, and one audit row per write with who, role, AI session, request and answer; the model test asserts only model_not_allowed. Its server admits listed models alone, so in one setup every call here that names no model would be refused before its role is read"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::personal_fields_are_masked_unless_a_role_that_may_reveals_them_and_each_reveal_is_audited",
+      "hash": "6b2afccfa9c22d06",
+      "reason": "It asserts each personal field's mask, that a reveal needs its role, and that each reveal is one masked audit row; the model test asserts none of it. Its server admits listed models alone, so in one setup every call here that names no model would be refused before anything is masked"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::a_client_driven_by_a_model_the_server_does_not_list_is_refused",
+      "hash": "1369052a349c182b",
+      "reason": "It asserts model_not_allowed for a model not listed, for none declared and for a local run; the open-command test asserts only that an open path needs no credential. Its server lists no models, and listing them there would change what admits its call"
     }
   ],
   "kept_files": [
