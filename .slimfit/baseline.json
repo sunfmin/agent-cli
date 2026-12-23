@@ -882,6 +882,14 @@
       "commits_90d": 6,
       "commits_total": 6,
       "reason": "Already deep: sources, files, bare and identifiers hide rustc's lexer and the blanking of comments, literals and #[cfg(test)] items, so every doctor rule reads one Source type; its churn moved it onto ra_ap_rustc_lexer and made it that one type, which deepened it"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/session.rs",
+      "prod_lines": 100,
+      "commits_90d": 5,
+      "commits_total": 5,
+      "reason": "The interface of sessions, the part a client builds with no store (feature session-command): the session command, whose doc comments are its help, and the answers Issued, Ended and Reply. All behaviour is behind Sessions and Bearer in session/issue.rs over the two stores. Its 5 commits made it, moved it onto the shared --dry-run, cut it twice and fixed how a refresh token parses; the module operators has the same shape"
     }
   ],
   "kept_spans": [
