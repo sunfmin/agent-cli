@@ -67,9 +67,8 @@ impl From<Refused> for Answer {
 impl Outcome for Answer {
     fn exit_code(&self) -> u8 {
         match self {
-            Answer::Support(reply) => reply.exit_code(),
             Answer::Refused(refused) => refused.exit_code(),
-            Answer::Operator(_) => 0,
+            _ => 0,
         }
     }
 
@@ -614,6 +613,34 @@ fn a_tool_s_limits_hold_feedback_to_less() {
     let refused = tool.run(&as_user("ada"), &ada, feedback("short", b"big"));
     assert_eq!(code(&refused), "too_large");
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The schema a client reads takes for `--state` what the request does: each
+/// state's name, or none.
+#[test]
+fn tickets_schema_takes_each_state_or_none_and_no_other() {
+    let url = "https://example.com/support.json";
+    let mut compiler = boon::Compiler::new();
+    compiler.set_default_draft(boon::Draft::V2020_12);
+    let schema = schemars::schema_for!(SupportRequest);
+    compiler.add_resource(url, json!(schema)).unwrap();
+    let mut schemas = boon::Schemas::new();
+    let index = compiler.compile(url, &mut schemas).unwrap();
+    let listed = json!(SupportRequest::Tickets {
+        state: None,
+        user: None,
+        limit: 1,
+    });
+    let takes = |state: Value| {
+        let mut request = listed.clone();
+        request["state"] = state;
+        schemas.validate(&request, index).is_ok()
+    };
+    for state in ["open", "answered", "closed"] {
+        assert!(takes(json!(state)), "{state}");
+    }
+    assert!(takes(Value::Null), "null is no state asked for");
+    assert!(!takes(json!("lost")), "a name that is no state's");
 }
 
 /// `support …` as a tool's command line parses it, then reads it into its

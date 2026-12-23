@@ -14,9 +14,9 @@ struct SignIn;
 
 /// A plan is kept {const:RETENTION}.
 ///
-/// ```sh
+/// ~~~sh
 /// plans plan list --older-than {const:RETENTION_DAYS}d
-/// ```
+/// ~~~
 #[derive(Topic)]
 #[topic(name = "retention")]
 struct Retention;
@@ -292,7 +292,8 @@ fn code_blocks_are_as_the_manual_shows_them() {
                 at: "topic `retention`".to_owned(),
                 code: "plans plan list --older-than 30d\n".to_owned(),
             },
-        ]
+        ],
+        "every fence, the topic's of tildes too"
     );
     assert_eq!(
         agent_help::code_blocks(&help(), "go"),

@@ -1,12 +1,12 @@
 {
   "suites": {
     "rust": {
-      "prod_lines": 16251,
-      "test_lines": 19904,
-      "tests": 429,
+      "prod_lines": 16244,
+      "test_lines": 19919,
+      "tests": 427,
       "failures": 0,
       "test_seconds": 1.341,
-      "covered_lines": 10142,
+      "covered_lines": 10148,
       "uncovered_lines": 27
     }
   },
@@ -616,6 +616,63 @@
       "test": "agent-help::derive_help::the_table_renders_as_one_markdown_list_in_declaration_order",
       "hash": "d8a1de66e3e8e3a2",
       "reason": "It asserts the whole table's markdown, every entry in declaration order with its nested blocks indented under it; the heading test asserts only the fault of a title inside an entry, never a rendering"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::a_role_too_low_is_refused_naming_the_role_and_every_write_is_one_audit_row",
+      "hash": "e03e39964b35f5c9",
+      "reason": "It asserts role_needed and its 403, no_credential, bad_credential, and one audit row per write with who, role, AI session, request and answer; the model test asserts only model_not_allowed. Its server admits listed models alone, so in one setup every call here that names no model would be refused before its role is read"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::personal_fields_are_masked_unless_a_role_that_may_reveals_them_and_each_reveal_is_audited",
+      "hash": "6b2afccfa9c22d06",
+      "reason": "It asserts each personal field's mask, that a reveal needs its role, and that each reveal is one masked audit row; the model test asserts none of it. Its server admits listed models alone, so in one setup every call here that names no model would be refused before anything is masked"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::operators::a_client_driven_by_a_model_the_server_does_not_list_is_refused",
+      "hash": "1369052a349c182b",
+      "reason": "It asserts model_not_allowed for a model not listed, for none declared and for a local run; the open-command test asserts only that an open path needs no credential. Its server lists no models, and listing them there would change what admits its call"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::generated::tests::a_headed_file_is_the_skeleton_s_until_its_rest_is_edited",
+      "hash": "85159c3ba9e4163b",
+      "reason": "It asserts the header's exact words, its place after a script's #! line and that state gives the body back, for .toml, .rs, a script and an empty file; the doctor test asserts the drift told of one script, whose header it writes with headed itself, so a header wrong both ways would pass it"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::generated::tests::the_old_header_is_read_and_outdated",
+      "hash": "b1e6bb9f987daa7d",
+      "reason": "It asserts state and outdated on a file under the old header, on one edited under it, on today's and on none, .rs and script; the upgrade test asserts the rewritten tree, and finds its old files with outdated and state themselves. A merge would put a pure read of one line inside a whole skeleton's plan and hide which broke"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-runtime::connections::a_client_that_waits_to_send_its_body_is_told_to_continue",
+      "hash": "f19b7bb151c06230",
+      "reason": "It asserts 100 Continue is sent before the body is, which the client waits for; the panic test never sends Expect and asserts a 500 and that the server goes on. Nothing of it maps, and one test of both would hide whether Expect or the panic broke, to save one server's start of milliseconds"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::lexed::tests::a_piece_blanked_keeps_the_rest_and_the_lines",
+      "hash": "24d60062219c03b4",
+      "reason": "It asserts which characters are a comment and which a literal (raw, byte and C strings, a lifetime, a number, one left open); the test-item cases read literals only for the brackets of a plain string and a character in them, so a raw, byte or C string or a lifetime read wrong passes them"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::lexed::tests::a_test_item_is_blanked_and_the_code_after_it_kept",
+      "hash": "a77f57d014b11e26",
+      "reason": "It asserts exactly what is left once a test item is blanked, in six shapes (a const with brackets, a use group, attributes, a module last, braces in literals); the doctor test holds a function and a module last alone and asserts only whether a drift is told, not what is left or its lines"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-help-derive::compile_errors::compile_errors",
+      "kind": "slow-test",
+      "hash": "bafced0074a6be86",
+      "seconds": 5.633,
+      "suite_seconds": 72.24,
+      "reason": "Its time is a real program's: trybuild has cargo build syn, quote and heck once per fresh target directory, which no other build shares, then rustc refuse the four cases (0.3 s of CPU in all once built). Only it checks where rustc points and that the derive's entry point reports the error; the wording is asserted in process by help.rs's tests"
     }
   ],
   "kept_files": [
@@ -834,6 +891,14 @@
       "commits_90d": 6,
       "commits_total": 6,
       "reason": "Already deep: sources, files, bare and identifiers hide rustc's lexer and the blanking of comments, literals and #[cfg(test)] items, so every doctor rule reads one Source type; its churn moved it onto ra_ap_rustc_lexer and made it that one type, which deepened it"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-runtime/src/session.rs",
+      "prod_lines": 100,
+      "commits_90d": 5,
+      "commits_total": 5,
+      "reason": "The interface of sessions, the part a client builds with no store (feature session-command): the session command, whose doc comments are its help, and the answers Issued, Ended and Reply. All behaviour is behind Sessions and Bearer in session/issue.rs over the two stores. Its 5 commits made it, moved it onto the shared --dry-run, cut it twice and fixed how a refresh token parses; the module operators has the same shape"
     }
   ],
   "kept_spans": [
@@ -899,6 +964,15 @@
       "function": "begun",
       "hash": "8be053a63dcd6da6",
       "reason": "The arms for a read the OS interrupts (EINTR, read again) or fails (a reset, the connection ends as at a client's close): no fast test can make the OS interrupt or fail a read on demand; the end of a connection is asserted by an_idle_connection_is_closed_once_the_server_drains and the serve tests"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/src/lib.rs",
+      "start": 317,
+      "end": 319,
+      "function": "Lacking::read",
+      "hash": "79da19711e622ee7",
+      "reason": "The other half of History, which the trait requires: skeleton_template reads only the commits changes names, and Lacking's changes names none, so no call of align or doctor reaches it and no answer differs by it; a test calling it directly would only repeat its None"
     }
   ],
   "kept_mutants": [
@@ -939,8 +1013,8 @@
   ],
   "measured": {
     "rust": {
-      "uncovered_lines": 220,
-      "test_seconds": 69.198
+      "uncovered_lines": 209,
+      "test_seconds": 71.097
     }
   }
 }

@@ -14,7 +14,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    DryRun, File, Outcome, PERSONAL, Refusal, Undo,
+    DryRun, File, PERSONAL, Refusal, Undo,
     file::FileArg,
     operator::{Confirm, Needs, Operated, ROLES},
 };
@@ -316,7 +316,8 @@ fn state_schema(_: &mut SchemaGenerator) -> Schema {
 
 /// The schema of `--state`, none or one of the names of [`State`].
 fn maybe_state(_: &mut SchemaGenerator) -> Schema {
-    json_schema!({ "type": ["string", "null"], "enum": State::ALL.map(State::name) })
+    let [open, answered, closed] = State::ALL.map(State::name);
+    json_schema!({ "type": ["string", "null"], "enum": [open, answered, closed, null] })
 }
 
 /// What a message of an inbox is.
@@ -583,14 +584,4 @@ pub enum Reply {
     Fetched(Fetched),
     Replied(Replied),
     Closed(Closed),
-}
-
-impl Outcome for Reply {
-    fn exit_code(&self) -> u8 {
-        0
-    }
-
-    fn http_status(&self) -> u16 {
-        200
-    }
 }

@@ -81,7 +81,7 @@ fn faults(error: agent_help::Error) -> Vec<String> {
 }
 
 #[test]
-fn a_command_alone_keeps_its_sections_as_written() {
+fn a_command_or_topic_alone_keeps_its_sections_as_written() {
     assert_eq!(
         help().command_help(&["plan", "create"]).unwrap(),
         "\
@@ -118,12 +118,9 @@ It may refuse:
 ```
 plans plan create
 ```
-"
+",
+        "a command"
     );
-}
-
-#[test]
-fn a_topic_alone_keeps_its_sections_as_written() {
     assert_eq!(
         help().topic_help("sign-in").unwrap(),
         "\
@@ -138,7 +135,8 @@ Before any other command.
 ### On a server
 
 Set `PLANS_TOKEN` instead.
-"
+",
+        "a topic"
     );
 }
 
@@ -235,17 +233,11 @@ fn a_heading_nested_past_six_levels_is_an_error_naming_where_it_is() {
         help.command_help(&["plan", "create"]).is_ok(),
         "alone, it is not nested past `######`"
     );
-}
-
-#[test]
-fn a_heading_indented_three_spaces_is_nested_too() {
-    let help = Help::new(tool("Creates a plan.\n\n   ### Steps\n\n   #### Step one"));
+    let indented = Help::new(tool("Creates a plan.\n\n   ### Steps\n\n   #### Step one"));
     assert_eq!(
-        faults(help.manual().unwrap_err()),
-        [
-            "`#### Step one` in `plans plan create` is nested past `######` in the manual: \
-             write it `###` at most"
-        ]
+        faults(indented.manual().unwrap_err()),
+        deep,
+        "a heading indented three spaces is nested too"
     );
 }
 
@@ -284,17 +276,5 @@ fn a_heading_in_a_table_is_nested_and_checked_with_the_text_it_is_in() {
             "`# Fix` in `plans plan create` is a title, and the manual writes the title: \
              start the text's sections from `##`"
         ]
-    );
-}
-
-#[test]
-fn code_blocks_fenced_with_tildes_are_handed_over_too() {
-    let help = Help::new(tool("Creates a plan.\n\n~~~sh\nplans plan create q3\n~~~"));
-    assert_eq!(
-        agent_help::code_blocks(&help, "sh")
-            .into_iter()
-            .map(|block| block.code)
-            .collect::<Vec<_>>(),
-        ["plans plan create q3\n"]
     );
 }
