@@ -14,7 +14,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    DryRun, File, Outcome, PERSONAL, Refusal, Undo,
+    DryRun, File, PERSONAL, Refusal, Undo,
     file::FileArg,
     operator::{Confirm, Needs, Operated, ROLES},
 };
@@ -584,14 +584,4 @@ pub enum Reply {
     Fetched(Fetched),
     Replied(Replied),
     Closed(Closed),
-}
-
-impl Outcome for Reply {
-    fn exit_code(&self) -> u8 {
-        0
-    }
-
-    fn http_status(&self) -> u16 {
-        200
-    }
 }

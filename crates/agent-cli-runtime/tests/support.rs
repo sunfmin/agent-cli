@@ -67,9 +67,8 @@ impl From<Refused> for Answer {
 impl Outcome for Answer {
     fn exit_code(&self) -> u8 {
         match self {
-            Answer::Support(reply) => reply.exit_code(),
             Answer::Refused(refused) => refused.exit_code(),
-            Answer::Operator(_) => 0,
+            _ => 0,
         }
     }
 
