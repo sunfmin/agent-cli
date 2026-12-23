@@ -411,6 +411,14 @@ fn a_client_refuses_a_server_it_cannot_reach_or_read() {
     let (answer, code) = notes(&["note", "list", "--server", &url]);
     assert_eq!(code, REFUSED);
     assert_eq!(answer["faults"][0]["code"], "unreachable");
+    // A stream to it prints the refusal as its answer, naming the server.
+    let mut printed = Vec::new();
+    let request = json!({"command": "note_count"});
+    let code = stream::call::<_, Refused>(&url, "/note/count", &request, io::empty(), &mut printed);
+    assert_eq!(code, REFUSED);
+    let refused: Refused = serde_json::from_slice(&printed).unwrap();
+    assert_eq!(refused.faults[0].code, "unreachable");
+    assert!(refused.error.contains(&url), "{}", refused.error);
 
     // A server that is not this tool's, sent a command, then a stream.
     let other = TcpListener::bind("127.0.0.1:0").unwrap();
