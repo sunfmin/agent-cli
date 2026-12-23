@@ -664,6 +664,15 @@
       "test": "agent-cli-skeleton::lexed::tests::a_test_item_is_blanked_and_the_code_after_it_kept",
       "hash": "a77f57d014b11e26",
       "reason": "It asserts exactly what is left once a test item is blanked, in six shapes (a const with brackets, a use group, attributes, a module last, braces in literals); the doctor test holds a function and a module last alone and asserts only whether a drift is told, not what is left or its lines"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-help-derive::compile_errors::compile_errors",
+      "kind": "slow-test",
+      "hash": "bafced0074a6be86",
+      "seconds": 5.633,
+      "suite_seconds": 72.24,
+      "reason": "Its time is a real program's: trybuild has cargo build syn, quote and heck once per fresh target directory, which no other build shares, then rustc refuse the four cases (0.3 s of CPU in all once built). Only it checks where rustc points and that the derive's entry point reports the error; the wording is asserted in process by help.rs's tests"
     }
   ],
   "kept_files": [
