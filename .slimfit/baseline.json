@@ -652,6 +652,18 @@
       "test": "agent-cli-runtime::connections::a_client_that_waits_to_send_its_body_is_told_to_continue",
       "hash": "f19b7bb151c06230",
       "reason": "It asserts 100 Continue is sent before the body is, which the client waits for; the panic test never sends Expect and asserts a 500 and that the server goes on. Nothing of it maps, and one test of both would hide whether Expect or the panic broke, to save one server's start of milliseconds"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::lexed::tests::a_piece_blanked_keeps_the_rest_and_the_lines",
+      "hash": "24d60062219c03b4",
+      "reason": "It asserts which characters are a comment and which a literal (raw, byte and C strings, a lifetime, a number, one left open); the test-item cases read literals only for the brackets of a plain string and a character in them, so a raw, byte or C string or a lifetime read wrong passes them"
+    },
+    {
+      "suite": "rust",
+      "test": "agent-cli-skeleton::lexed::tests::a_test_item_is_blanked_and_the_code_after_it_kept",
+      "hash": "a77f57d014b11e26",
+      "reason": "It asserts exactly what is left once a test item is blanked, in six shapes (a const with brackets, a use group, attributes, a module last, braces in literals); the doctor test holds a function and a module last alone and asserts only whether a drift is told, not what is left or its lines"
     }
   ],
   "kept_files": [
