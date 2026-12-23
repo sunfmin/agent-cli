@@ -899,6 +899,15 @@
       "function": "begun",
       "hash": "8be053a63dcd6da6",
       "reason": "The arms for a read the OS interrupts (EINTR, read again) or fails (a reset, the connection ends as at a client's close): no fast test can make the OS interrupt or fail a read on demand; the end of a connection is asserted by an_idle_connection_is_closed_once_the_server_drains and the serve tests"
+    },
+    {
+      "suite": "rust",
+      "file": "crates/agent-cli-skeleton/src/lib.rs",
+      "start": 317,
+      "end": 319,
+      "function": "Lacking::read",
+      "hash": "79da19711e622ee7",
+      "reason": "The other half of History, which the trait requires: skeleton_template reads only the commits changes names, and Lacking's changes names none, so no call of align or doctor reaches it and no answer differs by it; a test calling it directly would only repeat its None"
     }
   ],
   "kept_mutants": [
