@@ -1,0 +1,15 @@
+{
+  "tree": "0423704f45de9c7ee7fa13ffeed4018cdba437b3+d1fba762150c532c",
+  "picker": "grok:01a2a424-babb-7d81-b89a-04c7bbc66b5f:grok-4.7-build",
+  "author": "claude-code:10026138-733a-55fa-8664-2d2a830069ae:opus",
+  "none": "The schema change is held by tickets_schema_takes_each_state_or_none_and_no_other, and the removed tests were merged or moved with the same assertions on command text, topic text, three-space nesting, and tilde fences.",
+  "removed_tests": {
+    "rust": [
+      "crates/agent-help/tests/headings.rs:84: a_command_alone_keeps_its_sections_as_written",
+      "crates/agent-help/tests/headings.rs:126: a_topic_alone_keeps_its_sections_as_written",
+      "crates/agent-help/tests/headings.rs:241: a_heading_indented_three_spaces_is_nested_too",
+      "crates/agent-help/tests/headings.rs:291: code_blocks_fenced_with_tildes_are_handed_over_too"
+    ]
+  },
+  "added_lines": 3
+}
