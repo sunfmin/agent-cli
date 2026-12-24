@@ -1,0 +1,7 @@
+{
+  "tree": "0d2d7868a209aeb405a249ca85a6bd1773d96ff6+d1fba762150c532c",
+  "picker": "grok:01a2a56e-98ff-7432-a71e-05d26d265f09:grok-4.7-build",
+  "author": "claude-code:2c412266-55dc-5d1a-95a4-e55d68ece5fa:opus",
+  "none": "slimfit lists no candidate: the only Rust edit is the skeleton VERSION constant, and the exit-75 decisions live in shell and docs this listing does not mutate.",
+  "added_lines": 1
+}
