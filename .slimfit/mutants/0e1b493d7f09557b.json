@@ -1,0 +1,7 @@
+{
+  "tree": "4323fa5daa7e235b6c781a69a3309321d3f0f0c9+d1fba762150c532c",
+  "picker": "grok:01a2a9e9-14f6-7340-b1a0-097d410cb4bc:grok-4.7-build",
+  "author": "claude-code:359f3dcc-ec16-5e38-b30c-e4d159a0d10d:opus",
+  "none": "slimfit lists no candidate: the decisions are in shell and docs, and the only Rust edit is a version constant with nothing to run.",
+  "added_lines": 1
+}
