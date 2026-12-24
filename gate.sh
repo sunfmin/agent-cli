@@ -102,6 +102,10 @@ slimfit check
 # path each run builds every dependency again under Flux, and leaves one more
 # of those directories behind. So they are in the host's temp dir, not the
 # run's (scratch.sh), and this gate removes them itself.
+#
+# Each sample is a repository of its own, which lacks the commit factorium says
+# this landing was merged onto: slimfit refuses one its repository lacks.
+unset FACTORIUM_MERGED_ONTO
 samples="$SCRATCH_HOST/agent-cli-gate-$(printf %s "$PWD" | shasum | cut -c1-12)"
 rm -rf "$samples"
 mkdir -p "$samples"
